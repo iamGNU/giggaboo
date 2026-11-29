@@ -12,7 +12,22 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 Each level is a small neon maze. Destroy every enemy to open the **exit portal**, then walk into it.
 
-There are 5 levels. Clearing one unlocks the next, and you can replay any level you've reached from the menu. Your best time for each level is saved.
+There are 10 levels. Clearing one unlocks the next, and you can replay any level you've reached from the menu. Your best time for each level is saved.
+
+| # | Level | What's there |
+|---|---|---|
+| 1 | Warm-up | A few drones while you learn the controls |
+| 2 | Crossfire | Sentries cover the corridors |
+| 3 | The Yard | An open yard, and the first brutes |
+| 4 | The Maze | Winding walls with every kind of enemy |
+| 5 | The Core | Boss fight: the Core fires spreads of shots and calls in drones |
+| 6 | The Hangar | An open arena full of pillars, where you meet the Splitter |
+| 7 | Live Wire | Long straight corridors watched by sentries |
+| 8 | Watchtowers | Sentries inside small towers with windows, around a courtyard |
+| 9 | The Foundry | Three furnace halls packed with brutes |
+| 10 | Prime Core | Get past the guards, then break the Prime Core's shield (final boss) |
+
+If you beat The Core before levels 6 to 10 were added, level 6 is already unlocked for you.
 
 ## Controls
 
@@ -37,7 +52,9 @@ The touch controls only appear once you touch the screen, and the menus work by 
 | Drone | Red orb | Rushes you and zaps at close range (3 hits) |
 | Sentry | Purple diamond | Keeps its distance and fires pink shots; it glows just before firing (3 hits) |
 | Brute | Orange cube | Slow and tough (6 hits), hits hard |
-| The Core | Big magenta hexagon | Final boss on level 5: fires spreads of shots and calls in drones, which shut down when it's destroyed |
+| Splitter | Yellow cracked triangle | Rushes you like a drone (4 hits), then breaks into two drones when destroyed |
+| The Core | Big magenta hexagon | Boss of level 5: fires spreads of shots and calls in drones, which shut down when it's destroyed |
+| Prime Core | Big blue hexagon | Final boss on level 10 (80 hits). At two thirds and one third of its health it raises a shield and calls in three drones. Shots can't hurt it while the shield is up, and it stops firing. Destroy the drones to break the shield |
 
 ## Tips
 
@@ -49,4 +66,4 @@ The touch controls only appear once you touch the screen, and the menus work by 
 ## Options
 
 - Add `?fps` to the URL for a frame counter, or `?low` to use fewer rays on very weak machines.
-- Levels are plain text maps in `LEVELS` near the top of the script. `#` `%` `&` `$` are walls in different colours, `P` is the start, `E` is the exit, `D` `S` `B` `C` are enemies and `H` is health. Tuning values are in `CFG` and `ETYPE`.
+- Levels are plain text maps in `LEVELS` near the top of the script. `#` `%` `&` `$` are walls in different colours, `P` is the start, `E` is the exit, `D` `S` `B` `X` `C` `Z` are enemies (drone, sentry, brute, splitter, the Core, the Prime Core) and `H` is health. A level can also have a `tip` (shown when it starts) and a `clearNote` (shown when it's cleared). Tuning values are in `CFG` and `ETYPE`.

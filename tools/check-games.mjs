@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks that every game in Zuzu follows the collection's rules, and that each one is
+// Checks that every game in Giggaboo follows the collection's rules, and that each one is
 // listed on the game picker, in the README and in the offline list. No packages needed.
 //
 //   node tools/check-games.mjs
@@ -96,6 +96,21 @@ for (const g of games) {
     [/requestFullscreen/, 'the full-screen block from the end of the template (phones go full screen on the first tap)'],
   ];
   for (const [re, what] of need) if (!re.test(html)) report(where, `missing ${what}`);
+
+  // The leaderboard: the block from the end of the template, set up for this game, and a score sent to it
+  const board = (html.match(/var ZUZU_BOARD = \{([^\n]*)\};/) || [])[1];
+  if (!board || !/function zuzuScore\(/.test(html)) {
+    report(where, 'missing the leaderboard block from the end of the template (var ZUZU_BOARD and zuzuScore)');
+  } else {
+    const field = k => (board.match(new RegExp(`\\b${k}:\\s*'([^']*)'`)) || [])[1];
+    if (field('game') !== g) report(where, `set ZUZU_BOARD.game to '${g}' (the folder name), so scores land on this game's board`);
+    if (!(field('title') || '').trim() || (g !== TEMPLATE && field('title') === 'Star Catch')) report(where, "set ZUZU_BOARD.title to your game's name");
+    if (!(field('label') || '').trim()) report(where, "set ZUZU_BOARD.label to what the board shows, like 'Best score' or 'Puzzles solved'");
+    if (!['high', 'low', 'total'].includes(field('kind'))) report(where, "ZUZU_BOARD.kind must be 'high', 'low' or 'total'");
+    if (!/^#[0-9a-fA-F]{3,8}$/.test(field('color') || '')) report(where, "set ZUZU_BOARD.color to your title colour, like '#7fd8ff'");
+    const calls = (html.replace(/\/\/[^\n]*/g, '').match(/\bzuzuScore\(/g) || []).length - 1; // minus the definition
+    if (calls < 1) report(where, 'call zuzuScore(score) when a round ends, so the leaderboard gets the score');
+  }
 }
 
 // Listings: picker card, README row, offline list

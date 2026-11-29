@@ -59,12 +59,19 @@ const ETYPE = {
   drone:  { hp: 3,  speed: 1.9,  radius: 0.28, size: 0.42, h: 0.5,  color: '#ff3b6b', melee: 8,  meleeRange: 0.75, meleeCd: 0.8 },
   sentry: { hp: 3,  speed: 1.1,  radius: 0.28, size: 0.5,  h: 0.45, color: '#b26bff', shot: 12, shotCd: 1.6, keep: 4.5 },
   brute:  { hp: 6,  speed: 1.25, radius: 0.36, size: 0.72, h: 0.36, color: '#ffae1f', melee: 22, meleeRange: 0.95, meleeCd: 1.1 },
-  core:   { hp: 60, speed: 0.45, radius: 0.6,  size: 1.1,  h: 0.55, color: '#ff4fd8', shot: 10, shotCd: 2.4 },
+  core:   { hp: 60, speed: 0.45, radius: 0.6,  size: 1.1,  h: 0.55, color: '#ff4fd8', shot: 10, shotCd: 2.4, boss: 'THE CORE' },
+  // splits: how many drones it breaks into when destroyed
+  splitter: { hp: 4, speed: 1.6, radius: 0.3, size: 0.56, h: 0.46, color: '#ffe14d', melee: 10, meleeRange: 0.8, meleeCd: 0.9, splits: 2 },
+  // The final boss: at 2/3 and 1/3 health it puts up a shield and calls in `guards` drones; the shield
+  // drops once they are all destroyed. It does not fire while shielded.
+  prime:  { hp: 80, speed: 0.5,  radius: 0.65, size: 1.25, h: 0.55, color: '#4d9dff', shot: 10, shotCd: 2.4, shotColor: '#ff4fd8', boss: 'PRIME CORE', guards: 3 },
 };
-const LETTER_TYPE = { D: 'drone', S: 'sentry', B: 'brute', C: 'core' };
+const LETTER_TYPE = { D: 'drone', S: 'sentry', B: 'brute', C: 'core', X: 'splitter', Z: 'prime' };
 const WALL_COLORS = { '#': '#3be8ff', '%': '#b26bff', '&': '#ff4fd8', '$': '#ffae1f' };
+const SHIELD_COLOR = '#bff6ff';
 
-// Maps: walls # % & $ · floor . · P = start · D drone · S sentry · B brute · C core · H health · E exit
+// Maps: walls # % & $ · floor . · P = start · D drone · S sentry · B brute · X splitter · C core · Z prime core
+// · H health · E exit. Optional: tip (shown when the level starts), clearNote (shown when it is cleared).
 const LEVELS = [
   { name: 'Warm-up', map: [
     '################',
@@ -132,7 +139,7 @@ const LEVELS = [
     '#.....B...%%%%%.....S..#',
     '########################',
   ] },
-  { name: 'The Core', map: [
+  { name: 'The Core', clearNote: '★  The breach goes deeper: new sectors ahead, levels 6 to 10  ★', map: [
     '####################',
     '#........##........#',
     '#..D.............D.#',
@@ -149,6 +156,105 @@ const LEVELS = [
     '#........P.........#',
     '#..................#',
     '####################',
+  ] },
+  // Levels 6-10 come after The Core, so saved unlocks and best times for levels 1-5 keep their places.
+  { name: 'The Hangar', tip: 'New enemy: yellow Splitters break into two drones', map: [
+    '######################',
+    '#.......#....#.......#',
+    '#..X....#.E..#....D..#',
+    '#.......##..##.......#',
+    '#....................#',
+    '#...$$..........$$...#',
+    '#...$$...%%%%...$$.S.#',
+    '#........%..%........#',
+    '#..D.....%.H%.....X..#',
+    '#........%..%........#',
+    '#...$$...%%.%...$$...#',
+    '#...$$..........$$..H#',
+    '#..........D.........#',
+    '#....&&........&&....#',
+    '#.P..&&........&&..X.#',
+    '######################',
+  ] },
+  { name: 'Live Wire', map: [
+    '##########################',
+    '#P...........D...........#',
+    '#....................S...#',
+    '#..%%%%%########..$$$$$..#',
+    '#...H..%########..$$$$$..#',
+    '#..%...%########..$$$$$..#',
+    '#..%%%%%########..$$$$$..#',
+    '#...........S......X.....#',
+    '#.D......................#',
+    '#..&&&&&..%%%%%%#######..#',
+    '#..&&&&&..%....%###...#..#',
+    '#..&&&&&..%.E..%###..H...#',
+    '#..&&&&&..%%..%%#######..#',
+    '#....S..............D....#',
+    '#......................S.#',
+    '##########################',
+  ] },
+  { name: 'Watchtowers', map: [
+    '########################',
+    '#......................#',
+    '#..%%%%%.......&&.&&...#',
+    '#..%...%.......&...&...#',
+    '#....S....D......S.&.H.#',
+    '#..%...%.......&...&...#',
+    '#..%%.%%.......&&.&&...#',
+    '#.........$$...........#',
+    '#.....D...$$........D..#',
+    '#..............$$$$....#',
+    '#####..............S...#',
+    '#.H.#...&&.&&..........#',
+    '#...#...&...&....%%.%%.#',
+    '#.........S......%...%.#',
+    '#...#...&...&....%.E.%.#',
+    '#.P.#...&&&&&....%...%B#',
+    '#...#.........H..%%%%%.#',
+    '########################',
+  ] },
+  { name: 'The Foundry', map: [
+    '##########################',
+    '#H.......$.....H.$.......#',
+    '#................$.S...E.#',
+    '#.....B..........$.......#',
+    '#................$..%%%..#',
+    '#........$.......$..%%%..#',
+    '#..##....$..&&&..$.......#',
+    '#..##....$..&&&..$.....X.#',
+    '#..##..X.$.......$.......#',
+    '#.D......$.......$...%%..#',
+    '#........$....B..$...%%..#',
+    '#....##..$.&&....$...%%..#',
+    '#....##..$.&&...........D#',
+    '#....##..$...............#',
+    '#........$...............#',
+    '#........$.B.....$...B...#',
+    '#.P......$.......$......H#',
+    '##########################',
+  ] },
+  { name: 'Prime Core', tip: 'Final level! Get past the guards to reach the Prime Core', clearNote: '★  The Prime Core is down: every sector is safe  ★', map: [
+    '############################',
+    '#H...........E............H#',
+    '#..........................#',
+    '#..........................#',
+    '#.....&&............&&.....#',
+    '#.....&&............&&.....#',
+    '#............Z.............#',
+    '#..........................#',
+    '#.....&&............&&.....#',
+    '#.....&&............&&.....#',
+    '#..........................#',
+    '#H........................H#',
+    '#%%..%%%%%%%%%%%%%%%%%%..%%#',
+    '#..................X.......#',
+    '#..S....................S..#',
+    '#......$$..........$$......#',
+    '#......$$...#..#...$$......#',
+    '#.....D.....#..#.....D.....#',
+    '#H..........#P.#..........H#',
+    '############################',
   ] },
 ];
 
@@ -270,6 +376,27 @@ const SPRITE_DRAW = {
     g.save(); g.rotate(Math.PI / 6); poly(g, hex(30)); g.stroke(); g.restore();
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(0, 0, 11, 0, TAU); g.fill();
   },
+  splitter(g) { // a triangle cracked down the middle: it breaks in two
+    for (const s of [-1, 1]) {
+      poly(g, [[s * 5, -46], [s * 5, 40], [s * 48, 40]]);
+      g.globalAlpha = 0.2; g.fill(); g.globalAlpha = 1; g.stroke();
+    }
+    g.fillStyle = '#ffffff'; g.fillRect(-21, 16, 10, 10); g.fillRect(11, 16, 10, 10);
+  },
+  prime(g) {
+    const hex = r => [0, 1, 2, 3, 4, 5].map(i => [Math.cos((i * Math.PI) / 3 + Math.PI / 6) * r, Math.sin((i * Math.PI) / 3 + Math.PI / 6) * r]);
+    poly(g, hex(54)); g.globalAlpha = 0.2; g.fill(); g.globalAlpha = 1; g.stroke();
+    g.lineWidth = 4;
+    poly(g, hex(36)); g.stroke();
+    for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + Math.PI / 6; g.beginPath(); g.moveTo(Math.cos(a) * 36, Math.sin(a) * 36); g.lineTo(Math.cos(a) * 54, Math.sin(a) * 54); g.stroke(); }
+    g.beginPath(); g.arc(0, 0, 20, 0, TAU); g.stroke();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(0, 0, 10, 0, TAU); g.fill();
+  },
+  shield(g) {
+    g.globalAlpha = 0.12; g.beginPath(); g.arc(0, 0, 54, 0, TAU); g.fill(); g.globalAlpha = 1;
+    g.lineWidth = 4; g.setLineDash([14, 8]); g.beginPath(); g.arc(0, 0, 54, 0, TAU); g.stroke(); g.setLineDash([]);
+    g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 46, 0, TAU); g.stroke();
+  },
   health(g) {
     g.beginPath(); g.arc(0, 0, 34, 0, TAU); g.globalAlpha = 0.15; g.fill(); g.globalAlpha = 1; g.stroke();
     g.fillRect(-8, -24, 16, 48); g.fillRect(-24, -8, 48, 16);
@@ -286,6 +413,7 @@ for (const t in ETYPE) { SPR[t] = makeSprite(SPRITE_DRAW[t], ETYPE[t].color); SP
 SPR.health = makeSprite(SPRITE_DRAW.health, CFG.color.good);
 SPR.portal = makeSprite(SPRITE_DRAW.portal, '#3be8ff');
 SPR.portalOff = makeSprite(SPRITE_DRAW.portal, '#3a4266');
+SPR.shield = makeSprite(SPRITE_DRAW.shield, SHIELD_COLOR);
 
 // ============================================================
 // Sound: tiny WebAudio synth, no audio files
@@ -356,6 +484,9 @@ const Sfx = {
   tick()    { if (this.ok('tick', 0.03)) this.tone(900, 900, 0.03, 'square', 0.04); },
   select()  { if (this.ok()) { this.tone(520, 520, 0.06, 'square', 0.07); this.tone(780, 780, 0.09, 'square', 0.07, 0.06); } },
   blip()    { if (this.ok()) this.tone(520, 520, 0.06, 'square', 0.06); },
+  shieldUp()   { if (this.ok()) [880, 660, 440].forEach((f, i) => this.tone(f, f * 0.95, 0.18, 'triangle', 0.1, i * 0.08)); },
+  shieldDown() { if (this.ok()) { this.noise(0.4, 0.3, 3000); [440, 660, 880].forEach((f, i) => this.tone(f, f, 0.14, 'triangle', 0.1, i * 0.07)); } },
+  deflect()    { if (this.ok('deflect', 0.05)) this.tone(1500, 1100, 0.06, 'triangle', 0.05); },
   toggle() {
     this.muted = !this.muted;
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.35;
@@ -649,9 +780,15 @@ let state = 'title', stateT = 0, time = 0;
 let shake = 0;
 const toast = { text: '', t: 0 };
 let sens = SENS.includes(load('neonBreach.sens', 'normal')) ? load('neonBreach.sens', 'normal') : 'normal';
-let unlocked = clamp(parseInt(load('neonBreach.unlocked', '0'), 10) || 0, 0, LEVELS.length - 1);
 let bestTimes = [];
 try { bestTimes = JSON.parse(load('neonBreach.best', '[]')) || []; } catch (e) { bestTimes = []; }
+if (!Array.isArray(bestTimes)) bestTimes = [];
+let unlocked = clamp(parseInt(load('neonBreach.unlocked', '0'), 10) || 0, 0, LEVELS.length - 1);
+// A level with a best time has been beaten, so the one after it is open. This also opens level 6
+// for anyone who beat The Core back when it was the last level (their save stopped at level 5).
+for (let i = 0; i < bestTimes.length; i++) {
+  if (typeof bestTimes[i] === 'number') unlocked = Math.max(unlocked, Math.min(i + 1, LEVELS.length - 1));
+}
 let selLevel = unlocked;
 let showMap = load('neonBreach.map', '1') !== '0';
 let clearInfo = null;
@@ -788,6 +925,7 @@ function startLevel(i) {
   loadLevel(i);
   setState('play');
   Object.assign(banner, { text: `LEVEL ${i + 1}`, sub: LEVELS[i].name, t: 2.6, color: CFG.color.title });
+  if (LEVELS[i].tip) { toast.text = LEVELS[i].tip; toast.t = 5; }
   Sfx.init();
   if (Input.device === 'kb' && !usingPad()) requestLock();
 }
@@ -798,6 +936,7 @@ function spawnEnemy(type, x, y, awake) {
     type, x, y, hp: T.hp, maxHp: T.hp, radius: T.radius, size: T.size, h: T.h, speed: T.speed,
     awake, atk: rand(0.3, 1), charge: 0, flash: 0, t: 0, dead: false, seed: Math.random() * 10, lunge: 0,
     spawnT: 5, fromCore: false, appear: awake ? 0.5 : 0,
+    shield: false, shieldHit: 0, phase: 0,
   };
   enemies.push(e);
   return e;
@@ -818,27 +957,64 @@ function hurtPlayer(dmg, sx, sy) {
 }
 
 function damageEnemy(e) {
-  e.hp--; e.flash = 0.08; e.awake = true; P.hits++;
+  const T = ETYPE[e.type];
   const rx = e.x - P.x, ry = e.y - P.y, d = Math.hypot(rx, ry) || 1;
-  if (e.type !== 'core') moveCircle(e, (rx / d) * 0.08, (ry / d) * 0.08, e.radius);
+  if (e.shield) { // shots only spark off the Prime Core's shield
+    e.shieldHit = 0.12; e.awake = true;
+    burst(e.x - (rx / d) * e.radius * 1.3, e.y - (ry / d) * e.radius * 1.3, e.h, SHIELD_COLOR, 4, 1.5, 0.2);
+    Sfx.deflect();
+    return;
+  }
+  e.hp--; e.flash = 0.08; e.awake = true; P.hits++;
+  if (!T.boss) moveCircle(e, (rx / d) * 0.08, (ry / d) * 0.08, e.radius);
   burst(e.x - (rx / d) * e.radius, e.y - (ry / d) * e.radius, e.h, '#ffffff', 5, 1.5, 0.25);
   Sfx.hit();
   hitMark.t = 0.12; hitMark.kill = false;
   if (e.hp <= 0) killEnemy(e);
+  else if (T.guards && e.phase < 2 && e.hp <= (e.maxHp * (2 - e.phase)) / 3) raiseShield(e);
+}
+
+// A boss calls in drones around itself. They shut down when the boss is destroyed.
+function callDrones(e, n, dist) {
+  for (let k = 0; k < n; k++) {
+    for (let tries = 0; tries < 8; tries++) {
+      const a = Math.random() * TAU, x = e.x + Math.cos(a) * dist, y = e.y + Math.sin(a) * dist;
+      if (!blocked(x, y, 0.3)) { const n = spawnEnemy('drone', x, y, true); n.fromCore = true; enemiesLeft++; burst(x, y, 0.5, ETYPE.drone.color, 10, 1.5, 0.4); break; }
+    }
+  }
+}
+function bossHelpers() { return enemies.reduce((n, o) => n + (!o.dead && o.fromCore ? 1 : 0), 0); }
+
+function raiseShield(e) {
+  const T = ETYPE[e.type];
+  e.phase++; e.shield = true; e.charge = 0; e.atk = T.shotCd;
+  callDrones(e, T.guards, 1.6);
+  Object.assign(banner, { text: 'SHIELD UP', sub: 'Destroy the drones to break it', t: 2.6, color: SHIELD_COLOR });
+  Sfx.shieldUp(); Input.rumble(0.4, 0.4, 200);
 }
 
 function killEnemy(e) {
   if (e.dead) return;
-  e.dead = true; enemiesLeft--; P.kills++;
-  const big = e.type === 'core' || e.type === 'brute';
-  burst(e.x, e.y, e.h, ETYPE[e.type].color, big ? 60 : 24, big ? 4 : 2.8, big ? 1.2 : 0.7);
+  const T = ETYPE[e.type];
+  e.dead = true; e.shield = false; enemiesLeft--; P.kills++;
+  const big = !!T.boss || e.type === 'brute';
+  burst(e.x, e.y, e.h, T.color, big ? 60 : 24, big ? 4 : 2.8, big ? 1.2 : 0.7);
   burst(e.x, e.y, e.h, '#ffffff', big ? 20 : 8, 2, 0.4);
-  Sfx.kill(e.type === 'core');
+  Sfx.kill(!!T.boss);
   hitMark.t = 0.25; hitMark.kill = true;
   shake = Math.max(shake, big ? 8 : 2);
-  if (e.type === 'core') { // the drones it called in shut down with it
+  if (T.boss) { // the drones it called in shut down with it
     for (const o of enemies) if (!o.dead && o.fromCore) { o.dead = true; enemiesLeft--; burst(o.x, o.y, o.h, ETYPE[o.type].color, 16, 2.4, 0.6); }
     Input.rumble(1, 1, 500);
+  }
+  if (T.splits) { // a splitter breaks into drones, one on each side of it as you see it
+    const rx = e.x - P.x, ry = e.y - P.y, d = Math.hypot(rx, ry) || 1;
+    for (let k = 0; k < T.splits; k++) {
+      const s = (k % 2 ? 1 : -1) * 0.4;
+      let x = e.x - (ry / d) * s, y = e.y + (rx / d) * s;
+      if (blocked(x, y, ETYPE.drone.radius)) { x = e.x + s * 0.05; y = e.y; } // against a wall: (almost) where it was
+      spawnEnemy('drone', x, y, true); enemiesLeft++;
+    }
   }
   if (enemiesLeft <= 0 && !exitOpen) {
     exitOpen = true;
@@ -850,13 +1026,13 @@ function killEnemy(e) {
 function enemyShoot(e) {
   const T = ETYPE[e.type];
   const a = Math.atan2(P.y - e.y, P.x - e.x);
-  const n = e.type === 'core' ? 7 : 1, spread = 0.17, sp = e.type === 'core' ? 3.6 : 4.4;
+  const n = T.boss ? 7 : 1, spread = 0.17, sp = T.boss ? 3.6 : 4.4;
   for (let i = 0; i < n; i++) {
     const s = shots.get();
     if (!s) break;
     const aa = a + (i - (n - 1) / 2) * spread;
     s.x = e.x + Math.cos(aa) * e.radius; s.y = e.y + Math.sin(aa) * e.radius; s.h = e.h;
-    s.vx = Math.cos(aa) * sp; s.vy = Math.sin(aa) * sp; s.life = 5; s.dmg = T.shot; s.color = T.color;
+    s.vx = Math.cos(aa) * sp; s.vy = Math.sin(aa) * sp; s.life = 5; s.dmg = T.shot; s.color = T.shotColor || T.color;
   }
   Sfx.eshot();
 }
@@ -867,6 +1043,7 @@ function updateEnemies(dt) {
     const T = ETYPE[e.type];
     e.t += dt;
     if (e.flash > 0) e.flash -= dt;
+    if (e.shieldHit > 0) e.shieldHit -= dt;
     if (e.atk > 0) e.atk -= dt;
     if (e.lunge > 0) e.lunge -= dt;
     if (e.appear > 0) { e.appear -= dt; continue; }
@@ -877,8 +1054,8 @@ function updateEnemies(dt) {
     }
     // Movement: straight at you when it can see you, otherwise follow the path around walls.
     let mx = 0, my = 0;
-    if (los && (T.melee || e.type === 'core')) {
-      if (e.type === 'core') { const s = Math.sin(e.t * 0.6 + e.seed); mx = (-dy / d) * s * 0.6; my = (dx / d) * s * 0.6; }
+    if (los && (T.melee || T.boss)) {
+      if (T.boss) { const s = Math.sin(e.t * 0.6 + e.seed); mx = (-dy / d) * s * 0.6; my = (dx / d) * s * 0.6; }
       else if (d > T.meleeRange * 0.7) { mx = dx / d; my = dy / d; }
     } else if (los && e.type === 'sentry') {
       const f = d > T.keep + 1 ? 1 : d < T.keep - 1 ? -0.7 : 0, s = Math.sin(e.t * 0.8 + e.seed) > 0 ? 0.6 : -0.6;
@@ -895,7 +1072,7 @@ function updateEnemies(dt) {
       e.atk = T.meleeCd; e.lunge = 0.18;
       hurtPlayer(T.melee, e.x, e.y);
     }
-    if (T.shot) {
+    if (T.shot && !e.shield) { // a shielded Prime Core holds its fire
       if (e.charge > 0) {
         e.charge -= dt;
         if (e.charge <= 0) { if (los) enemyShoot(e); e.atk = T.shotCd * rand(0.85, 1.15); }
@@ -903,16 +1080,17 @@ function updateEnemies(dt) {
     }
     if (e.type === 'core') { // calls in drones while it can see you
       e.spawnT -= dt;
-      const helpers = enemies.reduce((n, o) => n + (!o.dead && o.fromCore ? 1 : 0), 0);
+      const helpers = bossHelpers();
       if (e.spawnT <= 0 && helpers < 4) {
         e.spawnT = 7;
-        for (let k = 0; k < 2; k++) {
-          for (let tries = 0; tries < 8; tries++) {
-            const a = Math.random() * TAU, x = e.x + Math.cos(a) * 1.3, y = e.y + Math.sin(a) * 1.3;
-            if (!blocked(x, y, 0.3)) { const n = spawnEnemy('drone', x, y, true); n.fromCore = true; enemiesLeft++; burst(x, y, 0.5, ETYPE.drone.color, 10, 1.5, 0.4); break; }
-          }
-        }
+        callDrones(e, 2, 1.3);
       }
+    }
+    if (e.shield && bossHelpers() === 0) { // every guard drone destroyed: the shield breaks
+      e.shield = false;
+      Object.assign(banner, { text: 'SHIELD DOWN', sub: 'Hit it now!', t: 2.6, color: T.color });
+      burst(e.x, e.y, e.h, SHIELD_COLOR, 30, 3, 0.8);
+      Sfx.shieldDown(); Input.rumble(0.5, 0.5, 250);
     }
   }
   // Keep enemies from stacking on top of each other.
@@ -1008,6 +1186,7 @@ function levelComplete() {
   clearInfo = { level, time: levelTime, best: bestTimes[level], isBest, kills: P.kills, acc: P.shots ? Math.round((100 * P.hits) / P.shots) : 0, last: level === LEVELS.length - 1 };
   selLevel = Math.min(level + 1, LEVELS.length - 1);
   setState(clearInfo.last ? 'victory' : 'clear');
+  zuzuScore(1); // leaderboard: one more level cleared (once: the game has now left 'play')
   Sfx.clear(); Input.rumble(0.3, 0.6, 250);
   releaseLock();
 }
@@ -1046,9 +1225,10 @@ function cycle(listName, d) {
   else { sens = SENS[(SENS.indexOf(sens) + d + SENS.length) % SENS.length]; save('neonBreach.sens', sens); }
 }
 function titleItems() {
+  const best = bestTimes[selLevel], about = `${LEVELS[selLevel].name}${typeof best === 'number' ? `, best ${fmtTime(best)}` : ''}`;
   return [
     { id: 'play', label: 'Play', hint: `Start level ${selLevel + 1}: ${LEVELS[selLevel].name}.` },
-    { id: 'level', label: 'Level', value: `${selLevel + 1} / ${LEVELS.length}`, hint: unlocked < LEVELS.length - 1 ? `Clear a level to unlock the next one. (${LEVELS[selLevel].name})` : `Every level is unlocked. (${LEVELS[selLevel].name})` },
+    { id: 'level', label: 'Level', value: `${selLevel + 1} / ${LEVELS.length}`, hint: unlocked < LEVELS.length - 1 ? `Clear a level to unlock the next one. (${about})` : `Every level is unlocked. (${about})` },
     { id: 'sens', label: 'Look speed', value: SENS_LABEL[sens], hint: Input.device === 'touch' ? 'How fast dragging on the screen turns you.' : 'How fast the right stick and the mouse turn you.' },
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
     { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
@@ -1254,7 +1434,8 @@ function drawSprites() {
       if (o.charge > 0) size *= 1 + (0.5 - o.charge) * 0.25;
       drawSprite(o.flash > 0 ? SPR_FLASH[o.type] : SPR[o.type], o.x, o.y, o.h + bob, Math.max(0.05, size));
       if (o.charge > 0) drawSprite(SPR_FLASH[o.type], o.x, o.y, o.h + bob, size * 1.05, 0.25 + (0.5 - o.charge)); // charge-up glow
-      if (o.type === 'core' && o.awake) coreBar = o; // shown as a health bar in the HUD
+      if (o.shield) drawSprite(SPR.shield, o.x, o.y, o.h + bob, size * 1.35, Math.min(1, 0.6 + 0.2 * Math.sin(time * 6) + (o.shieldHit > 0 ? 0.3 : 0)));
+      if (ETYPE[o.type].boss && o.awake) coreBar = o; // shown as a health bar in the HUD
     } else if (r.k === 1) {
       const pr = project(o.x, o.y);
       if (pr.dep < 0.15) continue;
@@ -1425,11 +1606,16 @@ function drawHUD() {
   if (showMap) drawMinimap();
   // Boss health
   if (coreBar) {
-    const bw = 360, bx = W / 2 - bw / 2, by = 24;
+    const T = ETYPE[coreBar.type], sh = coreBar.shield, bw = 360, bx = W / 2 - bw / 2, by = 24;
     ctx.textAlign = 'center';
-    text('THE CORE', W / 2, by - 10, `800 11px ${SANS}`, ETYPE.core.color);
+    text(sh ? `${T.boss}  ·  SHIELD UP` : T.boss, W / 2, by - 10, `800 11px ${SANS}`, sh ? SHIELD_COLOR : T.color);
     ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(bx, by, bw, 7);
-    ctx.fillStyle = ETYPE.core.color; ctx.fillRect(bx, by, (bw * coreBar.hp) / coreBar.maxHp, 7);
+    ctx.fillStyle = sh ? SHIELD_COLOR : T.color; ctx.fillRect(bx, by, (bw * coreBar.hp) / coreBar.maxHp, 7);
+    if (T.guards) { // notches where the shield comes up
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let k = 1; k <= 2; k++) if (coreBar.phase < k) ctx.fillRect(bx + (bw * (3 - k)) / 3 - 1, by - 2, 2, 11);
+    }
+    if (sh) text('Destroy the drones to break the shield', W / 2, by + 22, `700 13px ${SANS}`, CFG.color.text);
   }
   if (banner.t > 0 && (state === 'play' || state === 'paused')) {
     ctx.globalAlpha = clamp(Math.min(banner.t / 0.4, (2.6 - banner.t) / 0.3), 0, 1);
@@ -1557,7 +1743,7 @@ function drawTitle() {
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  const cleared = bestTimes.filter(t => t != null).length;
+  const cleared = bestTimes.filter((t, i) => t != null && i < LEVELS.length).length;
   text(`CLEARED ${cleared} / ${LEVELS.length}`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
   if ((!Sfx.ctx || Sfx.ctx.state !== 'running') && Input.device !== 'touch') text('click for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
 }
@@ -1592,11 +1778,13 @@ function drawHowTo() {
     ['drone', 'Drone: rushes you and zaps up close'],
     ['sentry', 'Sentry: keeps its distance and fires (glows first)'],
     ['brute', 'Brute: slow and tough, hits hard'],
-    ['core', 'The Core: the final boss, calls in drones'],
+    ['splitter', 'Splitter: breaks into two drones when destroyed'],
+    ['core', 'The Core: boss of level 5, calls in drones'],
+    ['prime', 'Prime Core: final boss, shielded by its drones'],
   ];
   guide.forEach(([k, s], i) => {
-    const y = 326 + i * 34;
-    ctx.drawImage(SPR[k], 92, y - 14, 28, 28);
+    const y = 324 + i * 29;
+    ctx.drawImage(SPR[k], 93, y - 13, 26, 26);
     text(s, 132, y, `600 14px ${SANS}`, CFG.color.text);
   });
   text('TIPS', 560, 296, `800 11px ${SANS}`, CFG.color.faint);
@@ -1638,6 +1826,7 @@ function drawClear(victory) {
   text(fmtTime(c.time), W / 2, 206, `800 38px ${MONO}`, CFG.color.text);
   text(c.isBest ? 'NEW BEST TIME!' : `Best ${fmtTime(c.best)}`, W / 2, 244, `700 15px ${SANS}`, c.isBest ? CFG.color.warn : CFG.color.dim);
   text(`${c.kills} enemies destroyed   ·   ${c.acc}% accuracy`, W / 2, 272, `600 15px ${SANS}`, CFG.color.dim);
+  if (LEVELS[c.level].clearNote) text(LEVELS[c.level].clearNote, W / 2, 302, `700 15px ${SANS}`, CFG.color.warn);
   drawMenu(victory ? VICTORY_ITEMS : CLEAR_ITEMS, 340, stateT > 0.8);
 }
 
@@ -1827,7 +2016,64 @@ function drawCreditsLink(draw, y, font, color) {
   }, { passive: true });
 })();
 
-// Offline play: Zuzu's service worker saves every game. It needs http(s), so it is skipped
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-breach', title: 'Neon Breach', label: 'Levels cleared', kind: 'total', color: '#ff8a3d' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
 // when the file is opened straight from disk.
 if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
   navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});

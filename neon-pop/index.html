@@ -515,6 +515,7 @@ let soundSet = SOUND_IDS.includes(load('neonPop.sound', 'soft')) ? load('neonPop
 let lastStyle = soundSet === 'off' ? 'soft' : soundSet;
 let total = Math.max(0, parseInt(load('neonPop.total', '0'), 10) || 0);   // lifetime bubbles popped
 let dirty = false, saveT = 0;
+let boardPops = 0;        // pops not yet added to this player's leaderboard total
 let session = 0, counterBump = 0, hintT = 0, lastBuzz = -1;
 const toast = { text: '', t: 0 };
 const parts = new Pool(LOW_RES ? 160 : 320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 }));
@@ -524,6 +525,7 @@ function showToast(text) { toast.text = text; toast.t = 2; }
 function isPlaying() { return state === 'sheet' || state === 'drift'; }
 function saveTotal() {
   if (dirty) { save('neonPop.total', total); dirty = false; }
+  if (boardPops > 0) { zuzuScore(boardPops); boardPops = 0; }
   saveT = 0;
 }
 
@@ -549,7 +551,7 @@ function palette() { return THEMES[theme].cols; }
 
 // Everything a pop does besides removing the bubble: count, sound, feel, sparkle.
 function onPop(x, y, r, color, pitch, big) {
-  total++; session++; dirty = true; counterBump = 1;
+  total++; session++; boardPops++; dirty = true; counterBump = 1;
   Sfx.pop(pitch);
   if (big) Sfx.sparkle();
   if (Input.device === 'pad') Input.rumble(big ? 0.3 : 0, big ? 0.5 : 0.3, big ? 90 : 30);
@@ -1428,7 +1430,64 @@ function drawCreditsLink(draw, y, font, color) {
   }, { passive: true });
 })();
 
-// Offline play: Zuzu's service worker saves every game. It needs http(s), so it is skipped
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-pop', title: 'Neon Pop', label: 'Bubbles popped', kind: 'total', color: '#ff7ad9' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
 // when the file is opened straight from disk.
 if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
   navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});

@@ -1,4 +1,4 @@
-# Runs the Zuzu game checker on every pull request and on main.
+# Runs the Giggaboo game checker on every pull request and on main.
 name: Check games
 on:
   pull_request:

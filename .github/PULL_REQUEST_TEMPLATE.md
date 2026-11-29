@@ -1,11 +1,11 @@
-<!-- Thanks for adding to Zuzu! The full guide is CONTRIBUTING.md. Fixing something rather than adding a game? Just say what you changed and why. -->
+<!-- Thanks for adding to Giggaboo! The full guide is CONTRIBUTING.md. Fixing something rather than adding a game? Just say what you changed and why. -->
 
 ## My game
 
 - **Name:**
 - **Folder:**
 - **In one line:**
-- **Section on the picker:** Relax / Brain teasers / Action
+- **Section on the picker:** Relax / Puzzles / Table games / Arcade / Sports
 
 **Screenshot:** (drag an image here)
 
@@ -17,5 +17,6 @@
 - [ ] It plays with a controller, a keyboard, a mouse and touch.
 - [ ] It has an **All Games** menu item, and my name is in `<meta name="author">` and on the menu screen.
 - [ ] I added a card to `index.html`, a row to `README.md` and the folder name to `GAMES` in `sw.js`.
+- [ ] `ZUZU_BOARD` is set for my game, and it calls `zuzuScore()` once when a round ends, so scores reach the leaderboard.
 - [ ] `node tools/check-games.mjs` passes.
 - [ ] I tried it on a phone, or with the phone view in Chrome's device toolbar.

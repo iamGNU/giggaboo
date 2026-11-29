@@ -1,12 +1,12 @@
-# Add your favourite game to Zuzu
+# Add your favourite game to Giggaboo
 
-Zuzu is a free collection of small games to unwind with, for every age, made with love for Shubu, Tuktuk and Aryan. **Everyone is welcome to add one.** If there's a kind of game you love, make your own version of it and send it in. Once it's merged, it appears on [the game picker](https://iamgnu.github.io/zuzu/) for everyone, on computers and phones.
+Giggaboo is a free collection of small games to unwind with, for every age, made with love for Shubu, Tuktuk and Aryan. **Everyone is welcome to add one.** If there's a kind of game you love, make your own version of it and send it in. Once it's merged, it appears on [the game picker](https://iamgnu.github.io/giggaboo/) for everyone, on computers and phones.
 
 You don't need to be an expert. There's a small, complete starter game in [`game-template/`](game-template/) with the menus, sound, saving and controller, keyboard, mouse and touch controls already working. You change one section of it and the rest takes care of itself.
 
-**Can't code, or short on time?** [Suggest a game](https://github.com/iamGNU/zuzu/issues/new/choose) instead. Say what you'd love to play, and someone may build it.
+**Can't code, or short on time?** [Suggest a game](https://github.com/iamGNU/giggaboo/issues/new/choose) instead. Say what you'd love to play, and someone may build it.
 
-## What makes a good Zuzu game
+## What makes a good Giggaboo game
 
 - **Easy to pick up, nice to come back to.** Calm games and action games are both welcome.
 - **For every age.** No gore, nothing scary or rude, no gambling or loot boxes, no ads, no tracking, nothing to buy.
@@ -28,7 +28,7 @@ You don't need to be an expert. There's a small, complete starter game in [`game
 - **Keep the shared parts from the template:**
   - the three app `<link>` tags in `<head>`
   - the "turn your phone sideways" hint
-  - the keep-the-screen-on block, the full-screen block and the offline line at the end of the script
+  - the leaderboard block, the keep-the-screen-on block, the full-screen block and the offline line at the end of the script
 
 The neon look isn't required, but it helps your game fit in.
 
@@ -46,6 +46,7 @@ The neon look isn't required, but it helps your game fit in.
    - change the `<title>` and `<meta name="author">` at the top, and the `GAME` settings at the start of the script
    - replace **section 2, "Your game"**, with your own game
    - update the How to Play screen in `drawHowTo()`
+   - near the end of the script, set `ZUZU_BOARD` for the leaderboard: your folder name, your game's title, what the board shows (like `'Best score'` or `'Puzzles solved'`), `kind` and your colour. Then call `zuzuScore(score)` once each time a round ends (the template does this in `endRound()`).
 
    The template's [README](game-template/README.md) explains how to read the controls.
 
@@ -59,7 +60,7 @@ The neon look isn't required, but it helps your game fit in.
    Try it with the keyboard, the mouse, a controller if you have one, and a phone. If you don't have a phone handy, use Chrome's device toolbar (F12, then the phone icon).
 
 5. **Add it to the collection:**
-   - **`index.html`** (the game picker): copy a card into the section that fits: Relax, Brain teasers or Action. Change the link, the name and the one-line description, draw a small SVG picture (300 × 150), and add your name:
+   - **`index.html`** (the game picker): copy a card into the section that fits: Relax, Puzzles, Table games, Arcade or Sports. Change the link, the name and the one-line description, draw a small SVG picture (300 × 150), and add your name:
 
      ```html
      <a class="card comet" href="neon-comet/index.html">
@@ -71,6 +72,7 @@ The neon look isn't required, but it helps your game fit in.
      ```
 
      Then give the card your game's colour, next to the others in the `<style>` block: `.comet { --c: #7fd8ff; }`
+     Add `data-new` to the card's `<a>` to give it a NEW badge for a while. The counts on the page update by themselves.
    - **`README.md`**: add a row to the same section's table: `| [Neon Comet](neon-comet/) | One line about your game. By Your Name |`
    - **`sw.js`**: add `'neon-comet'` to the `GAMES` list, so your game is saved for offline play.
 
@@ -84,7 +86,7 @@ The neon look isn't required, but it helps your game fit in.
 
 ## What happens next
 
-The same checker runs on your pull request automatically. Then a person plays your game on a computer and a phone, and may suggest some changes. Once it's merged, your game goes live at https://iamgnu.github.io/zuzu/ within a few minutes. People who installed Zuzu as an app get it the next time they open it online. Then tell everyone! Share your game on LinkedIn and tag [Akash](https://www.linkedin.com/in/iamGnu/).
+The same checker runs on your pull request automatically. Then a person plays your game on a computer and a phone, and may suggest some changes. Once it's merged, your game goes live at https://iamgnu.github.io/giggaboo/ within a few minutes. People who installed Giggaboo as an app get it the next time they open it online. Then tell everyone! Share your game on LinkedIn and tag [Akash](https://www.linkedin.com/in/iamGnu/).
 
 Fixing a bug or improving one of the existing games is welcome too. Keep each pull request to one game or one change.
 
@@ -94,4 +96,4 @@ Be friendly and patient in issues and reviews. Everyone was new once, and many p
 
 ## Licence
 
-Zuzu is shared under the [MIT licence](LICENSE). By opening a pull request, you agree that your contribution is shared under it too.
+Giggaboo is shared under the [MIT licence](LICENSE). By opening a pull request, you agree that your contribution is shared under it too.

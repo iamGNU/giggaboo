@@ -1,17 +1,19 @@
-// Zuzu's service worker: keeps every game playable offline.
+// Giggaboo's service worker: keeps every game playable offline.
 // Online, files come fresh from the network (so updates show up straight away) and the
 // saved copy is refreshed. Offline, or on a connection slower than 4 seconds, the saved copy is used.
 'use strict';
 
-const CACHE = 'zuzu-v1';
+const CACHE = 'giggaboo-v1';
 // Adding a game? Put its folder name in this list so it is saved for offline play.
 const GAMES = [
-  'neon-pop', 'neon-snake', 'neon-merge', 'neon-burst', 'neon-jigsaw', 'neon-memory',
-  'neon-match', 'neon-blocks', 'neon-solitaire', 'neon-mahjong', 'neon-sudoku', 'neon-sort',
-  'neon-pipes', 'neon-slide', 'neon-trace', 'neon-swarm', 'neon-kick', 'neon-breach', 'neon-drive',
+  'neon-pop', 'neon-snake', 'neon-merge', 'neon-burst', 'neon-jigsaw', 'neon-memory', 'neon-match',
+  'neon-blocks', 'neon-solitaire', 'neon-mahjong', 'neon-sudoku', 'neon-sort', 'neon-pipes',
+  'neon-slide', 'neon-trace', 'neon-swarm', 'neon-kick', 'neon-breach', 'neon-drive', 'neon-cricket',
+  'neon-mines', 'neon-doodle', 'neon-hockey', 'neon-bricks', 'neon-golf', 'neon-sand', 'neon-link',
+  'neon-ludo', 'neon-run', 'neon-bowling',
 ];
 const FILES = [
-  './', './index.html', './manifest.webmanifest',
+  './', './index.html', './leaderboard.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
   ...GAMES.map(g => `./${g}/index.html`),
 ];
@@ -23,7 +25,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => (k.startsWith('zuzu-') || k.startsWith('ak-games-')) && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => (k.startsWith('giggaboo-') || k.startsWith('zuzu-') || k.startsWith('ak-games-')) && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

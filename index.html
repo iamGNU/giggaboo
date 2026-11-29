@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zuzu</title>
+<title>Giggaboo</title>
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
 <meta name="description" content="Small games to unwind with, for every age, made with love for Shubu, Tuktuk and Aryan. Controller, keyboard, mouse or touch.">
 <meta name="theme-color" content="#05070f">
@@ -26,7 +26,7 @@
     color: var(--text); font-family: var(--font);
   }
   h1 {
-    margin: 0 0 8px; font-size: clamp(52px, 13vw, 84px); font-weight: 900; letter-spacing: 0.08em; line-height: 1.05;
+    margin: 0 0 8px; font-size: clamp(42px, 11vw, 84px); font-weight: 900; letter-spacing: 0.08em; line-height: 1.05;
     text-align: center; padding-left: 0.08em;
   }
   h1 span { display: inline-block; }
@@ -34,21 +34,35 @@
   h1 .l2 { color: #ffa6e6; text-shadow: 0 0 22px rgba(255, 122, 217, 0.7); transform: translateY(4px); }
   h1 .l3 { color: #ffe08a; text-shadow: 0 0 22px rgba(255, 209, 102, 0.7); transform: rotate(5deg); }
   h1 .l4 { color: #8dffbf; text-shadow: 0 0 22px rgba(93, 255, 158, 0.7); transform: translateY(-3px); }
+  h1 .l5 { color: #d4b6ff; text-shadow: 0 0 22px rgba(195, 139, 255, 0.7); transform: rotate(-5deg); }
+  h1 .l6 { color: #ffbe8f; text-shadow: 0 0 22px rgba(255, 157, 77, 0.7); transform: translateY(3px); }
+  h1 .l7 { color: #9fd4ff; text-shadow: 0 0 22px rgba(90, 169, 255, 0.7); transform: rotate(4deg); }
+  h1 .l8 { color: #ffa3b8; text-shadow: 0 0 22px rgba(255, 107, 129, 0.7); transform: translateY(-4px) rotate(-3deg); }
   @media (prefers-reduced-motion: no-preference) {
     h1 span { animation: bob 3.2s ease-in-out infinite; }
-    h1 .l2 { animation-delay: -0.8s; } h1 .l3 { animation-delay: -1.6s; } h1 .l4 { animation-delay: -2.4s; }
+    h1 .l2 { animation-delay: -0.4s; } h1 .l3 { animation-delay: -0.8s; } h1 .l4 { animation-delay: -1.2s; }
+    h1 .l5 { animation-delay: -1.6s; } h1 .l6 { animation-delay: -2s; } h1 .l7 { animation-delay: -2.4s; } h1 .l8 { animation-delay: -2.8s; }
   }
   @keyframes bob { 50% { translate: 0 -5px; } }
   .sub { margin: 0 0 28px; color: var(--dim); font-size: 16px; text-align: center; }
-  section { width: 100%; max-width: 1180px; margin-bottom: 26px; }
+  section { --a: #aab4d6; --g: rgba(170, 180, 214, 0.35); width: 100%; max-width: 1400px; margin-bottom: 34px; }
+  /* Each section's accent, shared with its tab */
+  section[data-cat="relax"], .tab[data-tab="relax"] { --a: #ff8fe0; --g: rgba(255, 122, 217, 0.45); }
+  section[data-cat="puzzles"], .tab[data-tab="puzzles"] { --a: #c9a2ff; --g: rgba(195, 139, 255, 0.45); }
+  section[data-cat="table"], .tab[data-tab="table"] { --a: #ffd77a; --g: rgba(255, 209, 102, 0.4); }
+  section[data-cat="arcade"], .tab[data-tab="arcade"] { --a: #6ff0ff; --g: rgba(59, 232, 255, 0.45); }
+  section[data-cat="sports"], .tab[data-tab="sports"] { --a: #8dffa0; --g: rgba(125, 255, 138, 0.4); }
   section h3 {
-    margin: 0 0 12px 4px; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; color: var(--faint);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+    margin: 0 0 14px 2px; font-size: 15px; font-weight: 900; letter-spacing: 0.14em; color: var(--a);
+    text-shadow: 0 0 14px var(--g);
   }
-  section h3 span { font-weight: 500; letter-spacing: 0; margin-left: 8px; }
-  .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+  section h3 span { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--dim); text-shadow: none; }
+  section h3::after { content: ""; flex: 1 1 40px; height: 1px; margin-left: 4px; background: linear-gradient(90deg, var(--g), transparent); }
+  /* Six games to a row. Every section holds six, which also splits evenly into rows of 3 and 2, so rows are always full. */
+  .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
   .card {
-    --c: #3be8ff;
-    flex: 1 1 200px; max-width: 226px;
+    --c: #3be8ff; position: relative; scroll-margin: 90px 0 24px;
     display: block; padding: 14px; border-radius: 16px; background: var(--panel);
     border: 2px solid rgba(131, 144, 189, 0.22); color: inherit; text-decoration: none;
     transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
@@ -63,9 +77,29 @@
   .pop { --c: #ff7ad9; } .match { --c: #c38bff; } .merge { --c: #ffd166; } .snake { --c: #2dffc4; } .blocks { --c: #5aa9ff; }
   .burst { --c: #b98cff; } .jigsaw { --c: #7fd8ff; } .memory { --c: #ffab91; }
   .solitaire { --c: #ff6b81; } .mahjong { --c: #ffb38a; } .sudoku { --c: #9aa5ff; } .sort { --c: #e78bff; } .pipes { --c: #c6f86b; } .slide { --c: #ffe66d; } .trace { --c: #dfe8ff; }
-  .swarm { --c: #3be8ff; } .kick { --c: #7dff8a; } .breach { --c: #ff8a3d; } .drive { --c: #ff5c8a; }
+  .swarm { --c: #3be8ff; } .kick { --c: #7dff8a; } .breach { --c: #ff8a3d; } .drive { --c: #ff5c8a; } .cricket { --c: #ffb13b; }
+  .mines { --c: #ff40ff; }
+  .doodle { --c: #ff5a3c; }
+  .hockey { --c: #ff3d33; }
+  .bricks { --c: #4079ff; }
+  .golf { --c: #6060ff; }
+  .sand { --c: #9dff5c; }
+  .link { --c: #ff9d4d; }
+  .ludo { --c: #40ffa8; }
+  .run { --c: #ffcf3a; }
+  .bowling { --c: #56d6ff; }
   .card .by { display: block; margin-top: 8px; color: var(--faint); font-size: 12px; } /* games made by contributors: <span class="by">by Name</span> */
-  .card.add { --c: #5dff9e; border-style: dashed; }
+  .card.add { --c: #5dff9e; border-style: dashed; grid-column: 1 / -1; }
+  /* "Add your game": a wide card across the page, picture on the left and words on the right */
+  .card.add {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr repeat(4, auto) 1fr; column-gap: 18px;
+  }
+  .card.add { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); padding: 12px 22px 12px 12px; }
+  .card.add > svg { grid-column: 1; grid-row: 1 / -1; align-self: center; }
+  .card.add > h2 { grid-column: 2; grid-row: 2; margin-top: 0; }
+  .card.add > p { grid-column: 2; grid-row: 3; }
+  .card.add > .by { grid-column: 2; grid-row: 4; justify-self: start; }
+  .card.add > .best { grid-column: 2; grid-row: 5; justify-self: start; }
   .hint { margin-top: 6px; color: var(--faint); font-size: 13px; text-align: center; line-height: 1.7; }
   .pad { display: inline-flex; align-items: center; gap: 8px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #ffcc4d; }
@@ -92,24 +126,199 @@
   }
   .install.show { display: inline-block; }
   .install small { display: block; font-weight: 500; font-size: 12px; color: var(--dim); }
-  @media (max-width: 520px) { .card { max-width: none; } }
+  /* Who's playing: the name each game's leaderboard records */
+  .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 0 0 28px; max-width: 920px; }
+  .who-label { color: var(--dim); font-size: 14px; font-weight: 600; margin-right: 4px; }
+  #chips { display: contents; }
+  .chip {
+    --c: #aab4d6; padding: 6px 14px; border-radius: 999px; cursor: pointer; text-decoration: none;
+    font: 700 14px var(--font); color: var(--c); background: rgba(255, 255, 255, 0.03);
+    border: 2px solid rgba(131, 144, 189, 0.3);
+  }
+  .chip.on { border-color: var(--c); background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 16px -4px var(--c); }
+  .chip.on::before { content: "\2713  "; }
+  .chip.add-player { color: var(--dim); border-style: dashed; }
+  .lb {
+    margin-left: 6px; padding: 6px 16px; border-radius: 999px; text-decoration: none;
+    font: 800 14px var(--font); color: #ffd166; background: rgba(255, 209, 102, 0.1);
+    border: 2px solid #ffd166; box-shadow: 0 0 18px -6px #ffd166;
+  }
+  .chip.sel, .chip:hover, .chip:focus-visible, .lb.sel, .lb:hover, .lb:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  /* Soft neon glow drifting behind the page */
+  body::before {
+    content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 28%, rgba(59, 232, 255, 0.11), transparent 36%),
+      radial-gradient(circle at 82% 18%, rgba(255, 122, 217, 0.10), transparent 34%),
+      radial-gradient(circle at 62% 82%, rgba(255, 209, 102, 0.07), transparent 38%);
+  }
+  @media (prefers-reduced-motion: no-preference) { body::before { animation: drift 38s ease-in-out infinite alternate; } }
+  @keyframes drift { to { transform: translate(4%, -3%) rotate(5deg); } }
+
+  /* Sticky bar: sections and Surprise me */
+  .bar {
+    position: sticky; top: 6px; z-index: 5; width: 100%; max-width: 1400px; margin: 0 0 26px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 8px 10px; border-radius: 18px;
+    background: rgba(5, 7, 15, 0.82); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border: 1px solid rgba(131, 144, 189, 0.2); box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.8);
+  }
+  .tabs { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px; }
+  .tab {
+    --a: #e8f0ff; --g: rgba(232, 240, 255, 0.3);
+    flex: none; padding: 7px 16px; border-radius: 999px; cursor: pointer; font: 700 14px var(--font); color: var(--dim);
+    background: transparent; border: 2px solid transparent; white-space: nowrap;
+  }
+  .tab .n { margin-left: 5px; font-size: 12px; font-weight: 600; color: var(--faint); }
+  .tab.on { color: var(--a); background: rgba(255, 255, 255, 0.07); border-color: var(--a); box-shadow: 0 0 16px -6px var(--g); }
+  .tab.on .n { color: var(--dim); }
+  .surprise {
+    flex: none; display: inline-flex; align-items: center; gap: 7px; margin-left: 6px; padding: 7px 16px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    font: 800 14px var(--font); color: #ffb3ea; background: rgba(255, 122, 217, 0.1);
+    border: 2px solid #ff7ad9; box-shadow: 0 0 18px -6px #ff7ad9;
+  }
+  .surprise svg { width: 18px; height: 18px; flex: none; }
+  .tab.sel, .tab:hover, .tab:focus-visible, .surprise.sel, .surprise:hover, .surprise:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  section h3 .n { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); color: var(--dim); font-weight: 700; letter-spacing: 0; }
+
+  /* Card extras: NEW badge, the chosen player's best, Surprise me pick */
+  .badge-new {
+    position: absolute; top: 8px; right: 8px; padding: 2px 9px; border-radius: 999px;
+    font: 800 11px var(--font); letter-spacing: 0.08em; color: #05070f; background: var(--c); box-shadow: 0 0 14px -2px var(--c);
+  }
+  .best {
+    display: inline-block; margin-top: 10px; padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; color: var(--c); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .card.picked { animation: picked 0.75s ease-out; border-color: var(--c); box-shadow: 0 0 0 2px var(--c), 0 0 40px -4px var(--c); }
+  @keyframes picked { 0% { transform: scale(1); } 35% { transform: scale(1.06); } 100% { transform: scale(1.02); } }
+  #recentGrid .card { padding: 10px; }
+  #recentGrid .card p { display: none; }
+  #recentGrid .card h2 { font-size: 17px; margin: 9px 0 0; }
+  #recentGrid .card .best { margin-top: 6px; }
+
+  /* Six across leaves narrower cards: slightly smaller titles until the screen is wide */
+  @media (max-width: 1399px) { .card { padding: 12px; } .card h2 { font-size: 18px; } .card p { font-size: 13.5px; } }
+  /* Tablets, small laptops and phones held sideways: three across (3 + 3) */
+  @media (max-width: 1179px) {
+    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .card { padding: 14px; } .card h2 { font-size: 20px; } .card p { font-size: 14px; }
+    /* "Jump back in" becomes a strip you can swipe along */
+    #recentGrid { display: flex; overflow-x: auto; padding: 8px 6px 12px; margin: -8px -6px -12px; scrollbar-width: none; }
+    #recentGrid .card.sel, #recentGrid .card:hover { box-shadow: 0 0 0 1px var(--c), 0 0 10px -4px var(--c); } /* a glow that fits the strip */
+    #recentGrid::-webkit-scrollbar { display: none; }
+    #recentGrid .card { flex: 0 0 calc((100% - 32px) / 3.4); }
+  }
+  /* Section tabs scroll sideways when they don't fit; Surprise me keeps just its dice */
+  @media (max-width: 820px) {
+    .bar { justify-content: flex-start; gap: 4px; padding: 6px; }
+    .tabs { flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { padding: 6px 12px; font-size: 13px; }
+    .tab:last-child { margin-right: 22px; }
+    .surprise { margin-left: 0; padding: 7px 10px; }
+    .surprise .lbl { display: none; }
+  }
+  /* Phones held upright: two across (2 + 2 + 2) */
+  @media (max-width: 619px) {
+    body { padding-left: 12px; padding-right: 12px; }
+    section { margin-bottom: 28px; }
+    section h3 { font-size: 14px; }
+    section h3 > span:not(.n) { flex-basis: 100%; order: 3; font-size: 12.5px; }
+    .chip, .lb { padding: 5px 11px; font-size: 13px; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .card { padding: 10px; border-radius: 14px; }
+    .card h2 { font-size: 16px; margin-top: 8px; }
+    .card p { font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .card .by, .best { font-size: 11px; }
+    .card.add { column-gap: 12px; }
+    .card.add { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding: 10px 14px 10px 10px; }
+    #recentGrid .card { flex-basis: calc((100% - 12px) / 2.3); }
+    #recentGrid .card h2 { font-size: 15px; }
+    .tab .n { display: none; }
+  }
   @media (max-height: 520px) { /* a phone held sideways: keep the header short so games show straight away */
     body { padding-top: 14px; }
     h1 { font-size: 40px; margin-bottom: 2px; }
     .sub { margin-bottom: 12px; font-size: 14px; }
     .install { margin: -4px 0 14px; padding: 6px 16px; font-size: 14px; }
+    .who { margin-bottom: 10px; gap: 6px; }
+    .chip, .lb { padding: 4px 11px; font-size: 13px; }
+    .bar { margin-bottom: 14px; padding: 6px 10px; }
+    .tab, .surprise { padding: 5px 12px; font-size: 13px; }
   }
-  @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card.picked { animation: none; } }
 </style>
 </head>
 <body>
-  <h1><span class="l1">Z</span><span class="l2">U</span><span class="l3">Z</span><span class="l4">U</span></h1>
-  <p class="sub"><span id="count">19</span> small games to unwind with. Controller, keyboard, mouse or touch.</p>
-  <button class="install" id="install" type="button">Install Zuzu as an app<small>full screen, on your home screen, works offline</small></button>
+  <h1 aria-label="Giggaboo"><span class="l1">G</span><span class="l2">I</span><span class="l3">G</span><span class="l4">G</span><span class="l5">A</span><span class="l6">B</span><span class="l7">O</span><span class="l8">O</span></h1>
+  <p class="sub"><span id="count">20</span> small games to unwind with. Controller, keyboard, mouse or touch.</p>
+  <button class="install" id="install" type="button">Install Giggaboo as an app<small>full screen, on your home screen, works offline</small></button>
+  <div class="who">
+    <span class="who-label">Who's playing?</span>
+    <span id="chips"></span>
+    <a class="nav lb" href="leaderboard.html">&#9733; Leaderboard</a>
+  </div>
+  <nav class="bar" aria-label="Game sections">
+    <div class="tabs">
+      <button class="nav tab on" type="button" data-tab="all">All<span class="n"></span></button>
+      <button class="nav tab" type="button" data-tab="relax">Relax<span class="n"></span></button>
+      <button class="nav tab" type="button" data-tab="puzzles">Puzzles<span class="n"></span></button>
+      <button class="nav tab" type="button" data-tab="table">Table games<span class="n"></span></button>
+      <button class="nav tab" type="button" data-tab="arcade">Arcade<span class="n"></span></button>
+      <button class="nav tab" type="button" data-tab="sports">Sports<span class="n"></span></button>
+    </div>
+    <button class="nav surprise" type="button" id="surprise" aria-label="Surprise me: open a random game"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/></g></svg><span class="lbl">Surprise me</span></button>
+  </nav>
 
-  <section>
-    <h3>RELAX <span>gentle toys, no pressure, nothing to lose</span></h3>
+  <section id="recent" hidden>
+    <h3>JUMP BACK IN <span>the games played here most recently</span></h3>
+    <div class="grid" id="recentGrid"></div>
+  </section>
+
+  <section data-cat="relax">
+    <h3>RELAX <span>gentle games to unwind with, no rush</span></h3>
     <div class="grid">
+      <a class="card sand" href="neon-sand/index.html" data-new>
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <path d="M14 140 L70 62 L126 140 Z" fill="#ffd84a"/>
+          <path d="M30 118 L70 62 L110 118 Z" fill="#ff5fd0"/>
+          <path d="M46 96 L70 62 L94 96 Z" fill="#3ee8ff"/>
+          <path d="M58 79 L70 62 L82 79 Z" fill="#9dff5c"/>
+          <g fill="#ffd84a"><rect x="68" y="14" width="4" height="4"/><rect x="66" y="24" width="4" height="4"/><rect x="70" y="32" width="4" height="4"/><rect x="68" y="42" width="4" height="4"/><rect x="71" y="51" width="4" height="4"/></g>
+          <path d="M134 140 V112 H284 V140" fill="rgba(79,200,255,0.25)"/>
+          <rect x="134" y="118" width="150" height="22" fill="#4fc8ff" opacity="0.85"/>
+          <path d="M130 108 V142 H288 V108" fill="none" stroke="#a6a8e0" stroke-width="4" stroke-linejoin="round"/>
+          <g fill="none" stroke="#7dff5c" stroke-width="3" stroke-linecap="round"><path d="M180 140 C178 120 186 96 182 76"/><path d="M236 140 C238 122 232 104 236 90"/><path d="M182 104 l10 -6"/><path d="M235 116 l-9 -6"/></g>
+          <g fill="#ff7ad9"><circle cx="182" cy="66" r="7"/><circle cx="173" cy="74" r="7"/><circle cx="191" cy="74" r="7"/><circle cx="177" cy="84" r="6"/><circle cx="187" cy="84" r="6"/></g>
+          <circle cx="182" cy="76" r="5" fill="#ffe27a"/>
+          <g fill="#ffb13b"><circle cx="236" cy="82" r="6"/><circle cx="228" cy="90" r="6"/><circle cx="244" cy="90" r="6"/><circle cx="236" cy="97" r="5"/></g>
+          <circle cx="236" cy="90" r="4" fill="#fff4c8"/>
+          <g fill="#dcdcff" opacity="0.9"><circle cx="226" cy="28" r="11"/><circle cx="242" cy="22" r="14"/><circle cx="258" cy="29" r="10"/><rect x="226" y="28" width="32" height="11"/></g>
+          <g fill="#4fc8ff"><rect x="232" y="46" width="3" height="5"/><rect x="246" y="54" width="3" height="5"/><rect x="254" y="44" width="3" height="5"/></g>
+          <path d="M120 30 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" fill="#fff"/><path d="M150 54 l1.5 4 4 1.5 -4 1.5 -1.5 4 -1.5 -4 -4 -1.5 4 -1.5 z" fill="#ff8af0"/>
+        </svg>
+        <h2>Neon Sand</h2>
+        <p>Pour glowing rainbow sand, water and seeds into a jar, and watch neon flowers grow.</p>
+      </a>
+      <a class="card doodle" href="neon-doodle/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <line x1="150" y1="6" x2="150" y2="144" stroke="rgba(169,182,255,0.3)" stroke-width="1.5" stroke-dasharray="4 6"/>
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M148 70 C124 18 70 22 76 56 C80 80 122 82 148 74 M148 78 C124 92 98 110 106 126 C114 140 142 116 148 82" stroke="rgba(255,95,208,0.25)" stroke-width="9"/>
+            <path d="M152 70 C176 18 230 22 224 56 C220 80 178 82 152 74 M152 78 C176 92 202 110 194 126 C186 140 158 116 152 82" stroke="rgba(62,232,255,0.25)" stroke-width="9"/>
+            <path d="M148 70 C124 18 70 22 76 56 C80 80 122 82 148 74 M148 78 C124 92 98 110 106 126 C114 140 142 116 148 82" stroke="#ff5fd0" stroke-width="3"/>
+            <path d="M152 70 C176 18 230 22 224 56 C220 80 178 82 152 74 M152 78 C176 92 202 110 194 126 C186 140 158 116 152 82" stroke="#3ee8ff" stroke-width="3"/>
+            <path d="M150 56 V104 M150 56 Q144 40 136 36 M150 56 Q156 40 164 36" stroke="#fff4c8" stroke-width="2.5"/>
+            <path d="M30 128 A22 22 0 0 1 74 128" stroke="#ff4d5e" stroke-width="2.5"/><path d="M36 128 A16 16 0 0 1 68 128" stroke="#ffe84a" stroke-width="2.5"/><path d="M42 128 A10 10 0 0 1 62 128" stroke="#55ff7f" stroke-width="2.5"/>
+          </g>
+          <path d="M44 18 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z" fill="rgba(255,232,74,0.25)" stroke="#ffe84a" stroke-width="2"/>
+          <path d="M262 108 c-5 -9 -19 -5 -16 5 c2 6 10 10 16 15 c6 -5 14 -9 16 -15 c3 -10 -11 -14 -16 -5 z" fill="rgba(255,77,94,0.25)" stroke="#ff4d5e" stroke-width="2"/>
+          <g fill="#fff"><circle cx="96" cy="94" r="1.6"/><circle cx="246" cy="28" r="2"/><circle cx="272" cy="62" r="1.5"/><circle cx="26" cy="74" r="1.5"/><circle cx="206" cy="102" r="1.6"/></g>
+        </svg>
+        <h2>Neon Doodle</h2>
+        <p>Draw glowing neon lines, sparkles and stamps, with kaleidoscope mirrors.</p>
+      </a>
       <a class="card pop" href="neon-pop/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <g fill="rgba(255,122,217,0.18)" stroke="#ff7ad9" stroke-width="2.5">
@@ -124,17 +333,6 @@
         <h2>Neon Pop</h2>
         <p>Endless bubble wrap. Pop, sweep and relax: nothing to win, nothing to lose.</p>
       </a>
-
-      <a class="card snake" href="neon-snake/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-          <path d="M40 110 H120 Q140 110 140 90 V60 Q140 40 160 40 H215" fill="none" stroke="rgba(45,255,196,0.25)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M40 110 H120 Q140 110 140 90 V60 Q140 40 160 40 H215" fill="none" stroke="#2dffc4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="255" cy="40" r="8" fill="rgba(255,209,102,0.3)" stroke="#ffd166" stroke-width="2.5"/>
-        </svg>
-        <h2>Neon Snake</h2>
-        <p>The classic, with a Calm mode where you can't lose. Pick your speed.</p>
-      </a>
-
       <a class="card merge" href="neon-merge/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <path d="M90 30 L90 128 Q90 138 100 138 L200 138 Q210 138 210 128 L210 30" fill="none" stroke="rgba(232,240,255,0.6)" stroke-width="2.5"/>
@@ -149,23 +347,6 @@
         <h2>Neon Merge</h2>
         <p>Drop glowing orbs into a jar. Two of a kind merge into a bigger one.</p>
       </a>
-
-      <a class="card burst" href="neon-burst/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-
-          <g stroke-width="2.2">
-            <circle cx="105" cy="22" r="13" fill="rgba(255,122,217,0.2)" stroke="#ff7ad9"/><circle cx="133" cy="22" r="13" fill="rgba(255,122,217,0.2)" stroke="#ff7ad9"/>
-            <circle cx="161" cy="22" r="13" fill="rgba(93,255,158,0.2)" stroke="#5dff9e"/><circle cx="189" cy="22" r="13" fill="rgba(90,169,255,0.2)" stroke="#5aa9ff"/>
-            <circle cx="119" cy="46" r="13" fill="rgba(255,209,102,0.2)" stroke="#ffd166"/><circle cx="147" cy="46" r="13" fill="rgba(93,255,158,0.2)" stroke="#5dff9e"/>
-            <circle cx="175" cy="46" r="13" fill="rgba(185,140,255,0.2)" stroke="#b98cff"/>
-            <circle cx="150" cy="132" r="13" fill="rgba(93,255,158,0.25)" stroke="#5dff9e"/>
-          </g>
-          <path d="M150 117 L196 86 L160 62" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="3 5"/>
-        </svg>
-        <h2>Neon Burst</h2>
-        <p>Aim and pop matching bubbles. Relax mode never pushes the ceiling down.</p>
-      </a>
-
       <a class="card jigsaw" href="neon-jigsaw/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
 
@@ -176,28 +357,6 @@
         <h2>Neon Jigsaw</h2>
         <p>Jigsaws of glowing generated art, from 12 to 70 pieces. Snap, sigh, repeat.</p>
       </a>
-
-      <a class="card memory" href="neon-memory/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-
-          <g stroke-width="2" fill="rgba(255,171,145,0.08)" stroke="rgba(255,171,145,0.45)">
-            <rect x="52" y="20" width="40" height="52" rx="6"/><rect x="102" y="20" width="40" height="52" rx="6"/><rect x="208" y="20" width="40" height="52" rx="6"/>
-            <rect x="52" y="80" width="40" height="52" rx="6"/><rect x="155" y="80" width="40" height="52" rx="6"/><rect x="208" y="80" width="40" height="52" rx="6"/>
-          </g>
-          <g stroke="#ffab91" stroke-width="2.5" fill="rgba(255,171,145,0.18)">
-            <rect x="155" y="20" width="40" height="52" rx="6"/><rect x="102" y="80" width="40" height="52" rx="6"/>
-          </g>
-          <g fill="#ffd166"><path d="M175 34 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z"/><path d="M122 94 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z"/></g>
-        </svg>
-        <h2>Neon Memory</h2>
-        <p>Flip cards to find the pairs. Tiny boards for kids, big ones for a challenge.</p>
-      </a>
-    </div>
-  </section>
-
-  <section>
-    <h3>BRAIN TEASERS <span>calm puzzles at your own pace, no timers</span></h3>
-    <div class="grid">
       <a class="card match" href="neon-match/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <g stroke-width="2.5">
@@ -212,69 +371,50 @@
         <h2>Neon Match</h2>
         <p>Swap glowing gems to line up three or more. Endless Zen mode, or a 30-move challenge.</p>
       </a>
+    </div>
+  </section>
 
-      <a class="card blocks" href="neon-blocks/index.html">
+  <section data-cat="puzzles">
+    <h3>PUZZLES <span>calm brain teasers at your own pace, no timers</span></h3>
+    <div class="grid">
+      <a class="card link" href="neon-link/index.html" data-new>
         <svg viewBox="0 0 300 150" aria-hidden="true">
-          <g fill="none" stroke="rgba(131,144,189,0.25)" stroke-width="1">
-            <rect x="40" y="15" width="120" height="120"/>
-            <path d="M55 15v120M70 15v120M85 15v120M100 15v120M115 15v120M130 15v120M145 15v120M40 30h120M40 45h120M40 60h120M40 75h120M40 90h120M40 105h120M40 120h120"/>
+          <g fill="none" stroke="rgba(131,144,189,0.2)" stroke-width="1"><rect x="75" y="30" width="150" height="90" rx="6"/><path d="M105 30 v90 M135 30 v90 M165 30 v90 M195 30 v90 M75 60 h150 M75 90 h150"/></g>
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="16" opacity="0.3"><path d="M90 45 H180 V75" stroke="#ff9d4d"/><path d="M210 45 V105 H180" stroke="#3ff0ff"/><path d="M120 75 H90 V105" stroke="#ff6ad5"/><path d="M150 75 V105 H120" stroke="#ffe14d"/></g>
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"><path d="M90 45 H180 V75" stroke="#ff9d4d"/><path d="M210 45 V105 H180" stroke="#3ff0ff"/><path d="M120 75 H90 V105" stroke="#ff6ad5"/><path d="M150 75 V105 H120" stroke="#ffe14d"/></g>
+          <g stroke="#ffffff" stroke-width="2"><circle cx="90" cy="45" r="10" fill="#ff9d4d"/><circle cx="180" cy="75" r="10" fill="#ff9d4d"/><circle cx="210" cy="45" r="10" fill="#3ff0ff"/><circle cx="180" cy="105" r="10" fill="#3ff0ff"/><circle cx="120" cy="75" r="10" fill="#ff6ad5"/><circle cx="90" cy="105" r="10" fill="#ff6ad5"/><circle cx="150" cy="75" r="10" fill="#ffe14d"/><circle cx="120" cy="105" r="10" fill="#ffe14d"/></g>
+        </svg>
+        <h2>Neon Link</h2>
+        <p>Join each pair of glowing dots, and fill every square on the board. No timer, hints any time.</p>
+      </a>
+      <a class="card mines" href="neon-mines/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <g fill="#1d2766" stroke="#6f8cff" stroke-width="1.5">
+            <rect x="152" y="23" width="28" height="28" rx="6"/><rect x="184" y="23" width="28" height="28" rx="6"/><rect x="216" y="23" width="28" height="28" rx="6"/>
+            <rect x="152" y="55" width="28" height="28" rx="6"/><rect x="184" y="55" width="28" height="28" rx="6"/><rect x="216" y="55" width="28" height="28" rx="6"/>
+            <rect x="184" y="87" width="28" height="28" rx="6"/><rect x="216" y="87" width="28" height="28" rx="6"/>
           </g>
-          <g stroke-width="1.5">
-            <rect x="40" y="120" width="105" height="15" fill="rgba(90,169,255,0.35)" stroke="#5aa9ff"/>
-            <rect x="40" y="90" width="30" height="30" fill="rgba(255,122,217,0.3)" stroke="#ff7ad9"/>
-            <rect x="115" y="75" width="15" height="45" fill="rgba(255,209,102,0.3)" stroke="#ffd166"/>
-            <rect x="200" y="40" width="45" height="15" fill="rgba(93,255,158,0.3)" stroke="#5dff9e"/>
-            <path d="M200 80h15v30h15v15h-30z" fill="rgba(195,139,255,0.3)" stroke="#c38bff"/>
+          <g fill="#0a0e24" stroke="rgba(111,140,255,0.3)" stroke-width="1">
+            <rect x="56" y="23" width="28" height="28" rx="5"/><rect x="88" y="23" width="28" height="28" rx="5"/><rect x="120" y="23" width="28" height="28" rx="5"/>
+            <rect x="56" y="55" width="28" height="28" rx="5"/><rect x="88" y="55" width="28" height="28" rx="5"/><rect x="120" y="55" width="28" height="28" rx="5"/>
+            <rect x="56" y="87" width="28" height="28" rx="5"/><rect x="88" y="87" width="28" height="28" rx="5"/><rect x="120" y="87" width="28" height="28" rx="5"/><rect x="152" y="87" width="28" height="28" rx="5"/>
+          </g>
+          <g font-family="system-ui,sans-serif" font-size="18" font-weight="800" text-anchor="middle">
+            <text x="134" y="44" fill="#7dff9a">2</text><text x="134" y="76" fill="#7dff9a">2</text><text x="134" y="108" fill="#5ee7ff">1</text><text x="166" y="108" fill="#5ee7ff">1</text>
+          </g>
+          <path d="M161 75 v-14" stroke="#f4f0ff" stroke-width="2" stroke-linecap="round"/><path d="M162 61 l11 4 l-11 4 z" fill="#ffcf4d"/>
+          <path d="M161 43 v-14" stroke="#f4f0ff" stroke-width="2" stroke-linecap="round"/><path d="M162 29 l11 4 l-11 4 z" fill="#ffcf4d"/>
+          <g transform="translate(252 112)">
+            <circle r="22" fill="rgba(255,64,255,0.15)"/>
+            <g stroke="#ff40ff" stroke-width="4" stroke-linecap="round"><path d="M0 -14 v-6 M0 14 v6 M-14 0 h-6 M14 0 h6 M10 -10 l4 -4 M-10 10 l-4 4 M10 10 l4 4 M-10 -10 l-4 -4"/></g>
+            <circle r="13" fill="#d23bc4" stroke="#ff9cf5" stroke-width="1.5"/>
+            <circle cx="-4.5" cy="-2" r="1.8" fill="#2a0630"/><circle cx="4.5" cy="-2" r="1.8" fill="#2a0630"/>
+            <path d="M-4 3 q4 4 8 0" fill="none" stroke="#2a0630" stroke-width="1.6" stroke-linecap="round"/>
           </g>
         </svg>
-        <h2>Neon Blocks</h2>
-        <p>Fit pieces onto the grid and clear rows and columns. No falling, no rush.</p>
+        <h2>Neon Mines</h2>
+        <p>A calm mine-finding puzzle. Every board can be solved by logic, with hints and no timer.</p>
       </a>
-
-      <a class="card solitaire" href="neon-solitaire/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-
-          <g stroke-width="2.2">
-            <rect x="78" y="26" width="62" height="88" rx="7" fill="#0b1230" stroke="rgba(232,240,255,0.7)" transform="rotate(-12 109 70)"/>
-            <rect x="119" y="22" width="62" height="88" rx="7" fill="#0b1230" stroke="#ff6b81"/>
-            <rect x="160" y="26" width="62" height="88" rx="7" fill="#0b1230" stroke="rgba(232,240,255,0.7)" transform="rotate(12 191 70)"/>
-          </g>
-          <path d="M150 54 c-8 -10 -22 -2 -14 10 l14 14 14 -14 c8 -12 -6 -20 -14 -10z" fill="#ff6b81"/>
-          <text x="127" y="42" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#ff6b81">A</text>
-        </svg>
-        <h2>Neon Solitaire</h2>
-        <p>The classic patience card game. Unlimited undo, hints and auto-finish.</p>
-      </a>
-
-      <a class="card mahjong" href="neon-mahjong/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-
-          <g stroke-width="2">
-            <rect x="96" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/><rect x="138" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/>
-            <rect x="180" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/>
-            <rect x="113" y="40" width="38" height="48" rx="5" fill="#18214a" stroke="#ffb38a"/><rect x="155" y="40" width="38" height="48" rx="5" fill="#18214a" stroke="#ffb38a"/>
-          </g>
-          <circle cx="132" cy="64" r="9" fill="none" stroke="#7fd8ff" stroke-width="2.5"/>
-          <path d="M174 54 l6 10 -6 10 -6 -10 z" fill="none" stroke="#5dff9e" stroke-width="2.5"/>
-        </svg>
-        <h2>Neon Mahjong</h2>
-        <p>Match pairs of free tiles from layered stacks. Every deal can be solved.</p>
-      </a>
-
-      <a class="card sudoku" href="neon-sudoku/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-
-          <g fill="none" stroke="rgba(154,165,255,0.25)" stroke-width="1"><path d="M105 40 v90 M120 40 v90 M150 40 v90 M165 40 v90 M195 40 v90 M210 40 v90 M90 55 h135 M90 70 h135 M90 100 h135 M90 115 h135"/></g>
-          <rect x="90" y="25" width="135" height="105" fill="none" stroke="#9aa5ff" stroke-width="2.5" transform="translate(0 -0)"/>
-          <path d="M135 25 v105 M180 25 v105 M90 60 h135 M90 95 h135" stroke="#9aa5ff" stroke-width="2"/>
-          <g font-family="system-ui,sans-serif" font-size="16" font-weight="800" fill="#e8f0ff" text-anchor="middle">
-            <text x="105" y="48">5</text><text x="158" y="48">3</text><text x="203" y="83">7</text><text x="120" y="83">9</text><text x="165" y="118">1</text><text x="218" y="118" fill="#9aa5ff">4</text>
-          </g>
-        </svg>
-        <h2>Neon Sudoku</h2>
-        <p>Calm number logic from Gentle to Hard, with notes, hints and no timer.</p>
-      </a>
-
       <a class="card sort" href="neon-sort/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
 
@@ -292,7 +432,6 @@
         <h2>Neon Sort</h2>
         <p>Sort coloured balls into tubes until every tube holds one colour.</p>
       </a>
-
       <a class="card pipes" href="neon-pipes/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
 
@@ -305,20 +444,19 @@
         <h2>Neon Pipes</h2>
         <p>Rotate tiles until every pipe connects and the whole network lights up.</p>
       </a>
-
-      <a class="card slide" href="neon-slide/index.html">
+      <a class="card sudoku" href="neon-sudoku/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
 
-          <rect x="90" y="15" width="120" height="120" rx="10" fill="rgba(255,230,109,0.05)" stroke="rgba(255,230,109,0.45)" stroke-width="2"/>
-          <g stroke-width="2"><rect x="98" y="23" width="48" height="48" rx="7" fill="rgba(255,230,109,0.15)" stroke="#ffe66d"/><rect x="154" y="23" width="48" height="48" rx="7" fill="rgba(255,138,61,0.18)" stroke="#ff8a3d"/>
-            <rect x="98" y="79" width="48" height="48" rx="7" fill="rgba(255,230,109,0.08)" stroke="rgba(255,230,109,0.4)"/><rect x="154" y="79" width="48" height="48" rx="7" fill="rgba(255,122,217,0.18)" stroke="#ff7ad9"/></g>
-          <g font-family="system-ui,sans-serif" font-size="20" font-weight="800" fill="#e8f0ff" text-anchor="middle"><text x="122" y="54">2</text><text x="178" y="54">8</text><text x="122" y="110">4</text><text x="178" y="110">32</text></g>
-          <path d="M224 75 h30 m-9 -9 l9 9 -9 9" fill="none" stroke="rgba(255,230,109,0.7)" stroke-width="2.5" stroke-linecap="round"/>
+          <g fill="none" stroke="rgba(154,165,255,0.25)" stroke-width="1"><path d="M105 40 v90 M120 40 v90 M150 40 v90 M165 40 v90 M195 40 v90 M210 40 v90 M90 55 h135 M90 70 h135 M90 100 h135 M90 115 h135"/></g>
+          <rect x="90" y="25" width="135" height="105" fill="none" stroke="#9aa5ff" stroke-width="2.5" transform="translate(0 -0)"/>
+          <path d="M135 25 v105 M180 25 v105 M90 60 h135 M90 95 h135" stroke="#9aa5ff" stroke-width="2"/>
+          <g font-family="system-ui,sans-serif" font-size="16" font-weight="800" fill="#e8f0ff" text-anchor="middle">
+            <text x="105" y="48">5</text><text x="158" y="48">3</text><text x="203" y="83">7</text><text x="120" y="83">9</text><text x="165" y="118">1</text><text x="218" y="118" fill="#9aa5ff">4</text>
+          </g>
         </svg>
-        <h2>Neon Slide</h2>
-        <p>Slide the tiles and merge equal numbers. One calm move at a time.</p>
+        <h2>Neon Sudoku</h2>
+        <p>Calm number logic from Gentle to Hard, with notes, hints and no timer.</p>
       </a>
-
       <a class="card trace" href="neon-trace/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
 
@@ -333,9 +471,156 @@
     </div>
   </section>
 
-  <section>
-    <h3>ACTION <span>for when you want to blow off steam</span></h3>
+  <section data-cat="table">
+    <h3>TABLE GAMES <span>cards, tiles and board games to settle into</span></h3>
     <div class="grid">
+      <a class="card ludo" href="neon-ludo/index.html" data-new>
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <rect x="83" y="8" width="134" height="134" rx="12" fill="#070a1d" stroke="#6f82ff" stroke-opacity=".5" stroke-width="2"/>
+          <rect x="89" y="14" width="48" height="48" rx="9" fill="#ff5bd6" fill-opacity=".1" stroke="#ff5bd6" stroke-width="3"/>
+          <rect x="163" y="14" width="48" height="48" rx="9" fill="#40ffa8" fill-opacity=".1" stroke="#40ffa8" stroke-width="3"/>
+          <rect x="89" y="88" width="48" height="48" rx="9" fill="#4fb8ff" fill-opacity=".1" stroke="#4fb8ff" stroke-width="3"/>
+          <rect x="163" y="88" width="48" height="48" rx="9" fill="#ffd166" fill-opacity=".1" stroke="#ffd166" stroke-width="3"/>
+          <path d="M141 66L159 66L150 75Z" fill="#40ffa8" fill-opacity=".6"/>
+          <path d="M159 66L159 84L150 75Z" fill="#ffd166" fill-opacity=".6"/>
+          <path d="M141 84L159 84L150 75Z" fill="#4fb8ff" fill-opacity=".6"/>
+          <path d="M141 66L141 84L150 75Z" fill="#ff5bd6" fill-opacity=".6"/>
+          <path d="M146 18v44M154 18v44M146 88v44M154 88v44M93 71h44M93 79h44M163 71h44M163 79h44" stroke="#a9b4ff" stroke-opacity=".25"/>
+          <circle cx="113" cy="38" r="8" fill="#ff5bd6"/><circle cx="113" cy="38" r="3.5" fill="#fff"/>
+          <circle cx="187" cy="38" r="8" fill="#40ffa8"/><circle cx="187" cy="38" r="3.5" fill="#fff"/>
+          <circle cx="187" cy="112" r="8" fill="#ffd166"/><circle cx="187" cy="112" r="3.5" fill="#fff"/>
+          <path d="M113 104Q128 82 146 100" fill="none" stroke="#4fb8ff" stroke-width="2" stroke-dasharray="3 4"/>
+          <circle cx="150" cy="104" r="8" fill="#4fb8ff"/><circle cx="150" cy="104" r="3.5" fill="#fff"/>
+          <circle cx="150" cy="104" r="12" fill="none" stroke="#4fb8ff" stroke-opacity=".5" stroke-width="2"/>
+          <g transform="rotate(-10 257 75)"><rect x="236" y="54" width="42" height="42" rx="9" fill="#101634" stroke="#ffd166" stroke-width="3"/>
+          <g fill="#ffd166"><circle cx="248" cy="64" r="3.4"/><circle cx="266" cy="64" r="3.4"/><circle cx="248" cy="75" r="3.4"/><circle cx="266" cy="75" r="3.4"/><circle cx="248" cy="86" r="3.4"/><circle cx="266" cy="86" r="3.4"/></g></g>
+          <path d="M38 75l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z" fill="none" stroke="#e8f0ff" stroke-opacity=".7" stroke-width="2" stroke-linejoin="round" transform="translate(5 -12) scale(1.3) translate(-8 -8)"/>
+        </svg>
+        <h2>Neon Ludo</h2>
+        <p>Race round the board and bring every token home, against friendly CPUs or the whole family.</p>
+      </a>
+      <a class="card solitaire" href="neon-solitaire/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+
+          <g stroke-width="2.2">
+            <rect x="78" y="26" width="62" height="88" rx="7" fill="#0b1230" stroke="rgba(232,240,255,0.7)" transform="rotate(-12 109 70)"/>
+            <rect x="119" y="22" width="62" height="88" rx="7" fill="#0b1230" stroke="#ff6b81"/>
+            <rect x="160" y="26" width="62" height="88" rx="7" fill="#0b1230" stroke="rgba(232,240,255,0.7)" transform="rotate(12 191 70)"/>
+          </g>
+          <path d="M150 54 c-8 -10 -22 -2 -14 10 l14 14 14 -14 c8 -12 -6 -20 -14 -10z" fill="#ff6b81"/>
+          <text x="127" y="42" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#ff6b81">A</text>
+        </svg>
+        <h2>Neon Solitaire</h2>
+        <p>The classic patience card game. Unlimited undo, hints and auto-finish.</p>
+      </a>
+      <a class="card mahjong" href="neon-mahjong/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+
+          <g stroke-width="2">
+            <rect x="96" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/><rect x="138" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/>
+            <rect x="180" y="56" width="38" height="48" rx="5" fill="#141c3c" stroke="rgba(255,179,138,0.5)"/>
+            <rect x="113" y="40" width="38" height="48" rx="5" fill="#18214a" stroke="#ffb38a"/><rect x="155" y="40" width="38" height="48" rx="5" fill="#18214a" stroke="#ffb38a"/>
+          </g>
+          <circle cx="132" cy="64" r="9" fill="none" stroke="#7fd8ff" stroke-width="2.5"/>
+          <path d="M174 54 l6 10 -6 10 -6 -10 z" fill="none" stroke="#5dff9e" stroke-width="2.5"/>
+        </svg>
+        <h2>Neon Mahjong</h2>
+        <p>Match pairs of free tiles from layered stacks. Every deal can be solved.</p>
+      </a>
+      <a class="card memory" href="neon-memory/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+
+          <g stroke-width="2" fill="rgba(255,171,145,0.08)" stroke="rgba(255,171,145,0.45)">
+            <rect x="52" y="20" width="40" height="52" rx="6"/><rect x="102" y="20" width="40" height="52" rx="6"/><rect x="208" y="20" width="40" height="52" rx="6"/>
+            <rect x="52" y="80" width="40" height="52" rx="6"/><rect x="155" y="80" width="40" height="52" rx="6"/><rect x="208" y="80" width="40" height="52" rx="6"/>
+          </g>
+          <g stroke="#ffab91" stroke-width="2.5" fill="rgba(255,171,145,0.18)">
+            <rect x="155" y="20" width="40" height="52" rx="6"/><rect x="102" y="80" width="40" height="52" rx="6"/>
+          </g>
+          <g fill="#ffd166"><path d="M175 34 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z"/><path d="M122 94 l4 8 9 1 -7 6 2 9 -8 -5 -8 5 2 -9 -7 -6 9 -1 z"/></g>
+        </svg>
+        <h2>Neon Memory</h2>
+        <p>Flip cards to find the pairs. Tiny boards for kids, big ones for a challenge.</p>
+      </a>
+      <a class="card slide" href="neon-slide/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+
+          <rect x="90" y="15" width="120" height="120" rx="10" fill="rgba(255,230,109,0.05)" stroke="rgba(255,230,109,0.45)" stroke-width="2"/>
+          <g stroke-width="2"><rect x="98" y="23" width="48" height="48" rx="7" fill="rgba(255,230,109,0.15)" stroke="#ffe66d"/><rect x="154" y="23" width="48" height="48" rx="7" fill="rgba(255,138,61,0.18)" stroke="#ff8a3d"/>
+            <rect x="98" y="79" width="48" height="48" rx="7" fill="rgba(255,230,109,0.08)" stroke="rgba(255,230,109,0.4)"/><rect x="154" y="79" width="48" height="48" rx="7" fill="rgba(255,122,217,0.18)" stroke="#ff7ad9"/></g>
+          <g font-family="system-ui,sans-serif" font-size="20" font-weight="800" fill="#e8f0ff" text-anchor="middle"><text x="122" y="54">2</text><text x="178" y="54">8</text><text x="122" y="110">4</text><text x="178" y="110">32</text></g>
+          <path d="M224 75 h30 m-9 -9 l9 9 -9 9" fill="none" stroke="rgba(255,230,109,0.7)" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <h2>Neon Slide</h2>
+        <p>Slide the tiles and merge equal numbers. One calm move at a time.</p>
+      </a>
+      <a class="card blocks" href="neon-blocks/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <g fill="none" stroke="rgba(131,144,189,0.25)" stroke-width="1">
+            <rect x="40" y="15" width="120" height="120"/>
+            <path d="M55 15v120M70 15v120M85 15v120M100 15v120M115 15v120M130 15v120M145 15v120M40 30h120M40 45h120M40 60h120M40 75h120M40 90h120M40 105h120M40 120h120"/>
+          </g>
+          <g stroke-width="1.5">
+            <rect x="40" y="120" width="105" height="15" fill="rgba(90,169,255,0.35)" stroke="#5aa9ff"/>
+            <rect x="40" y="90" width="30" height="30" fill="rgba(255,122,217,0.3)" stroke="#ff7ad9"/>
+            <rect x="115" y="75" width="15" height="45" fill="rgba(255,209,102,0.3)" stroke="#ffd166"/>
+            <rect x="200" y="40" width="45" height="15" fill="rgba(93,255,158,0.3)" stroke="#5dff9e"/>
+            <path d="M200 80h15v30h15v15h-30z" fill="rgba(195,139,255,0.3)" stroke="#c38bff"/>
+          </g>
+        </svg>
+        <h2>Neon Blocks</h2>
+        <p>Fit pieces onto the grid and clear rows and columns. No falling, no rush.</p>
+      </a>
+    </div>
+  </section>
+
+  <section data-cat="arcade">
+    <h3>ARCADE <span>quick reflexes, for when you want to blow off steam</span></h3>
+    <div class="grid">
+      <a class="card run" href="neon-run/index.html" data-new>
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <circle cx="250" cy="30" r="10" fill="#b98cff" opacity=".85"/><ellipse cx="250" cy="30" rx="19" ry="5" fill="none" stroke="#ffbef0" stroke-width="1.5" opacity=".7"/>
+          <path d="M60 150L138 52h24l78 98z" fill="#1d1544"/><path d="M60 150L138 52M240 150L162 52" fill="none" stroke="#c78cff" stroke-width="3"/>
+          <path d="M120 150l26-98M180 150l-26-98" fill="none" stroke="#f0e0ff" stroke-width="1.5" stroke-dasharray="8 7" opacity=".55"/>
+          <path d="M110 86h24M111 86v6M133 86v6" fill="none" stroke="#ffa53b" stroke-width="3"/><rect x="160" y="58" width="15" height="12" fill="#0b3a4a" stroke="#4ff0ff" stroke-width="1.5"/>
+          <g fill="#fff07a"><path transform="translate(150 66)" d="M0-5L1.4-1.9L4.8-1.5L2.2.7L2.9 4L0 2.3L-2.9 4L-2.2.7L-4.8-1.5L-1.4-1.9Z"/><path transform="translate(112 112) scale(1.4)" d="M0-5L1.4-1.9L4.8-1.5L2.2.7L2.9 4L0 2.3L-2.9 4L-2.2.7L-4.8-1.5L-1.4-1.9Z"/><path transform="translate(189 106) scale(1.6)" d="M0-5L1.4-1.9L4.8-1.5L2.2.7L2.9 4L0 2.3L-2.9 4L-2.2.7L-4.8-1.5L-1.4-1.9Z"/></g>
+          <circle cx="150" cy="112" r="25" fill="#ffcf3a" opacity=".22"/><path d="M144 126v12M156 126v12" stroke="#f0a020" stroke-width="5" stroke-linecap="round"/>
+          <path d="M134 106l-7-6 3 10zM166 106l7-6-3 10z" fill="#e8961c"/><circle cx="150" cy="111" r="16" fill="#ffcf3a"/>
+          <path d="M151 95q4-8-1-14" fill="none" stroke="#ffe9a8" stroke-width="2"/><circle cx="150" cy="80" r="3" fill="#ff9ee0"/>
+          <path d="M150 109c-2-3-6-1-5 2 1 2 5 5 5 5s4-3 5-5c1-3-3-5-5-2z" fill="#ff6fb0"/>
+        </svg>
+        <h2>Neon Run</h2>
+        <p>Dash, jump and slide down an endless glowing path, collecting stars. Cruise mode never ends.</p>
+      </a>
+      <a class="card bricks" href="neon-bricks/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <g stroke-width="2">
+            <rect x="38" y="16" width="40" height="16" rx="4" fill="rgba(255,77,106,0.25)" stroke="#ff4d6a"/>
+            <rect x="84" y="16" width="40" height="16" rx="4" fill="rgba(255,77,106,0.25)" stroke="#ff4d6a"/>
+            <rect x="130" y="16" width="40" height="16" rx="4" fill="rgba(255,77,106,0.25)" stroke="#ff4d6a"/>
+            <rect x="176" y="16" width="40" height="16" rx="4" fill="rgba(255,77,106,0.25)" stroke="#ff4d6a"/>
+            <rect x="222" y="16" width="40" height="16" rx="4" fill="rgba(255,77,106,0.25)" stroke="#ff4d6a"/>
+            <rect x="38" y="38" width="40" height="16" rx="4" fill="rgba(255,225,77,0.22)" stroke="#ffe14d"/>
+            <rect x="84" y="38" width="40" height="16" rx="4" fill="rgba(255,225,77,0.22)" stroke="#ffe14d"/>
+            <rect x="130" y="38" width="40" height="16" rx="4" fill="rgba(255,225,77,0.22)" stroke="#ffe14d"/>
+            <rect x="222" y="38" width="40" height="16" rx="4" fill="rgba(255,225,77,0.22)" stroke="#ffe14d"/>
+            <rect x="38" y="60" width="40" height="16" rx="4" fill="rgba(59,232,255,0.22)" stroke="#3be8ff"/>
+            <rect x="130" y="60" width="40" height="16" rx="4" fill="rgba(59,232,255,0.22)" stroke="#3be8ff"/>
+            <rect x="222" y="60" width="40" height="16" rx="4" fill="rgba(59,232,255,0.22)" stroke="#3be8ff"/>
+          </g>
+          <rect x="135" y="64" width="30" height="8" rx="2" fill="none" stroke="#3be8ff" stroke-width="1.5"/>
+          <path d="M186 60 l-4 4 M206 62 l5 3 M196 70 l1 5 M214 56 l6 -2" stroke="#ffe14d" stroke-width="3" stroke-linecap="round"/>
+          <path d="M152 126 L190 101" stroke="rgba(94,231,255,0.45)" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round"/>
+          <circle cx="196" cy="96" r="13" fill="rgba(94,231,255,0.22)"/>
+          <circle cx="196" cy="96" r="5.5" fill="#fff"/>
+          <rect x="58" y="94" width="32" height="15" rx="7.5" fill="rgba(255,107,213,0.3)" stroke="#ff6bd5" stroke-width="2"/>
+          <circle cx="66.5" cy="101.5" r="2.3" fill="#fff"/><circle cx="74" cy="101.5" r="2.3" fill="#fff"/><circle cx="81.5" cy="101.5" r="2.3" fill="#fff"/>
+          <rect x="112" y="128" width="76" height="10" rx="5" fill="rgba(94,231,255,0.3)" stroke="#5ee7ff" stroke-width="2.5"/>
+          <path d="M122 133 H178" stroke="rgba(255,255,255,0.8)" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <h2>Neon Bricks</h2>
+        <p>Smash pictures made of neon bricks and catch the power-ups. Chase a high score, or relax with no way to lose.</p>
+      </a>
       <a class="card swarm" href="neon-swarm/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <g fill="none" stroke-width="3" stroke-linejoin="round">
@@ -353,22 +638,6 @@
         <h2>Neon Swarm</h2>
         <p>Twin-stick arena shooter. Survive the waves and take down the Hive every fifth wave.</p>
       </a>
-
-      <a class="card kick" href="neon-kick/index.html">
-        <svg viewBox="0 0 300 150" aria-hidden="true">
-          <rect x="18" y="18" width="264" height="114" fill="#0b2117" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
-          <line x1="150" y1="18" x2="150" y2="132" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
-          <circle cx="150" cy="75" r="18" fill="none" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
-          <rect x="8" y="58" width="10" height="34" fill="none" stroke="#e8f0ff" stroke-width="2"/>
-          <rect x="282" y="58" width="10" height="34" fill="none" stroke="#e8f0ff" stroke-width="2"/>
-          <g fill="rgba(59,232,255,0.2)" stroke="#3be8ff" stroke-width="2.5"><circle cx="95" cy="55" r="8"/><circle cx="120" cy="95" r="8"/></g>
-          <g fill="rgba(255,95,122,0.2)" stroke="#ff5f7a" stroke-width="2.5"><circle cx="190" cy="60" r="8"/><circle cx="215" cy="100" r="8"/></g>
-          <circle cx="134" cy="88" r="4.5" fill="#fff"/>
-        </svg>
-        <h2>Neon Kick</h2>
-        <p>Arcade 5-a-side football against the CPU, plus a penalty shootout.</p>
-      </a>
-
       <a class="card breach" href="neon-breach/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <g fill="none" stroke-width="2.5">
@@ -386,9 +655,118 @@
           <path d="M205 150 L222 96 L240 96 L252 150 Z" fill="#0b1230" stroke="#3be8ff" stroke-width="2.5"/>
         </svg>
         <h2>Neon Breach</h2>
-        <p>First-person shooter. Clear five neon levels, then take down the Core.</p>
+        <p>First-person shooter. Fight through ten neon levels and take down two Cores.</p>
       </a>
+      <a class="card burst" href="neon-burst/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
 
+          <g stroke-width="2.2">
+            <circle cx="105" cy="22" r="13" fill="rgba(255,122,217,0.2)" stroke="#ff7ad9"/><circle cx="133" cy="22" r="13" fill="rgba(255,122,217,0.2)" stroke="#ff7ad9"/>
+            <circle cx="161" cy="22" r="13" fill="rgba(93,255,158,0.2)" stroke="#5dff9e"/><circle cx="189" cy="22" r="13" fill="rgba(90,169,255,0.2)" stroke="#5aa9ff"/>
+            <circle cx="119" cy="46" r="13" fill="rgba(255,209,102,0.2)" stroke="#ffd166"/><circle cx="147" cy="46" r="13" fill="rgba(93,255,158,0.2)" stroke="#5dff9e"/>
+            <circle cx="175" cy="46" r="13" fill="rgba(185,140,255,0.2)" stroke="#b98cff"/>
+            <circle cx="150" cy="132" r="13" fill="rgba(93,255,158,0.25)" stroke="#5dff9e"/>
+          </g>
+          <path d="M150 117 L196 86 L160 62" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="3 5"/>
+        </svg>
+        <h2>Neon Burst</h2>
+        <p>Aim and pop matching bubbles. Relax mode never pushes the ceiling down.</p>
+      </a>
+      <a class="card snake" href="neon-snake/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <path d="M40 110 H120 Q140 110 140 90 V60 Q140 40 160 40 H215" fill="none" stroke="rgba(45,255,196,0.25)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M40 110 H120 Q140 110 140 90 V60 Q140 40 160 40 H215" fill="none" stroke="#2dffc4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="255" cy="40" r="8" fill="rgba(255,209,102,0.3)" stroke="#ffd166" stroke-width="2.5"/>
+        </svg>
+        <h2>Neon Snake</h2>
+        <p>The classic, with a Calm mode where you can't lose. Pick your speed.</p>
+      </a>
+    </div>
+  </section>
+
+  <section data-cat="sports">
+    <h3>SPORTS <span>ball games and races, on your own or with a friend</span></h3>
+    <div class="grid">
+      <a class="card bowling" href="neon-bowling/index.html" data-new>
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <defs><path id="bowl-pin" d="M0 0C-2.2 0-2.6 3.2-1.6 5.2C-4.4 8-4.6 13.5-2.4 18H2.4C4.6 13.5 4.4 8 1.6 5.2C2.6 3.2 2.2 0 0 0Z" fill="#fff" stroke="#56d6ff" stroke-width=".8"/></defs>
+          <path d="M84 150L134 30H166L216 150Z" fill="#0e1a40" stroke="#56d6ff" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M62 150L128 30M238 150L172 30" stroke="#ffd166" stroke-width="2" opacity=".75"/>
+          <path d="M150 100V58" stroke="#56d6ff" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9"/>
+          <use href="#bowl-pin" x="135" y="14"/><use href="#bowl-pin" x="145" y="14"/><use href="#bowl-pin" x="155" y="14"/><use href="#bowl-pin" x="165" y="14"/>
+          <use href="#bowl-pin" x="140" y="20"/><use href="#bowl-pin" x="150" y="20"/><use href="#bowl-pin" x="160" y="20"/>
+          <use href="#bowl-pin" x="145" y="26"/><use href="#bowl-pin" x="155" y="26"/><use href="#bowl-pin" x="150" y="32"/>
+          <circle cx="150" cy="122" r="17" fill="#56d6ff" stroke="#e8f0ff" stroke-width="1.5"/>
+          <circle cx="145" cy="116" r="2.2" fill="#05070f"/><circle cx="155" cy="116" r="2.2" fill="#05070f"/><circle cx="150" cy="124" r="2.6" fill="#05070f"/>
+        </svg>
+        <h2>Neon Bowling</h2>
+        <p>Glowing ten-pin bowling for 1 to 4 players. Aim, power up, curve it and knock them all down.</p>
+      </a>
+      <a class="card cricket" href="neon-cricket/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <ellipse cx="150" cy="78" rx="128" ry="62" fill="#0b2117" stroke="#ffb13b" stroke-width="2.5"/>
+          <ellipse cx="150" cy="78" rx="62" ry="30" fill="none" stroke="rgba(220,255,235,0.25)" stroke-width="1.5" stroke-dasharray="4 5"/>
+          <rect x="143" y="56" width="14" height="46" fill="#2a3346" stroke="rgba(220,255,235,0.55)" stroke-width="1.5"/>
+          <path d="M146 60 H154 M146 98 H154" stroke="#ffe9c2" stroke-width="2.5"/>
+          <g fill="rgba(59,232,255,0.2)" stroke="#3be8ff" stroke-width="2">
+            <circle cx="100" cy="62" r="4.5"/><circle cx="208" cy="58" r="4.5"/><circle cx="112" cy="112" r="4.5"/>
+            <circle cx="198" cy="108" r="4.5"/><circle cx="246" cy="84" r="4.5"/><circle cx="66" cy="94" r="4.5"/>
+          </g>
+          <path d="M150 96 Q 118 16 52 26" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" stroke-dasharray="3 5"/>
+          <g stroke="#ffd166" stroke-width="2" stroke-linecap="round">
+            <path d="M44 6 V12 M44 30 V36 M28 21 H34 M54 21 H60 M33 10 L37 14 M51 28 L55 32 M33 32 L37 28 M51 14 L55 10"/>
+          </g>
+          <circle cx="44" cy="21" r="5" fill="#ff4d6d" stroke="#fff" stroke-width="1.5"/>
+        </svg>
+        <h2>Neon Cricket</h2>
+        <p>Arcade cricket under the lights. Time your shots for fours and sixes, then bowl to a CPU team.</p>
+      </a>
+      <a class="card hockey" href="neon-hockey/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <rect x="22" y="22" width="256" height="106" rx="18" fill="#0b1236" stroke="#6f82ff" stroke-width="3"/>
+          <line x1="150" y1="22" x2="150" y2="128" stroke="#ff3d33" stroke-width="2" opacity=".7"/>
+          <circle cx="150" cy="75" r="18" fill="none" stroke="#ff3d33" stroke-width="1.5" opacity=".55"/>
+          <path d="M22 55 h-8 v40 h8" fill="none" stroke="#3ef0ff" stroke-width="3"/>
+          <path d="M278 55 h8 v40 h-8" fill="none" stroke="#ff5bd6" stroke-width="3"/>
+          <path d="M84 92 L176 62" stroke="#3ef0ff" stroke-width="10" stroke-linecap="round" opacity=".25"/>
+          <circle cx="70" cy="96" r="12" fill="#0b1236" stroke="#3ef0ff" stroke-width="3.5"/>
+          <circle cx="70" cy="96" r="5" fill="#3ef0ff"/>
+          <circle cx="236" cy="70" r="12" fill="#0b1236" stroke="#ff5bd6" stroke-width="3.5"/>
+          <circle cx="236" cy="70" r="5" fill="#ff5bd6"/>
+          <circle cx="182" cy="60" r="7" fill="#fff4c9" stroke="#ffd166" stroke-width="2"/>
+        </svg>
+        <h2>Neon Hockey</h2>
+        <p>Glowing air hockey. Take on Shubu, Tuktuk, Aryan or Comet, or a friend on the same device.</p>
+      </a>
+      <a class="card golf" href="neon-golf/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <rect x="22" y="20" width="256" height="110" rx="10" fill="#0e5038" stroke="#6060ff" stroke-width="3"/>
+          <circle cx="128" cy="98" r="14" fill="#2b220c" stroke="#ffd166" stroke-width="2.5"/>
+          <path d="M66 98 L166 28 L228 70" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2" stroke-dasharray="0.1 7" stroke-linecap="round"/>
+          <circle cx="166" cy="29" r="5" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="1.3"/>
+          <circle cx="232" cy="73" r="8" fill="#02040a" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+          <path d="M232 73 V40" stroke="#dfe6ff" stroke-width="2" stroke-linecap="round"/>
+          <path d="M233 40 L254 46 L233 52 Z" fill="#ff5c8a"/>
+          <circle cx="66" cy="98" r="11" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2"/>
+          <circle cx="66" cy="98" r="6.5" fill="#ffffff"/>
+        </svg>
+        <h2>Neon Golf</h2>
+        <p>Mini golf under the stars: bank shots, bumpers, portals and spinning sails, with no way to fail.</p>
+      </a>
+      <a class="card kick" href="neon-kick/index.html">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <rect x="18" y="18" width="264" height="114" fill="#0b2117" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
+          <line x1="150" y1="18" x2="150" y2="132" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
+          <circle cx="150" cy="75" r="18" fill="none" stroke="rgba(220,255,235,0.75)" stroke-width="2"/>
+          <rect x="8" y="58" width="10" height="34" fill="none" stroke="#e8f0ff" stroke-width="2"/>
+          <rect x="282" y="58" width="10" height="34" fill="none" stroke="#e8f0ff" stroke-width="2"/>
+          <g fill="rgba(59,232,255,0.2)" stroke="#3be8ff" stroke-width="2.5"><circle cx="95" cy="55" r="8"/><circle cx="120" cy="95" r="8"/></g>
+          <g fill="rgba(255,95,122,0.2)" stroke="#ff5f7a" stroke-width="2.5"><circle cx="190" cy="60" r="8"/><circle cx="215" cy="100" r="8"/></g>
+          <circle cx="134" cy="88" r="4.5" fill="#fff"/>
+        </svg>
+        <h2>Neon Kick</h2>
+        <p>Arcade 5-a-side football against the CPU, plus a penalty shootout.</p>
+      </a>
       <a class="card drive" href="neon-drive/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <circle cx="150" cy="64" r="36" fill="rgba(255,209,102,0.28)" stroke="#ffd166" stroke-width="2.5"/>
@@ -408,10 +786,9 @@
     </div>
   </section>
 
-  <section>
-    <h3>YOUR GAME HERE <span>love a game that isn't here yet? add it for everyone</span></h3>
+  <section data-cat="add" aria-label="Add your own game">
     <div class="grid">
-      <a class="card add" href="https://github.com/iamGNU/zuzu/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">
+      <a class="card add" href="https://github.com/iamGNU/giggaboo/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <rect x="95" y="20" width="110" height="110" rx="16" fill="rgba(93,255,158,0.06)" stroke="#5dff9e" stroke-width="2.5" stroke-dasharray="8 6"/>
           <path d="M150 52 V98 M127 75 H173" stroke="#5dff9e" stroke-width="6" stroke-linecap="round"/>
@@ -430,49 +807,216 @@
 
   <p class="hint">
     <span class="pad"><span class="dot" id="dot"></span><span id="padText">Connect a controller and press any button</span></span><br>
-    Arrows / D-pad to choose · A / Enter to play · or just click or tap a game
+    Arrows / D-pad to choose · A / Enter to play · LB / RB to switch sections · or just click or tap a game
   </p>
   <a class="share" href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">
     <span class="in" aria-hidden="true">in</span>
-    <span>Enjoying Zuzu? Share your experience with Akash on LinkedIn<small>a comment, a post or a recommendation means a lot</small></span>
+    <span>Enjoying Giggaboo? Share your experience with Akash on LinkedIn<small>a comment, a post or a recommendation means a lot</small></span>
   </a>
   <footer><span class="love">Made with <span class="heart">♥</span> for Shubu, Tuktuk and Aryan</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
 
 <script>
 'use strict';
-// Controller + keyboard navigation across the card grid (moves to the nearest card in that direction).
-const cards = [...document.querySelectorAll('.card')];
-let sel = 0, prev = [], stickDir = '', stickHold = 0, last = performance.now();
-function select(i, scroll = true) {
-  sel = (i + cards.length) % cards.length;
-  cards.forEach((c, k) => c.classList.toggle('sel', k === sel));
-  if (scroll) cards[sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+// Who's playing: every game records its leaderboard score under this name (kept on this device only).
+// Names are added and removed on the Leaderboard page; Guest is always there.
+const PLAYER_COLORS = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#c9a6ff', '#ffb38a', '#9ad0ff', '#f6ff8a'];
+function loadPlayers() {
+  try {
+    const list = JSON.parse(localStorage.getItem('zuzu.players'));
+    if (Array.isArray(list)) return list.filter(n => typeof n === 'string' && n.trim()).slice(0, 8);
+  } catch (e) { /* first visit or storage blocked */ }
+  return ['Shubu', 'Tuktuk', 'Aryan'];
+}
+function currentPlayer() { try { return localStorage.getItem('zuzu.player') || 'Guest'; } catch (e) { return 'Guest'; } }
+function renderPlayers() {
+  const box = document.getElementById('chips'), cur = currentPlayer();
+  box.textContent = '';
+  ['Guest', ...loadPlayers()].forEach((name, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'nav chip' + (name === cur ? ' on' : '');
+    b.style.setProperty('--c', i ? PLAYER_COLORS[(i - 1) % PLAYER_COLORS.length] : '#aab4d6');
+    b.textContent = name;
+    b.setAttribute('aria-pressed', String(name === cur));
+    b.addEventListener('click', () => {
+      try { if (name === 'Guest') localStorage.removeItem('zuzu.player'); else localStorage.setItem('zuzu.player', name); } catch (e) { /* storage blocked */ }
+      box.querySelectorAll('.chip').forEach(c => { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', String(c === b)); });
+      renderBests();
+      renderRecent();
+    });
+    box.appendChild(b);
+  });
+  const add = document.createElement('a');
+  add.className = 'nav chip add-player';
+  add.href = 'leaderboard.html#players';
+  add.textContent = '+ Add';
+  box.appendChild(add);
+}
+renderPlayers();
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
+};
+const gameCards = () => [...document.querySelectorAll('section[data-cat] a.card:not(.add)')];
+const folderOf = el => (el.getAttribute('href') || '').split('/')[0];
+
+// The counts, so adding a game never means editing them by hand
+document.getElementById('count').textContent = gameCards().length;
+document.querySelectorAll('.tab').forEach(t => {
+  const n = t.dataset.tab === 'all' ? gameCards().length : document.querySelectorAll(`section[data-cat="${t.dataset.tab}"] a.card`).length;
+  t.querySelector('.n').textContent = n;
+});
+document.querySelectorAll('section[data-cat] h3').forEach(h => {
+  const n = h.parentElement.querySelectorAll('a.card:not(.add)').length;
+  if (n) { const c = document.createElement('span'); c.className = 'n'; c.textContent = n; h.insertBefore(c, h.querySelector('span')); }
+});
+// "NEW" on the newest games: add data-new to a card to show it
+document.querySelectorAll('a.card[data-new]').forEach(c => {
+  const b = document.createElement('span');
+  b.className = 'badge-new';
+  b.textContent = 'NEW';
+  c.appendChild(b);
+});
+
+// The chosen player's best on each card, from the leaderboard (zuzu.board.<folder>)
+function oneOf(label) { // "Puzzles solved" -> "puzzle solved", "Matches won" -> "match won"
+  return label.replace(/^(\S+?)(?:(?<=ch|sh|x)es|s)\b/, '$1');
+}
+function renderBests() {
+  const cur = currentPlayer();
+  for (const card of gameCards()) {
+    const old = card.querySelector('.best');
+    if (old) old.remove();
+    let b = null;
+    try { b = JSON.parse(store.get('zuzu.board.' + folderOf(card))); } catch (e) { b = null; }
+    const mine = b && b.players && b.players[cur];
+    if (!mine || typeof mine.v !== 'number') continue;
+    const label = String(b.label || '').toLowerCase(), v = mine.v.toLocaleString();
+    const tag = document.createElement('span');
+    tag.className = 'best';
+    tag.textContent = '★ ' + (b.kind === 'total' ? `${v} ${mine.v === 1 ? oneOf(label) : label}` : `${b.label || 'Best'}: ${v}`);
+    card.appendChild(tag);
+  }
+}
+
+// Jump back in: the last games opened from here
+const RECENT = 'zuzu.recent';
+function loadRecent() {
+  try { const a = JSON.parse(store.get(RECENT)); return Array.isArray(a) ? a.filter(g => typeof g === 'string') : []; } catch (e) { return []; }
+}
+function remember(el) {
+  const g = folderOf(el);
+  if (!/^[a-z0-9-]+$/.test(g) || el.classList.contains('add')) return;
+  store.set(RECENT, JSON.stringify([g, ...loadRecent().filter(x => x !== g)].slice(0, 6))); // six fill a row
+}
+function renderRecent() {
+  const grid = document.getElementById('recentGrid');
+  grid.textContent = '';
+  for (const g of loadRecent().slice(0, 6)) {
+    const src = gameCards().find(c => folderOf(c) === g);
+    if (!src) continue;
+    const copy = src.cloneNode(true);
+    copy.classList.remove('sel', 'picked');
+    const badge = copy.querySelector('.badge-new');
+    if (badge) badge.remove();
+    grid.appendChild(copy);
+  }
+  document.getElementById('recent').hidden = !grid.children.length || currentTab !== 'all';
+}
+
+// Sections: All, Relax, Puzzles, Table games, Arcade, Sports (remembered on this device)
+const TABS = ['all', 'relax', 'puzzles', 'table', 'arcade', 'sports'];
+let currentTab = TABS.includes(store.get('zuzu.tab')) ? store.get('zuzu.tab') : 'all';
+function setTab(t, keepSel) {
+  currentTab = t;
+  store.set('zuzu.tab', t);
+  document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', String(b.dataset.tab === t)); });
+  showTab(document.querySelector(`.tab[data-tab="${t}"]`));
+  document.querySelectorAll('section[data-cat]').forEach(sec => { sec.hidden = t !== 'all' && sec.dataset.cat !== t && sec.dataset.cat !== 'add'; });
+  document.getElementById('recent').hidden = !document.getElementById('recentGrid').children.length || t !== 'all';
+  if (!keepSel && selEl && !visible(selEl)) select(firstGame(), false);
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab, true)));
+// On a phone the tabs scroll sideways: keep the chosen one in view (without scrolling the page)
+function showTab(tab) {
+  const strip = tab && tab.parentElement;
+  if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+  const left = tab.offsetLeft - strip.offsetLeft, right = left + tab.offsetWidth, pad = 28;
+  if (left - pad < strip.scrollLeft) strip.scrollLeft = Math.max(0, left - pad);
+  else if (right + pad > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right + pad - strip.clientWidth;
+}
+
+// Surprise me: a random game from the section on show (not the one played last)
+let surprising = false;
+document.getElementById('surprise').addEventListener('click', () => {
+  if (surprising) return;
+  const pool = gameCards().filter(visible), last = loadRecent()[0];
+  const fresh = pool.filter(c => folderOf(c) !== last), list = fresh.length ? fresh : pool;
+  if (!list.length) return;
+  const pick = list[Math.floor(Math.random() * list.length)];
+  surprising = true;
+  select(pick, false);
+  pick.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  pick.classList.add('picked');
+  setTimeout(() => { remember(pick); location.href = pick.getAttribute('href'); }, 750);
+});
+
+// Controller + keyboard navigation over everything you can pick (moves to the nearest item in that direction)
+let selEl = null, prev = [], stickDir = '', stickHold = 0, last = performance.now();
+const visible = el => el.offsetParent !== null || getComputedStyle(el).position === 'sticky';
+const items = () => [...document.querySelectorAll('.nav, .card')].filter(visible);
+const firstGame = () => items().find(e => e.classList.contains('card'));
+function select(el, scroll = true) {
+  if (!el) return;
+  if (selEl) selEl.classList.remove('sel');
+  selEl = el;
+  el.classList.add('sel');
+  if (el.classList.contains('tab')) showTab(el);
+  else if (scroll) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function move(dir) {
-  const r0 = cards[sel].getBoundingClientRect(), x0 = r0.left + r0.width / 2, y0 = r0.top + r0.height / 2;
-  let best = -1, bestScore = Infinity;
-  cards.forEach((c, i) => {
-    if (i === sel) return;
+  const list = items();
+  if (!selEl || !list.includes(selEl)) { select(firstGame() || list[0]); return; }
+  const r0 = selEl.getBoundingClientRect(), x0 = r0.left + r0.width / 2, y0 = r0.top + r0.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const c of list) {
+    if (c === selEl) continue;
     const r = c.getBoundingClientRect(), dx = r.left + r.width / 2 - x0, dy = r.top + r.height / 2 - y0;
     const along = dir === 'left' ? -dx : dir === 'right' ? dx : dir === 'up' ? -dy : dy;
     const across = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
-    if (along <= 10) return;
+    if (along <= 10) continue;
     const score = along + across * 2;
-    if (score < bestScore) { bestScore = score; best = i; }
-  });
-  if (best >= 0) select(best);
-  else if (dir === 'right') select(sel + 1); // wrap to the next row
-  else if (dir === 'left') select(sel - 1);
+    if (score < bestScore) { bestScore = score; best = c; }
+  }
+  const i = list.indexOf(selEl);
+  if (best) select(best);
+  else if (dir === 'right') select(list[(i + 1) % list.length]); // wrap to the next row
+  else if (dir === 'left') select(list[(i - 1 + list.length) % list.length]);
 }
+function stepTab(d) { setTab(TABS[(TABS.indexOf(currentTab) + d + TABS.length) % TABS.length]); }
 // Same tab even for the "Add your game" guide: browsers block new tabs opened from a controller press.
-function open() { location.href = cards[sel].getAttribute('href'); }
-// The count in the subtitle, so adding a game never means editing it by hand
-document.getElementById('count').textContent = document.querySelectorAll('.card:not(.add)').length;
-cards.forEach((c, i) => c.addEventListener('mouseenter', () => select(i, false)));
+function open() {
+  const el = selEl;
+  if (!el) return;
+  if (el.tagName === 'BUTTON') { el.click(); return; }
+  if (el.classList.contains('card')) remember(el);
+  location.href = el.getAttribute('href');
+}
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('.nav, .card');
+  if (el && el !== selEl) select(el, false);
+});
+document.addEventListener('click', e => { // a click or tap on a game also goes into "Jump back in"
+  const card = e.target.closest('a.card');
+  if (card) remember(card);
+});
 addEventListener('keydown', e => {
   const map = { ArrowRight: 'right', KeyD: 'right', ArrowLeft: 'left', KeyA: 'left', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
   if (map[e.code]) { move(map[e.code]); e.preventDefault(); }
   else if (e.code === 'Enter' || e.code === 'Space') { open(); e.preventDefault(); }
+  else if (e.code === 'PageDown' || e.code === 'BracketRight') { stepTab(1); e.preventDefault(); }
+  else if (e.code === 'PageUp' || e.code === 'BracketLeft') { stepTab(-1); e.preventDefault(); }
 });
 function shortId(id) {
   const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
@@ -494,6 +1038,8 @@ function poll(now) {
     if (tap(13)) move('down');
     if (tap(14)) move('left');
     if (tap(15)) move('right');
+    if (tap(4)) stepTab(-1);
+    if (tap(5)) stepTab(1);
     const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
     const dir = Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay) ? (ax > 0 ? 'right' : 'left')
       : Math.abs(ay) > 0.6 ? (ay > 0 ? 'down' : 'up') : '';
@@ -501,12 +1047,17 @@ function poll(now) {
     else if (dir && (stickHold += dt) > 0.4) { stickHold = 0.25; move(dir); }
     const go = tap(0) || tap(9);
     for (let i = 0; i < pad.buttons.length; i++) prev[i] = on(i);
-    if (go) { open(); return; }
+    if (go) { const leaving = !!selEl && selEl.tagName === 'A'; open(); if (leaving) return; }
   }
   requestAnimationFrame(poll);
 }
-select(0, false);
+renderBests();
+renderRecent();
+setTab(currentTab, true);
+select(firstGame(), false); // start on the first game
 requestAnimationFrame(poll);
+// Back from the Leaderboard page with the browser's back button: show the player chosen there
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 // Install as an app (Android Chrome and desktop Chrome/Edge offer this) and keep the games available offline.
 let installEvent = null;

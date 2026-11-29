@@ -1,6 +1,6 @@
 # Game template: Star Catch
 
-A tiny, complete game to start your own from, with everything a Zuzu game needs. Stars fall, you catch them in a basket, and there is no way to lose.
+A tiny, complete game to start your own from, with everything a Giggaboo game needs. Stars fall, you catch them in a basket, and there is no way to lose.
 
 It already does everything a game in the collection needs:
 
@@ -9,8 +9,9 @@ It already does everything a game in the collection needs:
 - controller, keyboard, mouse and touch input, merged into one simple `Input` object
 - on phones: full screen from the first tap, drag anywhere to move, on-screen pause and sound buttons, and a "turn your phone sideways" hint
 - it keeps the screen awake during controller play, and works offline once the site has been visited
+- it sends each round's score to the Giggaboo leaderboard
 
-Play it at https://iamgnu.github.io/zuzu/game-template/
+Play it at https://iamgnu.github.io/giggaboo/game-template/
 
 ## Make your own game from it
 
@@ -33,6 +34,21 @@ Play it at https://iamgnu.github.io/zuzu/game-template/
 | `Input.ptr.down` | a mouse button or finger is down |
 | `Input.ptr.clicked` | a click or tap (not a drag) happened this frame |
 | `Input.device` | what the player used last: `'kb'`, `'mouse'`, `'touch'` or `'pad'` (handy for showing the right hints) |
+
+## The leaderboard
+
+Giggaboo has a family leaderboard: players pick their name on the game list, and the Leaderboard page ranks everyone's best in every game. It's kept on the device; nothing goes online. Two steps join your game to it:
+
+1. Near the end of the script, set `ZUZU_BOARD`:
+
+   ```js
+   var ZUZU_BOARD = { game: 'neon-comet', title: 'Neon Comet', label: 'Best score', kind: 'high', color: '#7fd8ff' };
+   ```
+
+   `game` is your folder name. `kind` is `'high'` (each player's highest score counts), `'low'` (the lowest counts, like fewest moves) or `'total'` (they add up, like wins or puzzles solved, and you call `zuzuScore(1)` per win).
+2. Call `zuzuScore(score)` once each time a round ends. Star Catch has no way to lose, so it does this in `endRound()` when the player restarts or quits.
+
+Leave the rest of that block as it is. It saves the score under the chosen player and shows a little "New best" message.
 
 ## A README for your game
 

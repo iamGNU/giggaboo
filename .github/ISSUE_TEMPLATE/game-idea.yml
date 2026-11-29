@@ -1,11 +1,11 @@
 name: Suggest a game
-description: Can't code, or short on time? Tell us a game you'd love to play in Zuzu.
+description: Can't code, or short on time? Tell us a game you'd love to play in Giggaboo.
 title: "Game idea: "
 body:
   - type: markdown
     attributes:
       value: |
-        Zuzu is a collection of small games to unwind with, for every age. Ideas for calm games and action games are both welcome. Quizzes and lessons aren't part of the collection.
+        Giggaboo is a collection of small games to unwind with, for every age. Ideas for calm games and action games are both welcome. Quizzes and lessons aren't part of the collection.
   - type: input
     id: idea
     attributes:
@@ -26,8 +26,10 @@ body:
       label: Which section would it fit?
       options:
         - Relax
-        - Brain teasers
-        - Action
+        - Puzzles
+        - Table games
+        - Arcade
+        - Sports
         - Not sure
   - type: checkboxes
     id: build

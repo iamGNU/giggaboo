@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giggaboo Leaderboard</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="description" content="Who's the Giggaboo champion? Each player's best in every game, kept on this device.">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #05070f; --panel: rgba(12, 18, 40, 0.82); --text: #e8f0ff; --dim: #8390bd; --faint: #56608a;
+    --gold: #ffd166; --silver: #cfd8ea; --bronze: #e8a26e;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 28px 16px 28px; background: radial-gradient(ellipse at 50% 10%, #1d1a3a 0%, var(--bg) 70%) fixed;
+    color: var(--text); font-family: var(--font);
+  }
+  .top { width: 100%; max-width: 1180px; display: flex; }
+  .back {
+    padding: 6px 14px; border-radius: 999px; text-decoration: none; font: 700 14px var(--font);
+    color: var(--dim); border: 2px solid rgba(131, 144, 189, 0.3);
+  }
+  h1 {
+    margin: 6px 0 6px; font-size: clamp(36px, 9vw, 60px); white-space: nowrap; font-weight: 900; letter-spacing: 0.08em; line-height: 1.1;
+    text-align: center; color: var(--gold); text-shadow: 0 0 24px rgba(255, 209, 102, 0.55);
+  }
+  h1 .star { display: inline-block; margin: 0 0.25em; font-size: 0.7em; vertical-align: 0.12em; }
+  @media (prefers-reduced-motion: no-preference) {
+    h1 .star { animation: twinkle 2.6s ease-in-out infinite; }
+    h1 .star + span + .star { animation-delay: -1.3s; }
+  }
+  @keyframes twinkle { 50% { opacity: 0.45; transform: scale(0.85); } }
+  .sub { margin: 0 0 24px; color: var(--dim); font-size: 16px; text-align: center; }
+  section { width: 100%; max-width: 1180px; margin-bottom: 26px; }
+  section h3 { margin: 0 0 12px 4px; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; color: var(--faint); }
+  section h3 span { font-weight: 500; letter-spacing: 0; margin-left: 8px; }
+  .box { padding: 16px; border-radius: 16px; background: var(--panel); border: 2px solid rgba(131, 144, 189, 0.22); }
+
+  /* Players */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chip {
+    --c: #aab4d6; display: inline-flex; align-items: center; border-radius: 999px; overflow: hidden;
+    border: 2px solid rgba(131, 144, 189, 0.3); background: rgba(255, 255, 255, 0.03);
+  }
+  .chip.on { border-color: var(--c); background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 16px -4px var(--c); }
+  .chip button { font: 700 15px var(--font); color: var(--c); background: none; border: 0; cursor: pointer; padding: 7px 14px; }
+  .chip.on .pick::before { content: "\2713  "; }
+  .chip .remove { color: var(--faint); padding: 7px 12px 7px 4px; font-size: 14px; }
+  .chip .remove.confirm { color: #ff8fa3; }
+  .add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .add input {
+    flex: 0 1 220px; min-width: 0; padding: 8px 14px; border-radius: 999px; font: 600 15px var(--font); color: var(--text);
+    background: rgba(5, 7, 15, 0.7); border: 2px solid rgba(131, 144, 189, 0.4); outline: none;
+  }
+  .add input:focus { border-color: #3be8ff; }
+  .btn {
+    padding: 8px 18px; border-radius: 999px; cursor: pointer; font: 700 15px var(--font); color: #3be8ff;
+    background: rgba(59, 232, 255, 0.1); border: 2px solid #3be8ff;
+  }
+  .msg { min-height: 1.4em; margin: 10px 2px 0; color: var(--dim); font-size: 14px; }
+
+  /* Medal table */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: right; padding: 6px 10px; color: var(--faint); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: right; padding: 9px 10px; border-top: 1px solid rgba(131, 144, 189, 0.15); font-size: 16px; font-variant-numeric: tabular-nums; }
+  td.name { font-weight: 700; }
+  tr.me td { background: rgba(255, 255, 255, 0.05); }
+  .medal {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; flex: none;
+    font: 800 12px var(--font); color: #1a1426; background: #2a3150;
+  }
+  .medal.m1 { background: var(--gold); box-shadow: 0 0 12px -2px var(--gold); }
+  .medal.m2 { background: var(--silver); }
+  .medal.m3 { background: var(--bronze); }
+  .medal.plain { color: var(--dim); }
+  th .medal { width: 18px; height: 18px; }
+  .champ { margin: 0 0 12px; font-size: 17px; font-weight: 700; color: var(--gold); }
+
+  /* Game boards */
+  .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+  .card {
+    --c: #3be8ff; flex: 1 1 250px; max-width: 280px; display: block; padding: 14px 14px 10px; border-radius: 16px;
+    background: var(--panel); border: 2px solid rgba(131, 144, 189, 0.22); color: inherit; text-decoration: none;
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  }
+  .card h2 { margin: 0; font-size: 19px; color: var(--c); }
+  .card .label { margin: 2px 0 8px; color: var(--faint); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 6px; border-radius: 8px; }
+  .row.me { background: rgba(255, 255, 255, 0.07); }
+  .row .who { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); }
+  .row.more { color: var(--faint); font-size: 13px; justify-content: center; }
+  .card .play { display: block; margin-top: 6px; text-align: right; color: var(--faint); font-size: 12px; }
+  .empty { text-align: center; color: var(--dim); line-height: 1.6; padding: 26px 16px; }
+  .empty b { color: var(--text); }
+
+  .nav.sel, .nav:hover, .nav:focus-visible { outline: none; }
+  .card.sel, .card:hover, .card:focus-visible { border-color: var(--c); transform: translateY(-3px); box-shadow: 0 0 0 1px var(--c), 0 0 28px -6px var(--c); }
+  .back.sel, .back:hover, .back:focus-visible, .btn.sel, .btn:hover, .btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .chip:has(button.sel), .chip:has(button:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+  .chip button.sel, .chip button:hover, .chip button:focus-visible { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .tools { margin: 4px 0 8px; }
+  .danger { color: #ff8fa3; border-color: rgba(255, 143, 163, 0.6); background: rgba(255, 143, 163, 0.08); }
+  .hint { margin-top: 10px; color: var(--faint); font-size: 13px; text-align: center; line-height: 1.7; }
+  footer { margin-top: 18px; color: var(--faint); font-size: 12px; text-align: center; line-height: 1.8; }
+  footer .love { color: var(--dim); font-size: 13px; }
+  footer .heart { color: #ff7ad9; }
+  footer a { color: #7cc4ff; text-underline-offset: 2px; }
+  @media (max-width: 520px) {
+    .card { max-width: none; } td, th { padding-left: 6px; padding-right: 6px; }
+    h1 { font-size: 29px; letter-spacing: 0.04em; } h1 .star { margin: 0 0.15em; }
+  }
+  @media (max-height: 520px) { body { padding-top: 12px; } h1 { font-size: 34px; } .sub { margin-bottom: 14px; } }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+</head>
+<body>
+  <div class="top"><a class="nav back" href="index.html">&#9664; All games</a></div>
+  <h1><span class="star">&#9733;</span><span>LEADERBOARD</span><span class="star">&#9733;</span></h1>
+  <p class="sub">Who's the Giggaboo champion? Scores are kept on this device.</p>
+
+  <section id="players">
+    <h3>WHO'S PLAYING? <span>pick a name, then play any game</span></h3>
+    <div class="box">
+      <div class="chips" id="chips"></div>
+      <div class="add">
+        <input id="name" type="text" maxlength="14" placeholder="Add a name" autocomplete="off" enterkeyhint="done" aria-label="New player's name">
+        <button class="nav btn" id="addBtn" type="button">Add player</button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+    </div>
+  </section>
+
+  <section id="medalSection">
+    <h3>MEDAL TABLE <span>gold for 1st place in a game, silver for 2nd, bronze for 3rd</span></h3>
+    <div class="box" id="medals"></div>
+  </section>
+
+  <section>
+    <h3>EVERY GAME <span>each player's best, most recently played first</span></h3>
+    <div class="grid" id="boards"></div>
+  </section>
+
+  <div class="tools"><button class="nav btn danger" id="clear" type="button">Clear the leaderboard</button></div>
+  <p class="hint">Controller: D-pad or stick to move · A to choose · B to go back</p>
+  <footer><span class="love">Made with <span class="heart">&#9829;</span> for Shubu, Tuktuk and Aryan</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
+
+<script>
+'use strict';
+// The leaderboard lives in this browser's storage: each game writes zuzu.board.<folder> =
+// { title, label, kind: 'high' | 'low' | 'total', color, players: { name: { v, t } } } (see the end
+// of any game's script). This page only reads those boards, plus the player names.
+const DEFAULT_PLAYERS = ['Shubu', 'Tuktuk', 'Aryan'];
+const PLAYER_COLORS = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#c9a6ff', '#ffb38a', '#9ad0ff', '#f6ff8a'];
+const MAX_PLAYERS = 8, SHOW = 5;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } },
+  keys() { try { return Object.keys(localStorage); } catch (e) { return []; } },
+};
+function loadPlayers() {
+  try {
+    const list = JSON.parse(store.get('zuzu.players'));
+    if (Array.isArray(list)) return list.filter(n => typeof n === 'string' && n.trim()).slice(0, MAX_PLAYERS);
+  } catch (e) { /* first visit */ }
+  return DEFAULT_PLAYERS.slice();
+}
+const savePlayers = list => store.set('zuzu.players', JSON.stringify(list));
+const currentPlayer = () => store.get('zuzu.player') || 'Guest';
+function colorOf(name) {
+  const i = loadPlayers().indexOf(name);
+  return name === 'Guest' ? '#aab4d6' : i >= 0 ? PLAYER_COLORS[i % PLAYER_COLORS.length] : '#e8f0ff';
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+// Every game's board, checked, ranked and newest first
+function loadBoards() {
+  const out = [];
+  for (const key of store.keys()) {
+    if (!key.startsWith('zuzu.board.')) continue;
+    const game = key.slice('zuzu.board.'.length);
+    if (!/^[a-z0-9-]+$/.test(game) || game === 'game-template') continue;
+    let b = null;
+    try { b = JSON.parse(store.get(key)); } catch (e) { continue; }
+    if (!b || typeof b !== 'object' || !b.players || typeof b.players !== 'object') continue;
+    const kind = b.kind === 'low' || b.kind === 'total' ? b.kind : 'high';
+    const rows = Object.entries(b.players)
+      .filter(([n, p]) => n && p && typeof p.v === 'number' && isFinite(p.v))
+      .map(([name, p]) => ({ name, v: p.v, t: Number(p.t) || 0 }))
+      .sort((a, c) => (kind === 'low' ? a.v - c.v : c.v - a.v) || a.t - c.t);
+    if (!rows.length) continue;
+    rows.forEach((r, i) => { r.rank = i && rows[i - 1].v === r.v ? rows[i - 1].rank : i + 1; }); // ties share a place
+    out.push({
+      game, kind, rows,
+      title: typeof b.title === 'string' && b.title ? b.title.slice(0, 40) : game,
+      label: typeof b.label === 'string' ? b.label.slice(0, 40) : 'Best',
+      color: /^#[0-9a-f]{3,8}$/i.test(b.color) ? b.color : '#3be8ff',
+      last: Math.max(...rows.map(r => r.t)),
+    });
+  }
+  return out.sort((a, c) => c.last - a.last);
+}
+
+function medal(rank) {
+  const m = el('span', 'medal ' + (rank <= 3 ? 'm' + rank : 'plain'), String(rank));
+  m.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][rank] || rank + 'th');
+  return m;
+}
+
+function renderPlayers() {
+  const box = $('chips'), cur = currentPlayer();
+  box.textContent = '';
+  ['Guest', ...loadPlayers()].forEach(name => {
+    const chip = el('span', 'chip' + (name === cur ? ' on' : ''));
+    chip.style.setProperty('--c', colorOf(name));
+    const pick = el('button', 'nav pick', name);
+    pick.dataset.k = 'pick:' + name;
+    pick.type = 'button';
+    pick.setAttribute('aria-pressed', String(name === cur));
+    pick.addEventListener('click', () => {
+      if (name === 'Guest') store.del('zuzu.player'); else store.set('zuzu.player', name);
+      say(name === 'Guest' ? 'Playing as Guest.' : `Playing as ${name}. Pick a game and go for it!`);
+      render('pick:' + name);
+    });
+    chip.appendChild(pick);
+    if (name !== 'Guest') {
+      const rm = el('button', 'nav remove', '✕');
+      rm.dataset.k = 'rm:' + name;
+      rm.type = 'button';
+      rm.setAttribute('aria-label', 'Remove ' + name);
+      rm.addEventListener('click', () => {
+        if (!rm.classList.contains('confirm')) { // a second press removes: no accidents
+          rm.classList.add('confirm'); rm.textContent = 'Remove?';
+          say(`Press Remove? again to take ${name} and every score of ${name} off the leaderboard.`);
+          setTimeout(() => { if (rm.isConnected) { rm.classList.remove('confirm'); rm.textContent = '✕'; } }, 4000);
+          return;
+        }
+        savePlayers(loadPlayers().filter(n => n !== name));
+        if (currentPlayer() === name) store.del('zuzu.player');
+        for (const b of loadBoards()) {
+          const key = 'zuzu.board.' + b.game;
+          try { const raw = JSON.parse(store.get(key)); delete raw.players[name]; store.set(key, JSON.stringify(raw)); } catch (e) { /* skip */ }
+        }
+        say(`Removed ${name}.`);
+        render();
+      });
+      chip.appendChild(rm);
+    }
+    box.appendChild(chip);
+  });
+}
+
+function addPlayer() {
+  const input = $('name'), name = input.value.replace(/\s+/g, ' ').trim().slice(0, 14), list = loadPlayers();
+  if (!name) { say('Type a name first.'); input.focus(); return; }
+  if (name.toLowerCase() === 'guest' || list.some(n => n.toLowerCase() === name.toLowerCase())) { say(`${name} is already here.`); return; }
+  if (list.length >= MAX_PLAYERS) { say(`There's room for ${MAX_PLAYERS} names. Remove one first.`); return; }
+  list.push(name);
+  savePlayers(list);
+  store.set('zuzu.player', name);
+  input.value = '';
+  input.blur();
+  say(`Welcome, ${name}! You're playing as ${name} now.`);
+  render();
+}
+
+function renderMedals(boards) {
+  const box = $('medals'), cur = currentPlayer(), tally = new Map();
+  box.textContent = '';
+  for (const b of boards) for (const r of b.rows) {
+    if (!tally.has(r.name)) tally.set(r.name, [0, 0, 0]);
+    if (r.rank <= 3) tally.get(r.name)[r.rank - 1]++;
+  }
+  const list = [...tally.entries()].sort((a, c) => c[1][0] - a[1][0] || c[1][1] - a[1][1] || c[1][2] - a[1][2] || a[0].localeCompare(c[0]));
+  if (!list.length) { box.appendChild(el('p', 'empty', 'Medals appear here once someone has played.')); return; }
+  const top = list[0];
+  if (top[1][0] > 0) box.appendChild(el('p', 'champ', `★ ${top[0]} leads with ${top[1][0]} gold medal${top[1][0] === 1 ? '' : 's'}`));
+  const table = el('table'), head = el('tr');
+  head.appendChild(el('th', '', 'PLAYER'));
+  [1, 2, 3].forEach(r => { const th = el('th'); th.appendChild(medal(r)); head.appendChild(th); });
+  head.appendChild(el('th', '', 'GAMES'));
+  table.appendChild(head);
+  for (const [name, m] of list) {
+    const tr = el('tr', name === cur ? 'me' : ''), td = el('td', 'name', name);
+    td.style.color = colorOf(name);
+    tr.appendChild(td);
+    m.forEach(n => tr.appendChild(el('td', '', String(n))));
+    tr.appendChild(el('td', '', String(boards.filter(b => b.rows.some(r => r.name === name)).length)));
+    table.appendChild(tr);
+  }
+  box.appendChild(table);
+}
+
+function renderBoards(boards) {
+  const grid = $('boards'), cur = currentPlayer();
+  grid.textContent = '';
+  if (!boards.length) {
+    const p = el('div', 'box empty');
+    p.append('No scores yet. ', el('b', '', 'Pick who’s playing above, then play any game:'), ' every best score lands here.');
+    grid.appendChild(p);
+    return;
+  }
+  for (const b of boards) {
+    const card = el('a', 'nav card');
+    card.href = b.game + '/index.html';
+    card.dataset.k = 'card:' + b.game;
+    card.style.setProperty('--c', b.color);
+    card.appendChild(el('h2', '', b.title));
+    card.appendChild(el('div', 'label', b.label));
+    let shown = b.rows.slice(0, SHOW);
+    const mine = b.rows.find(r => r.name === cur);
+    if (mine && !shown.includes(mine)) shown = shown.slice(0, SHOW - 1).concat(mine);
+    for (const r of shown) {
+      const row = el('div', 'row' + (r.name === cur ? ' me' : ''));
+      row.appendChild(medal(r.rank));
+      const who = el('span', 'who', r.name);
+      who.style.color = colorOf(r.name);
+      row.append(who, el('span', 'val', r.v.toLocaleString()));
+      card.appendChild(row);
+    }
+    if (b.rows.length > shown.length) card.appendChild(el('div', 'row more', `+ ${b.rows.length - shown.length} more`));
+    card.appendChild(el('span', 'play', 'Play ▸'));
+    grid.appendChild(card);
+  }
+}
+
+let msgTimer = 0;
+function say(text) {
+  $('msg').textContent = text;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 6000);
+}
+
+// Controller + keyboard navigation over every button, link and card on the page
+let items = [], sel = -1;
+function render(want) {
+  const keyOf = e => e.dataset.k || e.id || e.getAttribute('href');
+  const keep = want || (items[sel] && keyOf(items[sel]));
+  const boards = loadBoards();
+  renderPlayers();
+  renderMedals(boards);
+  renderBoards(boards);
+  items = [...document.querySelectorAll('.nav')];
+  const again = keep ? items.findIndex(e => keyOf(e) === keep) : -1;
+  select(again >= 0 ? again : items.findIndex(e => e.classList.contains('pick') && e.getAttribute('aria-pressed') === 'true'), false);
+}
+function select(i, scroll = true) {
+  if (!items.length) return;
+  sel = (i + items.length) % items.length;
+  items.forEach((e, k) => e.classList.toggle('sel', k === sel));
+  if (scroll) items[sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function move(dir) {
+  if (sel < 0) { select(0); return; }
+  const r0 = items[sel].getBoundingClientRect(), x0 = r0.left + r0.width / 2, y0 = r0.top + r0.height / 2;
+  let best = -1, bestScore = Infinity;
+  items.forEach((e, i) => {
+    if (i === sel) return;
+    const r = e.getBoundingClientRect(), dx = r.left + r.width / 2 - x0, dy = r.top + r.height / 2 - y0;
+    const along = dir === 'left' ? -dx : dir === 'right' ? dx : dir === 'up' ? -dy : dy;
+    const across = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+    if (along <= 10) return;
+    const score = along + across * 2;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  if (best >= 0) select(best);
+  else if (dir === 'right') select(sel + 1);
+  else if (dir === 'left') select(sel - 1);
+}
+function activate() {
+  const e = items[sel];
+  if (!e) return;
+  if (e.tagName === 'A') location.href = e.getAttribute('href'); else e.click();
+}
+const back = () => { location.href = 'index.html'; };
+
+$('addBtn').addEventListener('click', addPlayer);
+$('name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); addPlayer(); }
+  else if (e.key === 'Escape') { e.preventDefault(); $('name').blur(); }
+  e.stopPropagation(); // typing a name never moves the selection
+});
+let clearArmed = 0;
+$('clear').addEventListener('click', () => {
+  const btn = $('clear');
+  if (Date.now() - clearArmed > 4000) {
+    clearArmed = Date.now();
+    btn.textContent = 'Press again to clear every score';
+    setTimeout(() => { if (Date.now() - clearArmed >= 4000) btn.textContent = 'Clear the leaderboard'; }, 4100);
+    return;
+  }
+  for (const k of store.keys()) if (k.startsWith('zuzu.board.')) store.del(k);
+  clearArmed = 0;
+  btn.textContent = 'Clear the leaderboard';
+  say('The leaderboard is empty again. Names are kept.');
+  render();
+});
+document.addEventListener('mouseover', e => {
+  const i = items.indexOf(e.target.closest('.nav'));
+  if (i >= 0 && i !== sel) select(i, false);
+});
+addEventListener('keydown', e => {
+  const map = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
+  if (map[e.code]) { move(map[e.code]); e.preventDefault(); }
+  else if (e.code === 'Enter' || e.code === 'Space') { activate(); e.preventDefault(); }
+  else if (e.code === 'Escape' || e.code === 'Backspace') { back(); e.preventDefault(); }
+});
+
+let prev = [], stickDir = '', stickHold = 0, last = performance.now();
+function poll(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  let pad = null;
+  try { pad = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected) : null; } catch (e) { pad = null; }
+  if (pad) {
+    const on = i => !!pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
+    if (!prev.length) for (let i = 0; i < pad.buttons.length; i++) prev[i] = on(i); // held on arrival is not a press
+    const tap = i => on(i) && !prev[i];
+    if (tap(12)) move('up');
+    if (tap(13)) move('down');
+    if (tap(14)) move('left');
+    if (tap(15)) move('right');
+    const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+    const dir = Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay) ? (ax > 0 ? 'right' : 'left')
+      : Math.abs(ay) > 0.6 ? (ay > 0 ? 'down' : 'up') : '';
+    if (dir !== stickDir) { stickDir = dir; stickHold = 0; if (dir) move(dir); }
+    else if (dir && (stickHold += dt) > 0.4) { stickHold = 0.25; move(dir); }
+    const go = tap(0), leave = tap(1) || tap(8);
+    for (let i = 0; i < pad.buttons.length; i++) prev[i] = on(i);
+    if (go) activate();
+    if (leave) { back(); return; }
+  } else prev = [];
+  requestAnimationFrame(poll);
+}
+
+render();
+requestAnimationFrame(poll);
+addEventListener('storage', render); // a game in another tab saved a score
+addEventListener('pageshow', e => { if (e.persisted) render(); });
+if (location.hash === '#players') $('name').focus();
+if (navigator.serviceWorker && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
