@@ -1,0 +1,2686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Bowling</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-bowling-';                 // prefix for everything saved in the browser
+
+// The lane, seen from above, in centimetres (real ten-pin sizes). x runs across the lane (right is +),
+// y runs from the foul line (0) toward the pins.
+const LANE = {
+  half: 52.7,            // half the lane's width (it is 105.4 cm, 39 boards, wide)
+  gutter: 23.5,          // each gutter's width
+  head: 1829,            // the head pin stands 60 feet from the foul line
+  deckEnd: 1829 + 92,    // the end of the pin deck: past it is the pit
+  wallFrom: 1829 - 45,   // the side walls (kickbacks) start here, beside the pin deck
+  back: 1829 + 175,      // the back curtain
+  arrows: 457,           // the aiming arrows, 15 feet down the lane
+  dots: 213,             // the guide dots, 7 feet down
+  bumperTo: 1829 - 40,   // the bumpers stop just short of the pins
+};
+const BOARD = (LANE.half * 2) / 39;
+const KICK = LANE.half + LANE.gutter;        // where the side walls stand
+const BALL_R = 10.9, BALL_M = 7;             // the ball: 21.8 cm across, 7 kg
+const PIN_R = 7, PIN_H = 38.1, PIN_M = 1.5;          // a pin is 12 cm across at its belly, but it knocks others a
+                                                    // little further out than that, as tumbling pins do
+const CAP_R = 5.5, CAP_HALF = PIN_H / 2 - CAP_R; // a fallen pin is a capsule: round ends this big, this far from its middle
+const PIN_II = 12 / (PIN_M * PIN_H * PIN_H);     // 1 / a lying pin's moment of inertia (for spinning flat on the deck)
+const TILT_C = Math.atan2(2.6, 14.5);        // a pin leaning further than this falls over
+const START_Y = 30;                          // the ball is let go just past the foul line
+const STEP = 1 / 240;                        // the physics runs in fixed small steps, so it plays the same everywhere
+const POS_MAX = LANE.half - BALL_R - 1;      // how far from the middle the ball can start
+const AIM_MAX = LANE.half + 6;               // the aim: where the ball should cross the head pin's row, at most this far out
+const SPOTS = [[0, 0], [-1, 1], [1, 1], [-2, 2], [0, 2], [2, 2], [-3, 3], [-1, 3], [1, 3], [3, 3]]
+  .map(([c, r]) => ({ x: c * 15.24, y: LANE.head + r * 26.4, c, r }));
+// Which pins stand next to each other (for spotting splits)
+const NEXT_TO = SPOTS.map((a, i) => SPOTS.map((b, j) => j).filter(j => j !== i && Math.hypot(SPOTS[j].x - a.x, SPOTS[j].y - a.y) < 31));
+
+const PHYS = {
+  minSpeed: 430, maxSpeed: 950,   // the ball's speed with no power and with full power (cm/s)
+  drag: 14,                       // the ball slows this much per second on the lane (cm/s²)
+  hook: 30,                       // full curve pushes the ball sideways this hard (cm/s²), mostly on the dry far end
+  axis: 12,                       // full curve also spins the ball round its upright axis (rad/s): it kicks pins sideways
+  natural: 5,                     // every ball has a little spin of its own, up to this (rad/s)
+  curveRate: 1.7,                 // holding ◀ or ▶ winds the curve up this fast (per second)
+  curveUntil: 1050,               // ... until the ball is this far down the lane (cm)
+  eBall: 0.72, ePin: 0.6, eWall: 0.5, eBumper: 0.55,   // bounciness: ball on pin, pin on pin, pin on side wall, ball on bumper
+  fricBall: 0.3, fricPin: 0.22,   // grip at a contact: glancing hits send pins spinning
+  tipKick: 0.013,                 // a hit tips a standing pin over this fast (rad/s per cm/s of push)
+  slideTip: 20, slideDrag: 340,   // a standing pin pushed along the deck tips forward and slows down
+  downDrag: 520, spinDrag: 2.5,   // a fallen pin slides and spins to a stop
+  helicopter: 10,                 // a pin can be spinning up to this fast as it lands (rad/s)
+};
+
+// Each player picks a level. Easy is for the youngest: bumpers, a steady aim and a slow meter.
+//   sway: how far the aim drifts (cm at the pins), swayT its period; fill: seconds for the power meter to fill;
+//   boost: the top of the meter counts as full power; guide: how much of the aim line is shown
+const LEVELS = ['easy', 'normal', 'pro'];
+const LEVEL = {
+  easy:   { label: 'Easy',   bumpers: true,  sway: 0,  swayT: 2,   fill: 1.3,  boost: 1.1,  guide: 1,
+            sub: 'Bumpers up, a steady aim and a slow power meter.' },
+  normal: { label: 'Normal', bumpers: false, sway: 5,  swayT: 2.2, fill: 0.95, boost: 1.05, guide: 1,
+            sub: 'No bumpers, and the aim sways a little.' },
+  pro:    { label: 'Pro',    bumpers: false, sway: 10, swayT: 1.7, fill: 0.7,  boost: 1,    guide: 0.3,
+            sub: 'No bumpers, a swaying aim, a quick meter and a short guide.' },
+};
+const BALLS = [
+  { name: 'Sky', c: '#56d6ff' }, { name: 'Pink', c: '#ff5bd6' }, { name: 'Gold', c: '#ffd166' }, { name: 'Lime', c: '#8dff6b' },
+  { name: 'Violet', c: '#b98cff' }, { name: 'Orange', c: '#ff9f43' }, { name: 'Ruby', c: '#ff5470' }, { name: 'Pearl', c: '#e8f0ff' },
+];
+const DEFAULT_NAMES = ['Shubu', 'Tuktuk', 'Aryan'];
+const MAX_SEATS = 4;
+
+const CFG = {
+  introTime: 1.3, showTime: 1.8, strikeTime: 2.7, sweepTime: 1.1, cardTime: 3.2, cardTime1: 2.2,
+  posSpeed: 40, aimSpeed: 42,           // keyboard and controller: cm per second (up to twice that while held)
+  dragFull: 170,                        // mouse: pull back this far (game pixels) for full power
+  slingAim: 0.6,                        // mouse: how much the pull's sideways angle turns the aim
+  swipeSlow: 260, swipeFull: 1500,      // touch: swipe speeds (game px/s) for no power ... full power
+  swipeAim: 0.75,                       // touch: how much of the swipe's sideways angle goes into the aim
+  color: {
+    text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#56d6ff', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd166', spare: '#7dffc0', stripe: '#ff3d7f', foul: '#ff5bd6', bumper: '#ffd166', split: '#ff7a9c',
+  },
+};
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t * t * (3 - 2 * t);
+const smooth01 = t => ease(clamp(t, 0, 1));
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function approach(v, to, d) { return v < to ? Math.min(to, v + d) : Math.max(to, v - d); }
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function loadJSON(key, def) { try { const v = JSON.parse(load(key, 'null')); return v == null ? def : v; } catch (e) { return def; } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mixHex(a, b, t) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const c = s => Math.round(lerp((x >> s) & 255, (y >> s) & 255, t));
+  return `rgb(${c(16)},${c(8)},${c(0)})`;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// 2. Scoring: real ten-pin rules
+// ============================================================
+// A game is a list of frames; each frame lists the pins each ball knocked down. The last frame (the 10th,
+// or the 5th in a quick game) is the final frame: a strike or spare there earns one or two extra balls.
+function frameDone(f, last) {
+  if (!last) return f[0] === 10 || f.length >= 2;
+  if (f.length < 2) return false;
+  return f.length >= 3 || f[0] + f[1] < 10;
+}
+// Walk through a frame's balls: is each one the first ball at a full rack, and how many pins stood before it.
+// Returns the same for the next ball.
+function rackWalk(f, fn) {
+  let first = true, left = 10;
+  f.forEach((c, i) => {
+    if (fn) fn(c, i, first, left);
+    if (first && c < 10) { first = false; left = 10 - c; } else { first = true; left = 10; }
+  });
+  return { first, left };
+}
+const pinsLeft = f => rackWalk(f).left;
+const isLast = (frames, i) => i === frames.length - 1;
+function curFrame(frames) { return frames.findIndex((f, i) => !frameDone(f, isLast(frames, i))); }
+const gameDone = frames => curFrame(frames) < 0;
+// The running total after each frame; null where it isn't known yet (a strike or spare waiting for its bonus)
+function scoreFrames(frames) {
+  const n = frames.length, rolls = [], start = [], out = [];
+  for (const f of frames) { start.push(rolls.length); for (const c of f) rolls.push(c); }
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const f = frames[i], s = start[i];
+    let v = null;
+    if (isLast(frames, i)) { if (frameDone(f, true)) v = f.reduce((a, b) => a + b, 0); }
+    else if (f[0] === 10) { if (rolls.length >= s + 3) v = 10 + rolls[s + 1] + rolls[s + 2]; }
+    else if (f.length === 2) v = f[0] + f[1] === 10 ? (rolls.length >= s + 3 ? 10 + rolls[s + 2] : null) : f[0] + f[1];
+    if (v == null) { while (out.length < n) out.push(null); break; }
+    sum += v; out.push(sum);
+  }
+  return out;
+}
+// The latest known total
+function scoreNow(frames) { let t = 0; for (const v of scoreFrames(frames)) if (v != null) t = v; return t; }
+// The marks in a frame's little boxes: X strike, / spare, - a miss, or the pin count
+function frameMarks(f, last) {
+  const m = c => (c === 0 ? '-' : String(c)), out = last ? ['', '', ''] : ['', ''];
+  if (!last && f[0] === 10) { out[1] = 'X'; return out; }
+  rackWalk(f, (c, i, first, left) => { out[i] = first && c === 10 ? 'X' : !first && c === left ? '/' : m(c); });
+  return out;
+}
+// The frames a list of balls makes (used by the tests)
+function framesFrom(rolls, n = 10) {
+  const frames = Array.from({ length: n }, () => []);
+  for (const r of rolls) { const i = curFrame(frames); if (i < 0) break; frames[i].push(r); }
+  return frames;
+}
+// A split: the head pin is down and the pins left standing are in two or more separate groups
+function isSplit(up) {
+  if (up.length < 2 || up.includes(0)) return false;
+  const seen = new Set([up[0]]), todo = [up[0]];
+  while (todo.length) { const i = todo.pop(); for (const j of NEXT_TO[i]) if (up.includes(j) && !seen.has(j)) { seen.add(j); todo.push(j); } }
+  return seen.size < up.length;
+}
+
+// ============================================================
+// 3. Physics: the ball and pins on the flat lane, seen from above (the 3D look is only how it's drawn)
+// ============================================================
+// Every body is a capsule (a line with round ends); a circle is a capsule with both ends together.
+// A standing pin is a circle at its base. As it tips over, its shadow on the deck grows into a capsule
+// pointing the way it falls; once it lands it is a capsule that slides and spins (a "helicopter").
+const UP = 0, TIP = 1, DOWN = 2, GONE = 3;
+function newPin(i) {
+  return { i, on: true, x: 0, y: 0, vx: 0, vy: 0, st: UP, gs: UP, th: 0, om: 0, dx: 0, dy: 1, a: 0, w: 0,
+    ax: 0, ay: 0, bx: 0, by: 0, r: PIN_R, fade: 0, lift: 0, hit: false, pit: false, sweep: 0 };
+}
+function makeSim() {
+  return {
+    ball: { isBall: true, x: 0, y: START_Y, vx: 0, vy: 0, on: false, spin: 0, nat: 0, gutter: 0, side: 1, roll: 0, out: 0,
+      ax: 0, ay: 0, bx: 0, by: 0, r: BALL_R, bumped: false, inGutter: false },
+    pins: SPOTS.map((s, i) => newPin(i)),
+    rng: mulberry32(1), bumpers: false, t: 0, acc: 0, hitT: -1,
+    onHit: null, onLand: null, onBump: null, onGutter: null,    // hooks for sounds and sparkles
+  };
+}
+const WALL = { isWall: true, x: 0, y: 0, vx: 0, vy: 0 };
+function placePin(p, x, y) {
+  Object.assign(p, { on: true, x, y, vx: 0, vy: 0, st: UP, gs: UP, th: 0, om: 0, dx: 0, dy: 1, a: 0, w: 0, fade: 0, lift: 0, hit: false, pit: false, sweep: 0 });
+  shapeOf(p);
+}
+// A full rack, each pin a hair off its spot (seeded, so a test can repeat it)
+function rack(S, seed) {
+  const r = mulberry32(seed);
+  for (const p of S.pins) { const s = SPOTS[p.i]; placePin(p, s.x + (r() - 0.5) * 0.6, s.y + (r() - 0.5) * 0.6); }
+}
+const isUp = p => p.on && (p.st === UP || p.st === TIP);
+function standingPins(S) { return S.pins.filter(isUp).map(p => p.i); }
+// Before the next ball: fallen pins are cleared away; standing ones are set upright where they are
+function clearDeck(S) {
+  for (const p of S.pins) {
+    if (!p.on) continue;
+    if (isUp(p)) { p.vx = p.vy = 0; p.th = 0; p.om = 0; p.st = UP; p.lift = 0; p.sweep = 0; shapeOf(p); }
+    else p.on = false;
+  }
+}
+// Let the ball go from x, aimed to cross the head pin's row at target
+function launch(S, x, target, power, spin, seed) {
+  S.rng = mulberry32(seed >>> 0);
+  const b = S.ball, ang = Math.atan2(target - x, LANE.head - START_Y);
+  const sp = lerp(PHYS.minSpeed, PHYS.maxSpeed, clamp(power, 0, 1));
+  Object.assign(b, { x, y: START_Y, vx: Math.sin(ang) * sp, vy: Math.cos(ang) * sp, on: true, spin: clamp(spin, -1, 1),
+    nat: (S.rng() * 2 - 1) * PHYS.natural, gutter: 0, side: 1, roll: 0, out: 0, bumped: false, inGutter: false });
+  shapeOf(b);
+  S.t = 0; S.acc = 0; S.hitT = -1;
+  for (const p of S.pins) p.hit = false;
+}
+
+function shapeOf(o) {
+  if (o.isBall) { o.ax = o.bx = o.x; o.ay = o.by = o.y; return; }
+  if (o.st === DOWN) {
+    const ux = Math.cos(o.a) * CAP_HALF, uy = Math.sin(o.a) * CAP_HALF;
+    o.ax = o.x - ux; o.ay = o.y - uy; o.bx = o.x + ux; o.by = o.y + uy; o.r = CAP_R;
+  } else if (o.th > 0.3) {
+    const L = (PIN_H - CAP_R - 2) * Math.sin(o.th);
+    o.ax = o.x; o.ay = o.y; o.bx = o.x + o.dx * L; o.by = o.y + o.dy * L; o.r = CAP_R;
+  } else { o.ax = o.bx = o.x; o.ay = o.by = o.y; o.r = PIN_R; }
+}
+function nudge(o, dx, dy) { o.x += dx; o.y += dy; o.ax += dx; o.ay += dy; o.bx += dx; o.by += dy; }
+function slow(o, dv) {
+  const s = Math.hypot(o.vx, o.vy);
+  if (s <= dv) { o.vx = 0; o.vy = 0; } else { const k = (s - dv) / s; o.vx *= k; o.vy *= k; }
+}
+const invM = o => (o.isWall ? 0 : o.isBall ? 1 / BALL_M : 1 / PIN_M);
+const invI = o => (!o.isWall && !o.isBall && o.st === DOWN ? PIN_II : 0);
+
+// The closest points of two capsules' middle lines: A at fraction s, B at fraction t
+const SS = { s: 0, t: 0 };
+function closest(A, B) {
+  const d1x = A.bx - A.ax, d1y = A.by - A.ay, d2x = B.bx - B.ax, d2y = B.by - B.ay, rx = A.ax - B.ax, ry = A.ay - B.ay;
+  const a = d1x * d1x + d1y * d1y, e = d2x * d2x + d2y * d2y, f = d2x * rx + d2y * ry;
+  let s = 0, t = 0;
+  if (a < 1e-9 && e < 1e-9) { s = 0; t = 0; }
+  else if (a < 1e-9) t = clamp(f / e, 0, 1);
+  else {
+    const c = d1x * rx + d1y * ry;
+    if (e < 1e-9) s = clamp(-c / a, 0, 1);
+    else {
+      const b = d1x * d2x + d1y * d2y, den = a * e - b * b;
+      s = den > 1e-9 ? clamp((b * f - c * e) / den, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((b - c) / a, 0, 1); }
+    }
+  }
+  SS.s = s; SS.t = t;
+}
+function collide(S, A, B, e, fric) {
+  closest(A, B);
+  const pax = A.ax + (A.bx - A.ax) * SS.s, pay = A.ay + (A.by - A.ay) * SS.s;
+  const pbx = B.ax + (B.bx - B.ax) * SS.t, pby = B.ay + (B.by - B.ay) * SS.t;
+  let nx = pbx - pax, ny = pby - pay;
+  const R = A.r + B.r, d2 = nx * nx + ny * ny;
+  if (d2 >= R * R) return false;
+  const d = Math.sqrt(d2), pen = R - d;
+  if (d > 1e-6) { nx /= d; ny /= d; } else { nx = 0; ny = 1; }
+  contact(S, A, B, pax + nx * (A.r - pen / 2), pay + ny * (A.r - pen / 2), nx, ny, pen, e, fric);
+  return true;
+}
+// How fast a body's surface moves at a point (spin and tipping included)
+const VA = { x: 0, y: 0 }, VB = { x: 0, y: 0 };
+function velAt(o, px, py, out) {
+  out.x = o.vx; out.y = o.vy;
+  if (o.isWall) return;
+  if (o.isBall) { const w = -o.spin * PHYS.axis + o.nat; out.x -= w * (py - o.y); out.y += w * (px - o.x); return; }
+  if (o.st === DOWN) { out.x -= o.w * (py - o.y); out.y += o.w * (px - o.x); }
+  else if (o.th > 0.3) { // the top of a falling pin swings down fast
+    const L = PIN_H - CAP_R - 2, s = clamp(((px - o.x) * o.dx + (py - o.y) * o.dy) / Math.max(L * Math.sin(o.th), 1), 0, 1);
+    const k = s * L * Math.cos(o.th) * o.om;
+    out.x += o.dx * k; out.y += o.dy * k;
+  }
+}
+// Two bodies touching at (px, py), normal n from A to B, overlapping by pen: push apart, then bounce with grip
+function contact(S, A, B, px, py, nx, ny, pen, e, fric) {
+  const imA = invM(A), imB = invM(B), im = imA + imB;
+  if (im <= 0) return;
+  const corr = Math.max(0, pen - 0.05) / im;
+  if (imA) nudge(A, -nx * corr * imA, -ny * corr * imA);
+  if (imB) nudge(B, nx * corr * imB, ny * corr * imB);
+  velAt(A, px, py, VA); velAt(B, px, py, VB);
+  const rvx = VB.x - VA.x, rvy = VB.y - VA.y, vn = rvx * nx + rvy * ny;
+  if (vn >= 0) return;
+  const iA = invI(A), iB = invI(B);
+  const rax = px - A.x, ray = py - A.y, rbx = px - B.x, rby = py - B.y;
+  const ra = rax * ny - ray * nx, rb = rbx * ny - rby * nx;
+  const j = (-(1 + e) * vn) / (im + ra * ra * iA + rb * rb * iB);
+  const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty;
+  const rat = rax * ty - ray * tx, rbt = rbx * ty - rby * tx;
+  const jt = clamp(-vt / (im + rat * rat * iA + rbt * rbt * iB), -fric * j, fric * j);
+  const jx = nx * j + tx * jt, jy = ny * j + ty * jt;
+  push(S, A, -jx, -jy, px, py, B);
+  push(S, B, jx, jy, px, py, A);
+  if (S.onHit) S.onHit(A, B, -vn, px, py);
+}
+function push(S, o, jx, jy, px, py, other) {
+  if (o.isWall) return;
+  if (o.isBall) { o.vx += jx / BALL_M; o.vy += jy / BALL_M; return; }
+  const dvx = jx / PIN_M, dvy = jy / PIN_M;
+  o.vx += dvx; o.vy += dvy; o.hit = true;
+  if (o.st === DOWN) { o.w += ((px - o.x) * jy - (py - o.y) * jx) * PIN_II; return; }
+  // Where it's hit sets how much it tips: high up (a falling pin's top) tips it more, low down (a lying pin) less
+  const h = other.isBall ? 1 : other.isWall ? 0.5 : other.st === DOWN ? 0.7 : other.st === TIP ? 1.3 : 0.9;
+  const k = PHYS.tipKick * h * (0.85 + 0.3 * S.rng());
+  tip(o, dvx * k, dvy * k);
+}
+// Tip a standing pin: nearly upright, it can start falling any way; already falling, only faster or slower
+function tip(p, kx, ky) {
+  if (p.th < 0.25) {
+    const tx = p.dx * p.om + kx, ty = p.dy * p.om + ky, m = Math.hypot(tx, ty);
+    if (m > 1e-6) { p.om = m; p.dx = tx / m; p.dy = ty / m; }
+  } else p.om += kx * p.dx + ky * p.dy;
+}
+function movePin(S, p, h) {
+  if (p.st === GONE) { p.fade = Math.min(1, p.fade + h * 3.5); return; }
+  if (p.st === DOWN) {
+    p.x += p.vx * h; p.y += p.vy * h; p.a += p.w * h;
+    slow(p, PHYS.downDrag * h);
+    const dw = (PHYS.spinDrag + Math.abs(p.w) * 0.8) * h;
+    p.w = Math.abs(p.w) <= dw ? 0 : p.w - Math.sign(p.w) * dw;
+  } else {
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp > 0.5) { // sliding: the deck grips its base, so it tips forward
+      const k = (PHYS.slideTip * Math.min(1, sp / 150) * h) / sp;
+      tip(p, p.vx * k, p.vy * k);
+      slow(p, PHYS.slideDrag * h);
+    } else p.vx = p.vy = 0;
+    if (p.th > 0 || p.om > 0) { // rocking on the edge of its base: past TILT_C it falls, short of it it rocks back
+      p.om += 3.3 * (14.5 * Math.sin(p.th) - 2.6 * Math.cos(p.th)) * h;
+      p.th += p.om * h;
+      if (p.th <= 0) {
+        p.th = 0;
+        if (p.om < 0) { p.om = -p.om * 0.3; p.dx = -p.dx; p.dy = -p.dy; if (p.om < 0.3) p.om = 0; }
+      }
+    }
+    p.st = p.th > 0 ? TIP : UP;
+    p.x += p.vx * h; p.y += p.vy * h;
+    if (p.th >= 1.47) lay(S, p);
+  }
+  // Off the deck: into the pit at the back, or into a gutter at the side
+  if (p.y > LANE.deckEnd + 3) gone(p, true);
+  else if (Math.abs(p.x) > LANE.half + 2 && (p.y < LANE.wallFrom || p.st !== DOWN || Math.hypot(p.vx, p.vy) < 150)) gone(p, false);
+  else shapeOf(p);
+}
+// A falling pin lands on its side: it keeps some of its fall, and may spin like a helicopter
+function lay(S, p) {
+  const sp = Math.hypot(p.vx, p.vy);
+  p.st = DOWN; p.th = Math.PI / 2;
+  p.x += p.dx * PIN_H * 0.45; p.y += p.dy * PIN_H * 0.45;
+  p.a = Math.atan2(p.dy, p.dx);
+  p.vx += p.dx * p.om * 7; p.vy += p.dy * p.om * 7;
+  p.w = (S.rng() * 2 - 1) * PHYS.helicopter * clamp((sp + 60) / 500, 0.2, 1);
+  p.om = 0;
+  shapeOf(p);
+  if (S.onLand) S.onLand(p, sp);
+}
+function gone(p, pit) { p.gs = p.st; p.st = GONE; p.pit = pit; p.fade = 0; }
+function walls(S, p) {
+  for (let k = 0; k < 2; k++) {
+    const ex = k ? p.bx : p.ax, ey = k ? p.by : p.ay;
+    if (ey < LANE.wallFrom) continue;
+    const pen = Math.abs(ex) + p.r - KICK;
+    if (pen > 0) { const s = Math.sign(ex); WALL.x = s * KICK; WALL.y = ey; contact(S, WALL, p, s * KICK, ey, -s, 0, pen, PHYS.eWall, 0.2); }
+  }
+}
+// The ball's sideways push from its curve: gentle on the oily near end of the lane, strong on the dry far end
+const hookAt = (y, spin) => spin * PHYS.hook * (0.12 + 0.88 * smooth01((y - 300) / 1200));
+function moveBall(S, b, h) {
+  if (!b.gutter) { b.vx += hookAt(b.y, b.spin) * h; slow(b, PHYS.drag * h); }
+  b.x += b.vx * h; b.y += b.vy * h;
+  b.roll += (Math.hypot(b.vx, b.vy) * h) / BALL_R;
+  if (b.gutter) { // in the gutter it just rolls on to the pit
+    b.gutter = Math.min(1, b.gutter + h * 4);
+    const gx = b.side * (LANE.half + LANE.gutter / 2);
+    b.x += (gx - b.x) * Math.min(1, h * 10); b.vx = 0;
+  } else if (S.bumpers && b.y < LANE.bumperTo) {
+    const lim = LANE.half + 1 - BALL_R;
+    if (Math.abs(b.x) > lim) {
+      const s = Math.sign(b.x);
+      b.x = s * lim;
+      if (b.vx * s > 0) { const v = Math.abs(b.vx); b.vx = -b.vx * PHYS.eBumper; b.bumped = true; if (S.onBump) S.onBump(b, v); }
+    }
+  } else if (Math.abs(b.x) > LANE.half) {
+    b.gutter = 1e-3; b.side = Math.sign(b.x); b.inGutter = true;
+    if (S.onGutter) S.onGutter(b);
+  }
+  if (b.y > LANE.deckEnd + 20 || Math.hypot(b.vx, b.vy) < 8) b.on = false;
+  shapeOf(b);
+}
+// One fixed step of the whole lane
+function simStep(S) {
+  const b = S.ball, P = S.pins;
+  S.t += STEP;
+  if (b.on) moveBall(S, b, STEP);
+  for (let i = 0; i < 10; i++) if (P[i].on) movePin(S, P[i], STEP);
+  if (b.on && !b.gutter) {
+    for (let i = 0; i < 10; i++) {
+      const p = P[i];
+      if (!p.on || p.st === GONE || Math.abs(p.x - b.x) > 52 || Math.abs(p.y - b.y) > 52) continue;
+      if (collide(S, b, p, PHYS.eBall, PHYS.fricBall) && S.hitT < 0) S.hitT = S.t;
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    const A = P[i];
+    if (!A.on || A.st === GONE) continue;
+    for (let j = i + 1; j < 10; j++) {
+      const B = P[j];
+      if (!B.on || B.st === GONE || Math.abs(A.x - B.x) > 72 || Math.abs(A.y - B.y) > 72) continue;
+      if (A.st === UP && B.st === UP && !A.om && !B.om && !A.vx && !A.vy && !B.vx && !B.vy) continue; // both at rest
+      collide(S, A, B, PHYS.ePin, PHYS.fricPin);
+    }
+    walls(S, A);
+  }
+}
+function settled(S) {
+  if (S.ball.on) return false;
+  for (const p of S.pins) {
+    if (!p.on || p.st === GONE) continue;
+    if (p.st === TIP || p.om > 0.02 || Math.abs(p.vx) + Math.abs(p.vy) > 2 || (p.st === DOWN && Math.abs(p.w) > 0.2)) return false;
+  }
+  return true;
+}
+// The roll is over when everything has stopped (or it has gone on long enough)
+const rollDone = S => (!S.ball.on && settled(S)) || S.t > 12 || (S.hitT >= 0 && S.t - S.hitT > 5);
+// Wrap up a roll: pins past their tipping point fall, the rest stop where they are
+function settleNow(S) {
+  for (const p of S.pins) {
+    if (!p.on || p.st === GONE) continue;
+    if (p.st === TIP) { if (p.th > TILT_C || p.om > 0.5) lay(S, p); else { p.th = 0; p.om = 0; p.st = UP; } }
+    p.vx = p.vy = 0; p.w = 0;
+    shapeOf(p);
+  }
+  S.ball.on = false;
+}
+// Roll one ball all the way (the tests use this); returns the pins left standing
+function simulateThrow(S, x, target, power, spin, seed) {
+  launch(S, x, target, power, spin, seed);
+  while (!rollDone(S)) simStep(S);
+  settleNow(S);
+  return standingPins(S);
+}
+
+// ============================================================
+// Canvas, camera and the cached pictures (the lane is drawn once per camera pose, then copied)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { bg: null, lanes: new Map(), pin: null, balls: new Map(), title: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.bg = null; art.lanes.clear(); art.title = null; // redrawn at the new size when next needed
+}
+
+// The camera stands behind the bowler, looking down the lane. Pose 0 is for aiming; pose 1 watches the pins
+// up close. While the ball rolls, the camera follows it from one to the other.
+const CAM = { y: 0, h: 0, hz: 0, f: 3586, cx: W / 2, u: 0 };
+const POSES = [{ y: -900, h: 131, hz: -22 }, { y: LANE.head - 800, h: 105, hz: -118 }];
+function setCam(u) {
+  const a = POSES[0], b = POSES[1], e = ease(u);
+  CAM.u = u; CAM.y = lerp(a.y, b.y, e); CAM.h = lerp(a.h, b.h, e); CAM.hz = lerp(a.hz, b.hz, e);
+}
+setCam(0);
+const NEAR = 120;
+// A point on (or above) the lane to the screen: x, y and the scale there (screen pixels per cm)
+function proj(x, y, z, out) {
+  const d = Math.max(y - CAM.y, NEAR), s = CAM.f / d;
+  out.x = CAM.cx + x * s; out.y = CAM.hz + (CAM.h - z) * s; out.s = s;
+  return out;
+}
+const PA = { x: 0, y: 0, s: 1 }, PB = { x: 0, y: 0, s: 1 }, PC = { x: 0, y: 0, s: 1 }, PD = { x: 0, y: 0, s: 1 };
+// The nearest bit of lane on screen (just below the bottom edge)
+function nearY() { return CAM.y + Math.max(NEAR, (CAM.f * CAM.h) / (H + 40 - CAM.hz)); }
+// Back from the screen: the lane x under screen x at lane distance y, and the lane point under a screen point
+function laneX(sx, y) { return ((sx - CAM.cx) * Math.max(y - CAM.y, NEAR)) / CAM.f; }
+function onLane(sx, sy, out) {
+  if (sy <= CAM.hz + 2) return null;
+  const d = (CAM.f * CAM.h) / (sy - CAM.hz);
+  out.x = ((sx - CAM.cx) * d) / CAM.f; out.y = CAM.y + d;
+  return out;
+}
+
+// Shapes in lane coordinates
+function quad(g, x0, y0, x1, y1, z = 0) { // a flat rectangle on the lane
+  y0 = Math.max(y0, nearY());
+  g.beginPath();
+  if (y1 <= y0) return false;
+  proj(x0, y0, z, PA); g.moveTo(PA.x, PA.y);
+  proj(x1, y0, z, PA); g.lineTo(PA.x, PA.y);
+  proj(x1, y1, z, PA); g.lineTo(PA.x, PA.y);
+  proj(x0, y1, z, PA); g.lineTo(PA.x, PA.y);
+  g.closePath();
+  return true;
+}
+function sideWall(g, x, y0, y1, z0, z1) { // an upright wall running along the lane
+  y0 = Math.max(y0, nearY());
+  g.beginPath();
+  if (y1 <= y0) return false;
+  proj(x, y0, z0, PA); g.moveTo(PA.x, PA.y);
+  proj(x, y1, z0, PA); g.lineTo(PA.x, PA.y);
+  proj(x, y1, z1, PA); g.lineTo(PA.x, PA.y);
+  proj(x, y0, z1, PA); g.lineTo(PA.x, PA.y);
+  g.closePath();
+  return true;
+}
+function seg(g, x0, y0, z0, x1, y1, z1) {
+  const ny = nearY();
+  if (y0 < ny && y1 < ny) return;
+  if (y0 < ny) { const t = (ny - y0) / (y1 - y0); x0 += (x1 - x0) * t; z0 += (z1 - z0) * t; y0 = ny; }
+  if (y1 < ny) { const t = (ny - y1) / (y0 - y1); x1 += (x0 - x1) * t; z1 += (z0 - z1) * t; y1 = ny; }
+  proj(x0, y0, z0, PA); proj(x1, y1, z1, PB);
+  g.moveTo(PA.x, PA.y); g.lineTo(PB.x, PB.y);
+}
+function glowLine(g, color, w, a = 1) {
+  g.strokeStyle = color;
+  g.globalAlpha = 0.22 * a; g.lineWidth = w * 3.5; g.stroke();
+  g.globalAlpha = a; g.lineWidth = w; g.stroke();
+  g.globalAlpha = 1;
+}
+
+function bgArt() {
+  if (art.bg) return art.bg;
+  const L = layer(W, H), g = L.g;
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#07051a'); gr.addColorStop(0.5, '#0a0c24'); gr.addColorStop(1, '#03040b');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  return (art.bg = L);
+}
+
+// A pin, drawn once (white, two neon stripes at the neck) and then stretched from its base to its top
+function pinArt() {
+  if (art.pin) return art.pin;
+  const S = 8, w = Math.ceil(12.4 * S) + 4, h = Math.ceil(PIN_H * S) + 2;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), cx = w / 2, Y = z => h - 1 - z * S;
+  const prof = [[0, 2.6], [1.6, 3.7], [5, 5.4], [9, 6.05], [12.5, 6.05], [16, 5.3], [20, 3.8], [23.5, 2.5], [26, 2.25], [29.5, 2.9], [32.7, 3.15], [35.6, 2.75], [37.4, 1.7], [38.1, 0.2]];
+  const r = z => { // smooth (cosine) between the profile points
+    for (let i = 1; i < prof.length; i++) if (z <= prof[i][0]) {
+      const [z0, r0] = prof[i - 1], [z1, r1] = prof[i], t = (1 - Math.cos(((z - z0) / (z1 - z0)) * Math.PI)) / 2;
+      return r0 + (r1 - r0) * t;
+    }
+    return 0.2;
+  };
+  g.beginPath();
+  for (let z = 0; z <= PIN_H; z += 0.2) g.lineTo(cx - r(z) * S, Y(z));
+  for (let z = PIN_H; z >= 0; z -= 0.2) g.lineTo(cx + r(z) * S, Y(z));
+  g.closePath();
+  const gr = g.createLinearGradient(cx - 6.2 * S, 0, cx + 6.2 * S, 0);
+  gr.addColorStop(0, '#7f8cc0'); gr.addColorStop(0.32, '#ffffff'); gr.addColorStop(0.6, '#e9efff'); gr.addColorStop(1, '#5f6a9e');
+  g.fillStyle = gr; g.fill();
+  g.save(); g.clip();
+  g.fillStyle = CFG.color.stripe;
+  g.fillRect(0, Y(25.4), w, 1.1 * S); g.fillRect(0, Y(23.4), w, 1.1 * S);
+  const top = g.createLinearGradient(0, 0, 0, Y(30)); // a soft sheen on the head
+  top.addColorStop(0, 'rgba(255,255,255,0.5)'); top.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = top; g.fillRect(0, 0, w, Y(30));
+  g.restore();
+  g.lineWidth = 1.4; g.strokeStyle = 'rgba(86,214,255,0.75)'; g.stroke();
+  return (art.pin = { c, w, h, S });
+}
+// Draw a pin from its base (x0, y0, z0) to its top (x1, y1, z1), in lane coordinates
+function drawPinAt(g, x0, y0, z0, x1, y1, z1, alpha = 1) {
+  const A = pinArt();
+  proj(x0, y0, z0, PC); proj(x1, y1, z1, PD);
+  const wpx = 12.4 * (PC.s + PD.s) * 0.5, sw = (A.w / (12.4 * A.S)) * wpx;
+  const dx = PD.x - PC.x, dy = PD.y - PC.y;
+  let len = Math.hypot(dx, dy), ang = Math.atan2(dx, -dy);
+  if (len < wpx * 0.5) { len = wpx * 0.5; }
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(PC.x, PC.y); g.rotate(ang);
+  g.drawImage(A.c, -sw / 2, -len, sw, len);
+  g.restore();
+}
+function drawStandingPin(g, x, y, alpha = 1) { drawPinAt(g, x, y, 0, x, y, PIN_H, alpha); }
+
+// A ball in each colour: a glossy sphere with a neon glow round it
+function ballArt(col) {
+  let a = art.balls.get(col);
+  if (a) return a;
+  const s = 120, R = 40, m = s / 2;
+  const c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d');
+  const gl = g.createRadialGradient(m, m, R * 0.85, m, m, R * 1.45);
+  gl.addColorStop(0, hexA(col, 0.5)); gl.addColorStop(1, hexA(col, 0));
+  g.fillStyle = gl; g.fillRect(0, 0, s, s);
+  const body = g.createRadialGradient(m - R * 0.38, m - R * 0.42, R * 0.06, m, m, R);
+  body.addColorStop(0, '#ffffff'); body.addColorStop(0.16, mixHex(col, '#ffffff', 0.45)); body.addColorStop(0.62, col); body.addColorStop(1, mixHex(col, '#000010', 0.62));
+  g.beginPath(); g.arc(m, m, R, 0, TAU); g.fillStyle = body; g.fill();
+  g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke();
+  a = { c, s, R };
+  art.balls.set(col, a);
+  return a;
+}
+
+// ------------------------------------------------------------
+// The lane: back wall, floor, the lanes either side, this lane's gutters, boards, arrows and pin deck
+// ------------------------------------------------------------
+function paintLane(g, bump) {
+  const C = CFG.color, hf = LANE.half;
+  g.drawImage(bgArt().c, 0, 0, W, H);
+  // The back wall behind the pins, with a soft glow behind this lane's deck
+  sideWallAcross(g, -480, 480, LANE.back, -4, 170);
+  const wg = g.createLinearGradient(0, proj(0, LANE.back, 170, PA).y, 0, proj(0, LANE.back, 0, PB).y);
+  wg.addColorStop(0, '#0d0828'); wg.addColorStop(1, '#1a1247');
+  g.fillStyle = wg; g.fill();
+  proj(0, LANE.back, 42, PA);
+  const glow = g.createRadialGradient(PA.x, PA.y, 4, PA.x, PA.y, 150 * PA.s);
+  glow.addColorStop(0, hexA(C.title, 0.34)); glow.addColorStop(0.5, hexA('#8a5bff', 0.12)); glow.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = glow; g.fillRect(PA.x - 160 * PA.s, PA.y - 160 * PA.s, 320 * PA.s, 320 * PA.s);
+  for (const [z, col] of [[104, C.title], [112, C.foul]]) { g.beginPath(); seg(g, -480, LANE.back, z, 480, LANE.back, z); glowLine(g, col, 2, 0.55); }
+  // Little stars on the wall
+  const r = mulberry32(5);
+  g.fillStyle = 'rgba(220,230,255,0.5)';
+  for (let i = 0; i < 46; i++) { proj(r() * 900 - 450, LANE.back, 122 + r() * 46, PA); const q = 0.6 + r() * 1.2; g.fillRect(PA.x - q / 2, PA.y - q / 2, q, q); }
+  // The floor
+  if (quad(g, -480, -400, 480, LANE.back, -2)) { g.fillStyle = '#05060f'; g.fill(); }
+  // The lanes either side, dimmed, then this one
+  for (const s of [-1, 1]) paintLaneBody(g, s * (2 * KICK + 34), 0.42);
+  paintLaneBody(g, 0, 1);
+  // This lane's details: boards, arrows, dots, foul line, pin spots
+  g.beginPath();
+  for (let i = 1; i < 39; i++) if (i % 5) { const x = -hf + i * BOARD; seg(g, x, 0, 0, x, LANE.head - 32, 0); }
+  g.strokeStyle = 'rgba(130,160,255,0.07)'; g.lineWidth = 1; g.stroke();
+  g.beginPath();
+  for (let i = 5; i < 39; i += 5) { const x = -hf + i * BOARD; seg(g, x, 0, 0, x, LANE.head - 32, 0); }
+  g.strokeStyle = 'rgba(130,160,255,0.13)'; g.stroke();
+  for (const b of [5, 10, 15, 20, 25, 30, 35]) { // the aiming arrows
+    const x = -hf + (b - 0.5) * BOARD, y = LANE.arrows + (20 - Math.abs(20 - b)) * 9;
+    g.beginPath();
+    proj(x, y + 40, 0, PA); g.moveTo(PA.x, PA.y);
+    proj(x + BOARD * 0.9, y - 18, 0, PA); g.lineTo(PA.x, PA.y);
+    proj(x - BOARD * 0.9, y - 18, 0, PA); g.lineTo(PA.x, PA.y);
+    g.closePath();
+    g.fillStyle = hexA(C.title, 0.5); g.fill();
+    g.lineWidth = 1; g.strokeStyle = hexA(C.title, 0.9); g.stroke();
+  }
+  g.fillStyle = hexA(C.title, 0.55);
+  for (const b of [3, 5, 8, 11, 14, 26, 29, 32, 35, 37]) { proj(-hf + (b - 0.5) * BOARD, LANE.dots, 0, PA); g.beginPath(); g.ellipse(PA.x, PA.y, 1.6 * PA.s, 0.5 * PA.s, 0, 0, TAU); g.fill(); }
+  g.beginPath(); seg(g, -hf, 0, 0, hf, 0, 0); glowLine(g, C.foul, 2.2);
+  g.fillStyle = 'rgba(160,190,255,0.16)';
+  for (const s of SPOTS) { proj(s.x, s.y, 0, PA); g.beginPath(); g.ellipse(PA.x, PA.y, 2.4 * PA.s, 1.0 * PA.s, 0, 0, TAU); g.fill(); }
+  if (bump > 0) paintBumpers(g, bump);
+}
+function sideWallAcross(g, x0, x1, y, z0, z1) {
+  g.beginPath();
+  proj(x0, y, z0, PA); g.moveTo(PA.x, PA.y); proj(x1, y, z0, PA); g.lineTo(PA.x, PA.y);
+  proj(x1, y, z1, PA); g.lineTo(PA.x, PA.y); proj(x0, y, z1, PA); g.lineTo(PA.x, PA.y);
+  g.closePath();
+}
+// One lane (this one at ox = 0, the neighbours dimmed): approach, gutters, surface, deck, pit and side walls
+function paintLaneBody(g, ox, a) {
+  const C = CFG.color, hf = LANE.half, main = a >= 1;
+  g.globalAlpha = a;
+  if (quad(g, ox - KICK - 6, -400, ox + KICK + 6, 0)) { g.fillStyle = '#0c0a22'; g.fill(); }        // the approach
+  if (quad(g, ox - KICK, 0, ox + KICK, LANE.deckEnd)) { g.fillStyle = '#03050d'; g.fill(); }        // gutters (under the lane)
+  for (const s of [-1, 1]) { // a soft shine down the middle of each gutter
+    if (quad(g, ox + s * (hf + LANE.gutter * 0.35), 0, ox + s * (hf + LANE.gutter * 0.65), LANE.deckEnd)) { g.fillStyle = 'rgba(60,80,170,0.16)'; g.fill(); }
+  }
+  if (quad(g, ox - hf, 0, ox + hf, LANE.deckEnd)) {
+    proj(0, LANE.head, 0, PA);
+    const lg = g.createLinearGradient(0, H, 0, PA.y);
+    lg.addColorStop(0, '#0b1533'); lg.addColorStop(1, '#16214f');
+    g.fillStyle = lg; g.fill();
+  }
+  if (quad(g, ox - hf, LANE.head - 32, ox + hf, LANE.deckEnd)) { g.fillStyle = 'rgba(86,214,255,0.06)'; g.fill(); } // the pin deck
+  if (quad(g, ox - KICK, LANE.deckEnd, ox + KICK, LANE.back)) { g.fillStyle = '#010106'; g.fill(); }     // the pit
+  g.beginPath(); seg(g, ox - hf, LANE.deckEnd, 0, ox + hf, LANE.deckEnd, 0); glowLine(g, '#8a5bff', 1.5, 0.6 * a);
+  // Lane edges
+  g.beginPath();
+  seg(g, ox - hf, 0, 0, ox - hf, LANE.deckEnd, 0); seg(g, ox + hf, 0, 0, ox + hf, LANE.deckEnd, 0);
+  glowLine(g, C.title, main ? 2 : 1.4, a);
+  g.beginPath();
+  seg(g, ox - KICK, 0, 0, ox - KICK, LANE.wallFrom, 0); seg(g, ox + KICK, 0, 0, ox + KICK, LANE.wallFrom, 0);
+  glowLine(g, '#4a5aa8', 1, 0.7 * a);
+  // The side walls beside the deck (kickbacks)
+  for (const s of [-1, 1]) {
+    if (sideWall(g, ox + s * KICK, LANE.wallFrom, LANE.back, 0, 64)) { g.fillStyle = '#0a0d26'; g.fill(); }
+    g.beginPath(); seg(g, ox + s * KICK, LANE.wallFrom, 64, ox + s * KICK, LANE.back, 64); seg(g, ox + s * KICK, LANE.wallFrom, 0, ox + s * KICK, LANE.wallFrom, 64);
+    glowLine(g, '#b98cff', 1.6, 0.8 * a);
+  }
+  if (!main) for (const s of SPOTS) drawStandingPin(g, ox + s.x, s.y, 0.38);
+  g.globalAlpha = 1;
+}
+// The bumpers: glowing rails along the gutters, raised (k = 1) or lowered
+function paintBumpers(g, k) {
+  const C = CFG.color, z = 9 * k;
+  for (const s of [-1, 1]) {
+    const x = s * (LANE.half + 1.5);
+    if (sideWall(g, x, 8, LANE.bumperTo, 0, z)) { g.fillStyle = hexA(C.bumper, 0.22 * k); g.fill(); }
+    g.beginPath(); seg(g, x, 8, z, x, LANE.bumperTo, z); glowLine(g, C.bumper, 2.2, k);
+  }
+}
+// The lane, copied from a cache when the camera and bumpers are still, drawn fresh while they move
+function drawLane(bump) {
+  const still = (CAM.u === 0 || CAM.u === 1) && (bump === 0 || bump === 1);
+  if (!still) { paintLane(ctx, bump); return; }
+  const key = CAM.u + '|' + bump;
+  let L = art.lanes.get(key);
+  if (!L) { L = layer(W, H); paintLane(L.g, bump); art.lanes.set(key, L); }
+  ctx.drawImage(L.c, 0, 0, W, H);
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, roll: null,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 2);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005, type = 'lowpass', q = 0.7) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // The ball rolling: a soft, low rumble that follows its speed (level 0..1)
+  rolling(level) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const c = this.ctx, t = c.currentTime;
+    try {
+      if (!this.roll) {
+        if (level < 0.01) return;
+        const s = c.createBufferSource(), lp = c.createBiquadFilter(), g1 = c.createGain(), out = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true;
+        lp.type = 'lowpass'; lp.frequency.setValueAtTime(190, t); lp.Q.value = 0.9;
+        g1.gain.setValueAtTime(0.5, t);
+        s.connect(lp); lp.connect(g1); g1.connect(out);
+        const o = c.createOscillator(), og = c.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(46, t); og.gain.setValueAtTime(0.14, t);
+        o.connect(og); og.connect(out);
+        out.gain.setValueAtTime(0.0001, t);
+        out.connect(this.master);
+        s.start(t); o.start(t);
+        this.roll = { out, lp };
+      }
+      this.roll.out.gain.setTargetAtTime(Math.max(0.0001, level * 0.55), t, 0.07);
+    } catch (e) { /* no rumble: fine */ }
+  },
+  release(p) { if (this.ok('release', 0.2)) { this.tone(110, 70, 0.16, 'sine', 0.12); this.noise(0.12, 0.03 + 0.03 * p, 600, 0, 0.004); } },
+  // A pin knocks a pin, or the ball meets one: a soft wooden "tock" (v: 0..1)
+  pin(v) {
+    if (!this.ok('pin', 0.022)) return;
+    v = clamp(v, 0, 1);
+    const f = rand(1050, 1650);
+    this.tone(f, f * 0.82, 0.05 + 0.04 * v, 'triangle', 0.02 + 0.06 * v, 0, 0.002);
+    this.tone(f * 0.45, f * 0.4, 0.09, 'sine', 0.02 + 0.05 * v, 0, 0.002);
+    this.noise(0.03 + 0.04 * v, 0.012 + 0.04 * v, 2200 + 1600 * v, 0, 0.001, 'bandpass', 1.2);
+  },
+  // The ball crashes into the rack: a gentle burst of tocks and a low thump
+  crash(v) {
+    if (!this.ok('crash', 0.5)) return;
+    v = clamp(v, 0.3, 1);
+    for (let i = 0; i < 6; i++) {
+      const f = rand(900, 1700), d = i * 0.028 + rand(0, 0.02);
+      this.tone(f, f * 0.8, 0.07, 'triangle', 0.035 * v, d, 0.002);
+    }
+    this.noise(0.32, 0.05 * v, 2600, 0, 0.004, 'bandpass', 0.8);
+    this.tone(130, 70, 0.2, 'sine', 0.13 * v, 0, 0.003);
+  },
+  thud(v) { if (this.ok('thud', 0.03)) { v = clamp(v, 0, 1); this.tone(320, 220, 0.07, 'sine', 0.025 + 0.04 * v, 0, 0.002); this.noise(0.05, 0.015 + 0.02 * v, 900, 0, 0.002); } },
+  wall(v) { if (this.ok('wall', 0.04)) { v = clamp(v, 0, 1); this.tone(210, 160, 0.09, 'triangle', 0.03 + 0.05 * v, 0, 0.002); } },
+  bumper(v) { if (this.ok('bumper', 0.12)) { v = clamp(v, 0.2, 1); this.tone(330, 250, 0.16, 'sine', 0.06 * v); this.tone(660, 500, 0.1, 'sine', 0.02 * v); } },
+  gutter() { if (this.ok('gutter', 0.5)) { this.tone(392, 330, 0.22, 'sine', 0.045); this.tone(330, 262, 0.3, 'sine', 0.045, 0.2); } },
+  sweep() { if (this.ok('sweep', 0.4)) { this.noise(0.5, 0.025, 700, 0, 0.15); this.tone(180, 240, 0.4, 'sine', 0.02, 0.05, 0.1); } },
+  rackUp() { if (this.ok('rack', 0.3)) [0, 1, 2, 3].forEach(i => this.tone(1300 + i * 120, 1300 + i * 120, 0.06, 'triangle', 0.018, 0.04 * i, 0.002)); },
+  strike(n) {
+    if (!this.ok('cheer', 0.4)) return;
+    const seq = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    seq.forEach((f, i) => this.bell(f, 0.055, i * 0.07, 0.7));
+    if (n > 1) [2093, 2637, 3136].forEach((f, i) => this.bell(f, 0.02, 0.45 + i * 0.06, 0.5));
+    this.noise(0.6, 0.018, 7000, 0.1, 0.05, 'highpass', 0.5);
+  },
+  spare() { if (this.ok('cheer', 0.4)) [659.25, 880, 1174.66].forEach((f, i) => this.bell(f, 0.055, i * 0.09, 0.7)); },
+  finish(happy) {
+    if (!this.ok()) return;
+    const seq = happy ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [392, 523.25, 659.25];
+    seq.forEach((f, i) => this.bell(f, 0.06, i * 0.12, 1.1));
+  },
+  tick()   { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  lock()   { if (this.ok('lock', 0.05)) { this.tone(740, 740, 0.07, 'sine', 0.045); this.tone(1110, 1110, 0.08, 'sine', 0.03, 0.04); } },
+  select() { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()   { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controller + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const SOUND_BTN = { x: W - 112, y: 12, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 12, w: 44, h: 44 };
+const CURVE_BTNS = [{ x: 18, y: 404, w: 112, h: 112, d: -1 }, { x: W - 130, y: 404, w: 112, h: 112, d: 1 }];
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  // The mouse or one finger: where it is (game pixels), held down, pressed or let go this frame
+  ptr: { x: W / 2, y: H / 2, down: false, pressed: false, released: false, moved: false, id: null, touch: false, right: false },
+  pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  stick: { x: 0, y: 0, m: 0 },
+  moveX: 0,                // -1..1: slide the ball or turn the aim (keys, D-pad, stick)
+  curve: 0,                // -1..1: held to curve the rolling ball (keys, LB / RB, D-pad, stick)
+  lock: false, undo: false, pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.ptr.down = false; this.ptr.id = null; });
+    // Mouse and touch on the whole window, so a swipe can start on the black bars beside the game.
+    // One pointer at a time: the mouse, or the first finger down. A right click steps back.
+    addEventListener('pointerdown', e => {
+      const p = this.ptr, mouse = e.pointerType === 'mouse';
+      if (mouse && e.button === 2) { p.right = true; this.device = 'mouse'; return; }
+      if (mouse ? e.button !== 0 : p.down && p.id !== e.pointerId) return;
+      if (!mouse && e.cancelable) e.preventDefault();
+      if (!this.toWorld(e, p)) return;
+      p.down = true; p.pressed = true; p.moved = true; p.id = e.pointerId; p.touch = !mouse;
+      this.device = mouse ? 'mouse' : 'touch';
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      const p = this.ptr, mouse = e.pointerType === 'mouse';
+      if (p.down ? e.pointerId !== p.id : !mouse) return;
+      if (!this.toWorld(e, p)) return;
+      p.moved = true;
+      if (mouse && this.device !== 'pad') this.device = 'mouse';
+    });
+    const up = e => {
+      const p = this.ptr;
+      if (!p.down || e.pointerId !== p.id) return;
+      if (e.type === 'pointerup') this.toWorld(e, p);
+      p.down = false; p.released = true; p.id = null;
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    out.x = x; out.y = y;
+    return true;
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys, k = this.keys;
+    let lock = P.has('Space') || P.has('Enter');
+    let undo = P.has('Backspace') || this.ptr.right;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+    let mx = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
+    let curve = mx;
+    this.stick.x = 0; this.stick.y = 0; this.stick.m = 0;
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.22, this.stick);
+      if (tap(0)) { lock = true; select = true; }   // A: set this step, choose in menus
+      if (tap(1)) { undo = true; back = true; }     // B: back a step, back in menus
+      if (tap(9)) { pause = true; select = true; }
+      if (tap(8)) mute = true;
+      // Sliding and aiming: the D-pad, or the left stick (half a push is half the speed)
+      const dpx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0);
+      const pmx = dpx || this.stick.x;
+      if (Math.abs(pmx) > Math.abs(mx)) mx = pmx;
+      // Curving the rolling ball: hold LB / RB (or the triggers), or the D-pad or stick
+      const sh = (on(5) || on(7) ? 1 : 0) - (on(4) || on(6) ? 1 : 0);
+      const pc = sh || dpx || (Math.abs(this.stick.x) > 0.3 ? this.stick.x : 0);
+      if (pc) curve = pc;
+      // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || this.stick.m > 0 || dpx || dir) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.lock = lock; this.undo = undo; this.moveX = clamp(mx, -1, 1); this.curve = clamp(curve, -1, 1);
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear();
+    const p = this.ptr; p.pressed = false; p.released = false; p.moved = false; p.right = false;
+  },
+};
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function onButtons(p) { return inRect(p, padRect(SOUND_BTN, 10)) || inRect(p, padRect(PAUSE_BTN, 10)); }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', start: 'Options', select: 'Create', lb: 'L1', rb: 'R1' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', start: 'Start', select: 'Back', lb: 'LB', rb: 'RB' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  const p = Input.pad;
+  if (!p || !p.vibrationActuator || Input.device !== 'pad') return;
+  try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+}
+
+// ============================================================
+// Players and saved settings
+// ============================================================
+let state = 'title', stateT = 0, time = 0, pausedFrom = 'play';
+const toast = { text: '', t: 0 };
+function showToast(text) { toast.text = text; toast.t = 2.2; }
+let menuSel = 0, resultInfo = null;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+
+// The names on Giggaboo's game list (set on its Leaderboard page), plus Guest
+function zuzuNames() {
+  let list = null;
+  try { list = JSON.parse(localStorage.getItem('zuzu.players')); } catch (e) { list = null; }
+  if (!Array.isArray(list)) list = DEFAULT_NAMES;
+  const out = [];
+  for (const n of list) {
+    if (typeof n !== 'string') continue;
+    const s = n.trim().slice(0, 14);
+    if (s && s !== 'Guest' && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, 8);
+}
+function nameChoices() {
+  const list = ['Guest', ...zuzuNames()], me = zuzuPlayer();
+  if (!list.includes(me)) list.push(me);
+  return list;
+}
+let seatCount = clamp(Number(load(KEY + 'players', 1)) | 0, 1, MAX_SEATS);
+let quick = load(KEY + 'quick', '0') === '1';
+const seats = [];
+// Seats keep their names, ball colours and levels between visits; seat 1 is whoever is picked on the game list
+function loadSeats() {
+  const saved = loadJSON(KEY + 'seats', []), names = nameChoices();
+  seats.length = 0;
+  for (let i = 0; i < MAX_SEATS; i++) {
+    const s = Array.isArray(saved) && saved[i] && typeof saved[i] === 'object' ? saved[i] : {};
+    const b = Number(s.ball);
+    seats.push({
+      name: typeof s.name === 'string' && names.includes(s.name) ? s.name : '',
+      ball: Number.isInteger(b) && b >= 0 && b < BALLS.length ? b : i,
+      level: LEVELS.includes(s.level) ? s.level : 'easy',
+    });
+  }
+  seats[0].name = zuzuPlayer();
+  for (let i = 1; i < MAX_SEATS; i++) {
+    const used = n => n !== 'Guest' && seats.slice(0, i).some(s => s.name === n);
+    if (!seats[i].name || used(seats[i].name)) seats[i].name = names.find(n => n !== 'Guest' && !used(n)) || 'Guest';
+  }
+  for (let i = 1; i < MAX_SEATS; i++) { // different ball colours
+    if (seats.slice(0, i).some(s => s.ball === seats[i].ball)) seats[i].ball = BALLS.findIndex((b, k) => !seats.slice(0, i).some(s => s.ball === k));
+  }
+}
+function saveSeats() {
+  save(KEY + 'seats', JSON.stringify(seats.map(s => ({ name: s.name, ball: s.ball, level: s.level }))));
+  save(KEY + 'players', seatCount); save(KEY + 'quick', quick ? '1' : '0');
+}
+// What a seat is called on screen: more than one Guest become Guest 1, Guest 2 ...
+function seatLabel(i, list = seats.slice(0, seatCount)) {
+  const s = list[i];
+  if (s.name !== 'Guest') return s.name;
+  const guests = list.filter(t => t.name === 'Guest').length;
+  return guests > 1 ? `Guest ${list.slice(0, i + 1).filter(t => t.name === 'Guest').length}` : 'Guest';
+}
+function cycleSeat(i, field, d) {
+  const s = seats[i], others = seats.filter((t, j) => j !== i && j < seatCount);
+  if (field === 'name') {
+    const list = nameChoices(), n = list.length;
+    let k = list.indexOf(s.name);
+    for (let step = 0; step < n; step++) {
+      k = (k + d + n) % n;
+      if (list[k] === 'Guest' || !others.some(t => t.name === list[k])) { s.name = list[k]; break; }
+    }
+  } else if (field === 'ball') {
+    let k = s.ball;
+    for (let step = 0; step < BALLS.length; step++) {
+      k = (k + d + BALLS.length) % BALLS.length;
+      if (!others.some(t => t.ball === k)) { s.ball = k; break; }
+    }
+  } else s.level = LEVELS[(LEVELS.indexOf(s.level) + d + LEVELS.length) % LEVELS.length];
+  saveSeats();
+}
+function setSeatCount(n) {
+  seatCount = clamp(n, 1, MAX_SEATS);
+  // a seat that comes back must not share a name or colour with the ones before it
+  for (let i = 1; i < seatCount; i++) {
+    const before = seats.slice(0, i);
+    if (seats[i].name !== 'Guest' && before.some(s => s.name === seats[i].name)) seats[i].name = nameChoices().find(n => n !== 'Guest' && !before.some(s => s.name === n)) || 'Guest';
+    if (before.some(s => s.ball === seats[i].ball)) seats[i].ball = BALLS.findIndex((b, k) => !before.some(s => s.ball === k));
+  }
+  saveSeats();
+}
+// Best full (10-frame) game for each name, on this device
+const bests = {};
+{
+  const b = loadJSON(KEY + 'bests', {});
+  if (b && typeof b === 'object') for (const k of Object.keys(b)) if (Number(b[k]) > 0) bests[k] = Math.min(300, Number(b[k]) | 0);
+}
+
+// ============================================================
+// The game
+// ============================================================
+const S = makeSim();                  // the lane: one ball and ten pins
+// mode: 'game', or 'demo' (the ball rolled behind the menus: silent, and it never scores for anyone)
+const G = {
+  mode: 'demo', players: [], frames: 10, cur: 0, phase: 'intro', t: 0, seed: 1, rolls: 0, fi: 0,
+  pos: 0, aim: 0, aimLock: 0, power: 0, powerT: 0, swayT: 0, holdT: 0, drag: null, curving: 0,
+  standBefore: 10, bump: 0, banner: null, showFor: 1, sweepFull: false, lights: null, flash: 0, bumpFlash: 0, bumpSide: 1,
+  rackT: 9, recorded: false, over: false, shake: 0,
+};
+const player = () => G.players[G.cur];
+const cardTime = () => (G.players.length > 1 ? CFG.cardTime : CFG.cardTime1);
+const PLAY_STEPS = ['intro', 'pos', 'aim', 'power'];
+function makePlayer(seat, i, list) {
+  return {
+    name: seat.name, label: seatLabel(i, list), color: BALLS[seat.ball].c, level: seat.level,
+    frames: Array.from({ length: G.frames }, () => []), splits: Array.from({ length: G.frames }, () => []),
+    pos: 0, aim: 0, streak: 0, strikes: 0, spares: 0,
+  };
+}
+function startGame() {
+  clearFx(); saveSeats();
+  G.mode = 'game'; G.frames = quick ? 5 : 10;
+  const list = seats.slice(0, seatCount);
+  G.players = list.map((s, i) => makePlayer(s, i, list));
+  G.cur = 0; G.seed = (Math.random() * 4294967296) >>> 0; G.rolls = 0;
+  G.recorded = false; G.over = false; G.lights = null; G.flash = 0;
+  rack(S, G.seed); S.ball.on = false; S.ball.out = 1; G.standBefore = 10; G.rackT = 0;
+  G.bump = LEVEL[G.players[0].level].bumpers ? 1 : 0;
+  beginTurn();
+  setState('play');
+}
+function beginTurn() {
+  const pl = player();
+  setPhase('intro');
+  G.pos = pl.pos; G.aim = pl.aim; G.drag = null; G.banner = null;
+  S.bumpers = LEVEL[pl.level].bumpers;
+}
+function setPhase(p) {
+  G.phase = p; G.t = 0; G.holdT = 0;
+  if (p === 'aim') G.swayT = 0;
+  if (p === 'power') { G.powerT = 0; G.power = 0; }
+}
+function currentAim() {
+  const L = LEVEL[player().level];
+  return clamp(G.aim + L.sway * Math.sin((G.swayT / L.swayT) * TAU), -AIM_MAX, AIM_MAX);
+}
+// The power meter fills, then empties, then fills again ...
+const meter = (t, fill) => { const u = (t / fill) % 2; return u <= 1 ? u : 2 - u; };
+function lockStep() {
+  if (G.phase === 'pos') { setPhase('aim'); Sfx.lock(); }
+  else if (G.phase === 'aim') { G.aimLock = currentAim(); setPhase('power'); Sfx.lock(); }
+  else if (G.phase === 'power') throwBall(G.aimLock, Math.min(1, G.power * LEVEL[player().level].boost));
+}
+function stepBack() {
+  if (G.phase === 'aim') setPhase('pos');
+  else if (G.phase === 'power') setPhase('aim');
+  else return;
+  Sfx.blip();
+}
+function throwBall(target, power) {
+  const pl = player();
+  target = clamp(target, -AIM_MAX, AIM_MAX);
+  G.aim = target; pl.pos = G.pos; pl.aim = target;   // the next ball starts from here
+  G.fi = curFrame(pl.frames);
+  G.rolls++;
+  launch(S, G.pos, target, power, 0, G.seed + G.rolls * 7919);
+  S.bumpers = LEVEL[pl.level].bumpers;
+  G.drag = null; G.curving = 0; G.lastPower = power;
+  setPhase('roll');
+  Sfx.release(power); rumble(0.25 + 0.35 * power, 0.3, 90);
+}
+// Curving the rolling ball: held keys and buttons, or a finger (or the mouse) on a curve button
+function curveNow() {
+  const P = Input.ptr;
+  if (P.down && !onButtons(P)) for (const r of CURVE_BTNS) if (inRect(P, padRect(r, 12))) return r.d;
+  return Input.curve;
+}
+const canCurve = () => G.phase === 'roll' && S.ball.on && !S.ball.gutter && S.ball.y < PHYS.curveUntil;
+function updateRoll(dt) {
+  const b = S.ball;
+  if (canCurve()) {
+    const c = curveNow();
+    if (c) { b.spin = clamp(b.spin + c * PHYS.curveRate * dt, -1, 1); G.curving = 0.5; }
+  }
+  if (G.curving > 0) G.curving -= dt;
+  // Fixed physics steps; a moment of slow motion as the ball meets the pins
+  const slowmo = S.hitT >= 0 && S.t - S.hitT < 0.9 ? 0.6 : 1;
+  S.acc += dt * slowmo;
+  let n = 0;
+  while (S.acc >= STEP && n < 20 && !rollDone(S)) { simStep(S); S.acc -= STEP; n++; }
+  if (S.acc > STEP * 6) S.acc = 0; // a slow device never falls far behind
+  if (rollDone(S)) endRoll();
+}
+// Count the pins, mark the scorecard and say how it went
+function endRoll() {
+  settleNow(S);
+  const pl = player(), fi = G.fi, f = pl.frames[fi], C = CFG.color;
+  const up = standingPins(S), before = G.standBefore, knocked = clamp(before - up.length, 0, before), fresh = rackWalk(f).first;
+  f.push(knocked);
+  const split = fresh && knocked < 10 && isSplit(up);
+  if (split) pl.splits[fi][f.length - 1] = true;
+  const more = !frameDone(f, fi === G.frames - 1);
+  let kind = 'count', text = plural(knocked, 'pin'), sub = '', color = pl.color;
+  if (fresh && knocked === 10) {
+    kind = 'strike'; pl.streak++; pl.strikes++; text = 'STRIKE!'; color = C.gold;
+    sub = pl.streak === 2 ? 'Double!' : pl.streak === 3 ? 'Turkey!' : pl.streak > 3 ? `${pl.streak} strikes in a row!` : '';
+  } else if (!fresh && knocked === before) {
+    kind = 'spare'; pl.streak = 0; pl.spares++; text = 'SPARE!'; color = C.spare;
+  } else {
+    pl.streak = 0;
+    if (!knocked) { kind = 'miss'; text = S.ball.inGutter ? 'Gutter ball' : 'So close!'; color = C.dim; sub = more ? 'Have another go!' : ''; }
+    if (split) { text = 'Split!'; color = C.split; sub = `${up.map(i => i + 1).join(' – ')} left: try to pick them up!`; }
+    else if (knocked && more && fresh) sub = up.length === 1 ? 'One pin left: go for the spare!' : `${up.length} left: go for the spare!`;
+    else if (knocked && S.ball.bumped) sub = 'Nice bounce off the bumper!';
+  }
+  G.banner = { kind, text, sub, color, knocked };
+  G.showFor = kind === 'strike' ? CFG.strikeTime : kind === 'spare' ? CFG.strikeTime - 0.5 : CFG.showTime;
+  setPhase('show');
+  celebrate(kind, pl);
+}
+function afterShow() {
+  const pl = player(), f = pl.frames[G.fi];
+  if (frameDone(f, G.fi === G.frames - 1)) {
+    if (G.players.every(p => gameDone(p.frames))) { finishGame(); return; }
+    setPhase('card');
+  } else {
+    G.sweepFull = rackWalk(f).first;   // a strike or spare in the last frame: a new rack
+    setPhase('sweep'); Sfx.sweep();
+  }
+}
+// The sweep: a bar comes down in front of the pins and pushes the fallen ones back into the pit, while
+// the standing ones are lifted out of its way and set back down where they stood
+const sweepY = k => lerp(LANE.head - 60, LANE.deckEnd + 20, clamp((k - 0.2) / 0.5, 0, 1));
+const sweepZ = k => (k < 0.2 ? 70 * (1 - k / 0.2) : k > 0.74 ? 70 * clamp((k - 0.74) / 0.2, 0, 1) : 0);
+function updateSweep() {
+  const k = G.t / CFG.sweepTime, by = sweepY(k);
+  for (const p of S.pins) {
+    if (!p.on) continue;
+    if (isUp(p) && !G.sweepFull) p.lift = 26 * Math.sin(clamp((k - 0.06) / 0.86, 0, 1) * Math.PI);
+    else if (p.st !== GONE) {
+      if (p.y < LANE.head - 70) p.sweep = clamp((k - 0.15) / 0.4, 0, 1);       // out on the lane: it just fades
+      else if (k > 0.2 && p.y < by + 14) { p.y = by + 14; if (p.y > LANE.deckEnd) p.sweep = clamp((p.y - LANE.deckEnd) / 20, 0, 1); }
+    }
+  }
+  if (G.t >= CFG.sweepTime) {
+    if (G.sweepFull) { rack(S, G.seed + G.rolls * 131); G.rackT = 0; Sfx.rackUp(); } else clearDeck(S);
+    G.standBefore = standingPins(S).length;
+    setPhase('pos');
+  }
+}
+function nextTurn() {
+  G.cur = (G.cur + 1) % G.players.length;
+  rack(S, G.seed + G.rolls * 131 + 7); G.standBefore = 10; G.rackT = 0; Sfx.rackUp();
+  beginTurn();
+}
+function finishGame() {
+  G.over = true; G.lights = null;
+  const totals = G.players.map(p => scoreNow(p.frames)), top = Math.max(...totals);
+  const newBest = [];
+  if (G.frames === 10) {
+    G.players.forEach((p, i) => { if (totals[i] > (bests[p.name] || 0)) { bests[p.name] = totals[i]; newBest.push(i); } });
+    if (newBest.length) save(KEY + 'bests', JSON.stringify(bests));
+  }
+  // The leaderboard: a finished 10-frame game by one player counts once, for the player picked on the game list
+  if (!G.recorded) {
+    G.recorded = true;
+    if (G.players.length === 1 && G.frames === 10 && G.players[0].name === zuzuPlayer()) zuzuScore(totals[0]);
+  }
+  const winners = G.players.filter((p, i) => totals[i] === top);
+  resultInfo = { totals, top, winners, newBest };
+  setState('result');
+  Sfx.finish(true);
+  fireworks(W / 2, 160, 300);
+}
+
+// The camera: aims from behind the bowler, follows the ball, watches the pins, then comes back
+function camGoal() {
+  if (state !== 'play') return 0;
+  switch (G.phase) {
+    case 'roll': return S.ball.on ? clamp((S.ball.y - 200) / (LANE.head - 260), 0, 1) : 1;
+    case 'show': return 1;
+    case 'sweep': return G.t < CFG.sweepTime * 0.62 ? 1 : 0;
+    default: return 0;
+  }
+}
+function moveCamera(dt, goal) {
+  let u = CAM.u + (goal - CAM.u) * (1 - Math.exp(-dt * (goal > CAM.u ? 4.5 : 3.2)));
+  if (Math.abs(goal - u) < 0.003) u = goal;
+  if (u !== CAM.u) setCam(u);
+}
+
+// Steps for keyboard, controller and mouse; drags and swipes for mouse and touch
+function updateSteps(dt) {
+  const I = Input, P = I.ptr, pl = player(), L = LEVEL[pl.level];
+  if (P.pressed && !onButtons(P)) beginDrag(P);
+  if (G.drag) { updateDrag(); return; }
+  if (I.undo) { stepBack(); return; }
+  const mx = I.moveX;
+  G.holdT = mx ? G.holdT + dt : 0;
+  const fast = 1 + Math.min(1, G.holdT * 1.2);
+  if (G.phase === 'pos') {
+    G.pos = clamp(G.pos + mx * CFG.posSpeed * fast * dt, -POS_MAX, POS_MAX);
+    if (P.moved && I.device === 'mouse' && !P.down) G.pos = clamp(laneX(P.x, START_Y), -POS_MAX, POS_MAX);
+  } else if (G.phase === 'aim') {
+    G.swayT += dt;
+    G.aim = clamp(G.aim + mx * CFG.aimSpeed * fast * dt, -AIM_MAX, AIM_MAX);
+    if (P.moved && I.device === 'mouse' && !P.down) { const t = aimAt(P.x, P.y); if (t != null) G.aim = t; }
+  } else if (G.phase === 'power') {
+    G.powerT += dt;
+    G.power = meter(G.powerT, L.fill);
+  }
+  if (I.lock) lockStep();
+}
+// The mouse pointing at the lane: the aim that rolls the ball through that spot
+const LP = { x: 0, y: 0 };
+function aimAt(sx, sy) {
+  if (!onLane(sx, sy, LP)) return null;
+  const d = Math.max(LP.y - START_Y, 120);
+  return clamp(G.pos + ((LP.x - G.pos) * (LANE.head - START_Y)) / d, -AIM_MAX, AIM_MAX);
+}
+// Where the ball sits on screen before it's thrown
+function ballScreen(out) { proj(G.pos, START_Y, BALL_R, out); out.r = BALL_R * out.s; return out; }
+const BS = { x: 0, y: 0, s: 1, r: 1 };
+function beginDrag(P) {
+  ballScreen(BS);
+  if (!P.touch && Math.hypot(P.x - BS.x, P.y - BS.y) > BS.r + 46) { G.drag = { kind: 'click', x0: P.x, y0: P.y }; return; }
+  G.drag = { kind: P.touch ? 'touch' : 'mouse', x0: P.x, y0: P.y, pos0: G.pos, mode: '', pts: [{ x: P.x, y: P.y, t: time }], preview: null };
+}
+function updateDrag() {
+  const d = G.drag, P = Input.ptr;
+  if (d.kind === 'click') { // a click away from the ball sets the current step
+    if (!P.down) { G.drag = null; if (Math.hypot(P.x - d.x0, P.y - d.y0) < 16) lockStep(); }
+    return;
+  }
+  d.pts.push({ x: P.x, y: P.y, t: time });
+  if (d.pts.length > 24) d.pts.shift();
+  const dx = P.x - d.x0, dy = P.y - d.y0;
+  ballScreen(BS);
+  if (d.kind === 'touch') { // slide sideways to move the ball; swipe it up the lane to throw
+    if (!d.mode) { if (dy < -24 && -dy > Math.abs(dx) * 0.7) d.mode = 'swipe'; else if (Math.abs(dx) > 14) d.mode = 'slide'; }
+    if (d.mode === 'slide') G.pos = clamp(d.pos0 + dx / BS.s, -POS_MAX, POS_MAX);
+    if (d.mode === 'swipe') d.preview = swipeShot(d, false);
+    if (!P.down) {
+      G.drag = null;
+      if (d.mode === 'swipe') { const s = swipeShot(d, true); if (s) throwBall(s.target, s.power); else showToast('Swipe the ball up the lane, toward the pins'); }
+      else if (!d.mode) showToast('Swipe the ball up the lane to throw it');
+    }
+  } else { // the mouse on the ball: drag back, aim, and let go
+    if (!d.mode && Math.hypot(dx, dy) > 14) d.mode = 'sling';
+    if (d.mode === 'sling') d.preview = slingShot(dx, dy);
+    if (!P.down) {
+      G.drag = null;
+      if (d.mode === 'sling' && d.preview && d.preview.power > 0.02) throwBall(d.preview.target, d.preview.power);
+      else if (!d.mode) lockStep();
+    }
+  }
+}
+// From a screen direction at the ball (sx, sy pointing up the screen) to the aim at the head pin's row
+function aimAlong(vx, vy, k) {
+  const pinsY = proj(0, LANE.head, 0, PB).y, by = proj(G.pos, START_Y, 0, PA).y;
+  if (vy > -1) return null;
+  const sx = PA.x + (vx * (pinsY - by)) / vy, x = laneX(sx, LANE.head);
+  return clamp(G.pos + (x - G.pos) * k, -AIM_MAX, AIM_MAX);
+}
+function slingShot(dx, dy) {
+  const len = Math.hypot(dx, dy);
+  if (dy < 4) return { target: G.aim, power: 0 };
+  const t = aimAlong(-dx, -dy, CFG.slingAim);
+  return { target: t == null ? G.aim : t, power: clamp((len - 14) / CFG.dragFull, 0, 1) };
+}
+// A swipe: its whole direction aims (thumbs curl at the end), its speed over the last tenth of a second is the power
+function swipeShot(d, final) {
+  const s = d.pts, last = s[s.length - 1];
+  let first = s[0];
+  for (let k = s.length - 2; k >= 0; k--) { first = s[k]; if (last.t - s[k].t >= 0.1) break; }
+  const dt = Math.max(last.t - first.t, 1 / 60), vx = (last.x - first.x) / dt, vy = (last.y - first.y) / dt;
+  if (vy > -120 || last.y - d.y0 > -20) return final ? null : d.preview;
+  const t = aimAlong(last.x - d.x0, last.y - d.y0, CFG.swipeAim);
+  if (t == null) return null;
+  return { target: t, power: clamp((Math.hypot(vx, vy) - CFG.swipeSlow) / (CFG.swipeFull - CFG.swipeSlow), 0.05, 1) };
+}
+
+function updatePlay(dt) {
+  G.t += dt; G.rackT += dt;
+  if (!S.ball.on) S.ball.out = Math.min(1, S.ball.out + dt * 3);
+  if (G.flash > 0) G.flash = Math.max(0, G.flash - dt * 1.5);
+  if (G.bumpFlash > 0) G.bumpFlash = Math.max(0, G.bumpFlash - dt * 3);
+  if (G.lights && (G.lights.t += dt) > G.lights.max) G.lights = null;
+  const pl = player(), go = Input.lock || Input.select || (Input.ptr.pressed && !onButtons(Input.ptr));
+  G.bump = approach(G.bump, LEVEL[pl.level].bumpers ? 1 : 0, dt * 2.2);
+  switch (G.phase) {
+    case 'intro':
+      if (Input.ptr.pressed && !onButtons(Input.ptr)) { setPhase('pos'); updateSteps(dt); }   // a touch can swipe straight away
+      else if (G.t > CFG.introTime || (G.t > 0.2 && go)) setPhase('pos');
+      break;
+    case 'pos': case 'aim': case 'power': updateSteps(dt); break;
+    case 'roll': updateRoll(dt); break;
+    case 'show': if (G.t > G.showFor || (G.t > 0.6 && go)) afterShow(); break;
+    case 'sweep': updateSweep(); break;
+    case 'card': if (G.t > cardTime() || (G.t > 0.5 && go)) nextTurn(); break;
+  }
+}
+function pauseGame() { if (state !== 'play') return; G.drag = null; pausedFrom = state; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; menuRects.length = 0; Sfx.blip(); }
+function toTitle(sel) { clearFx(); startDemo(); setState('title'); if (sel) menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel)); }
+
+// Sounds and sparkles from the lane (the demo behind the menus is silent)
+function hookSim() {
+  S.onHit = (A, B, v, x, y) => {
+    if (G.mode !== 'game') return;
+    if (A.isWall || B.isWall) { if (v > 90) Sfx.wall(v / 600); return; }
+    if (A.isBall || B.isBall) {
+      if (S.hitT < 0) { Sfx.crash(v / 650); rumble(0.6, 0.8, 160); G.shake = 0.25; worldSparks(x, y, 10, v); }
+      else { Sfx.pin(v / 700); if (v > 250) worldSparks(x, y, 4, v); }
+      return;
+    }
+    if (v > 40) Sfx.pin(v / 650);
+  };
+  S.onLand = (p, sp) => { if (G.mode === 'game') Sfx.thud(0.25 + sp / 900); };
+  S.onBump = (b, v) => { if (G.mode === 'game' && v > 12) { Sfx.bumper(v / 120); G.bumpFlash = 1; G.bumpSide = Math.sign(b.x); rumble(0.1, 0.3, 60); } };
+  S.onGutter = () => { if (G.mode === 'game') Sfx.gutter(); };
+}
+
+// ============================================================
+// The demo behind the menus: a ball now and then, silently
+// ============================================================
+const D = { t: 0, phase: 'wait' };
+function startDemo() {
+  G.mode = 'demo'; G.lights = null; G.flash = 0; G.bump = 0; G.shake = 0;
+  rack(S, (Math.random() * 1e9) >>> 0); S.ball.on = false; S.ball.out = 1; S.bumpers = false;
+  D.phase = 'wait'; D.t = 0; G.rackT = 9;
+}
+function updateDemo(dt) {
+  D.t += dt; G.rackT += dt;
+  if (D.phase === 'wait' && D.t > 1.4) {
+    const x = rand(-28, 28), spin = Math.random() < 0.5 ? 0 : rand(-0.7, 0.7);
+    const t = rand(-7, 7) - spin * 22 + (x > 0 ? 4 : -4);
+    launch(S, x, t, rand(0.6, 1), spin, (Math.random() * 1e9) >>> 0);
+    D.phase = 'roll'; D.t = 0;
+  } else if (D.phase === 'roll') {
+    S.acc += dt;
+    let n = 0;
+    while (S.acc >= STEP && n < 20 && !rollDone(S)) { simStep(S); S.acc -= STEP; n++; }
+    if (S.acc > STEP * 6) S.acc = 0;
+    if (!S.ball.on) S.ball.out = Math.min(1, S.ball.out + dt * 3);
+    if (rollDone(S)) { settleNow(S); D.phase = 'rest'; D.t = 0; }
+  } else if (D.phase === 'rest' && D.t > 1.6) {
+    rack(S, (Math.random() * 1e9) >>> 0); G.rackT = 0; D.phase = 'wait'; D.t = 0;
+  }
+}
+
+// ============================================================
+// Effects: sparks, confetti, fireworks and the strike light show
+// ============================================================
+const parts = new Pool(LOW_RES ? 160 : 320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0 }));
+const shells = [];
+function sparks(x, y, n, cols, speed = 220, g = 0) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - speed * 0.3, life: rand(0.25, 0.55), max: 0.55, color: cols[i % cols.length], size: rand(2, 3.5), g });
+  }
+}
+function worldSparks(x, y, n, v) { proj(x, y, 14, PA); sparks(PA.x, PA.y, n, ['#ffffff', CFG.color.title, player().color], clamp(v * 0.35, 90, 260), 300); }
+function confetti(x, y, n, cols) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = -Math.PI / 2 + rand(-1.1, 1.1), s = rand(220, 560);
+    Object.assign(p, { x: x + rand(-40, 40), y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.8), max: 1.8, color: cols[i % cols.length], size: rand(3, 6), g: 420 });
+  }
+}
+function shell(x, y, color) {
+  for (let i = 0; i < 34; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = (i / 34) * TAU + rand(-0.08, 0.08), s = rand(95, 165);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.4), max: 1.4, color: i % 5 ? color : '#ffffff', size: rand(2, 3.2), g: 70 });
+  }
+}
+function fireworks(x, y, spread = 150) {
+  const cols = [CFG.color.gold, '#ff7ad9', CFG.color.title, '#8dff6b', '#b98cff'];
+  for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 60, W - 60), y: clamp(y + rand(-70, 60), 50, H - 140), t: i * 0.3, c: cols[(i + ((Math.random() * 5) | 0)) % 5] });
+}
+function clearFx() { parts.clear(); shells.length = 0; }
+function updateFx(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    s.t -= dt;
+    if (s.t <= 0) { shell(s.x, s.y, s.c); shells.splice(i, 1); }
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 1.2; p.vy *= 1 - dt * 1.2;
+  }
+}
+// A strike or a spare: lights race down the lane edges, the back wall flashes, confetti flies
+function celebrate(kind, pl) {
+  const C = CFG.color;
+  if (kind === 'strike') {
+    G.lights = { kind, t: 0, max: 2.6 }; G.flash = 1;
+    proj(0, LANE.head + 40, 30, PA);
+    confetti(PA.x, PA.y, LOW_RES ? 50 : 90, [C.gold, '#ff7ad9', C.title, '#8dff6b', '#ffffff', pl.color]);
+    fireworks(W / 2, 150, 260);
+    Sfx.strike(pl.streak); rumble(0.5, 0.9, 300);
+  } else if (kind === 'spare') {
+    G.lights = { kind, t: 0, max: 1.9 }; G.flash = 0.6;
+    proj(0, LANE.head + 40, 30, PA);
+    confetti(PA.x, PA.y, LOW_RES ? 26 : 46, [C.spare, C.title, '#ffffff', pl.color]);
+    Sfx.spare(); rumble(0.3, 0.6, 180);
+  }
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Rolling, pin clatter and cheers on or off.' }; }
+function titleItems() {
+  return [
+    { id: 'play', label: 'Play', hint: 'Ten-pin bowling for 1 to 4 players, taking turns on one device.' },
+    { id: 'howto', label: 'How to Play', hint: 'Controls, scoring and tips.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function setupItems() {
+  const items = [
+    { id: 'start', label: 'Start!', hint: startHint() },
+    { id: 'count', label: 'Players', value: String(seatCount), cycle: d => setSeatCount(((seatCount - 1 + d + MAX_SEATS) % MAX_SEATS) + 1),
+      hint: 'Take turns on one device: each player bowls a frame, then passes it on.' },
+    { id: 'quick', label: 'Game', value: quick ? 'Quick: 5 frames' : '10 frames', cycle: () => { quick = !quick; saveSeats(); },
+      hint: quick ? 'A shorter game: 5 frames, the last with bonus balls.' : 'A full game of 10 frames: the best possible score is 300.' },
+  ];
+  for (let i = 0; i < seatCount; i++) {
+    const s = seats[i];
+    items.push(
+      { id: 'name' + i, seat: i, field: 'name', label: 'Name', value: seatLabel(i), cycle: d => cycleSeat(i, 'name', d),
+        hint: 'Names come from the player list on the game picker.' },
+      { id: 'ball' + i, seat: i, field: 'ball', label: 'Ball', value: BALLS[s.ball].name, cycle: d => cycleSeat(i, 'ball', d), hint: 'Pick a ball colour.' },
+      { id: 'level' + i, seat: i, field: 'level', label: 'Level', value: LEVEL[s.level].label, cycle: d => cycleSeat(i, 'level', d), hint: LEVEL[s.level].sub },
+    );
+  }
+  items.push({ id: 'back', label: 'Back', hint: 'Back to the main menu.' });
+  return items;
+}
+function startHint() {
+  if (seatCount > 1) return `${seatCount} players, ${quick ? '5' : '10'} frames. Leaderboard scores count in 1-player, 10-frame games.`;
+  if (quick) return 'A quick game. Only full 10-frame games go on the leaderboard.';
+  const me = zuzuPlayer();
+  return seats[0].name === me ? `Your score goes on the leaderboard for ${me}.` : `Only games played as ${me} go on the leaderboard (picked on the game list).`;
+}
+function pauseItems() { return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: 'Restart game' }, soundItem(), { id: 'quit', label: 'Quit to menu' }]; }
+function resultItems() { return [{ id: 'again', label: 'Play again' }, { id: 'setup', label: 'Change players' }, { id: 'menu', label: 'Main menu' }]; }
+
+function menuInput(items) {
+  const I = Input, m = I.ptr, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if ((m.moved && !m.touch) || m.pressed) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.pressed) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.pressed && r && inRect(m, r);
+  if (it.value !== undefined) {
+    // a click or tap on the left part of a choice steps back, anywhere else steps on
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select ? 1 : 0) || (clickedItem ? (m.x < r.x + r.w * 0.3 ? -1 : 1) : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt);
+  switch (state) {
+    case 'title': {
+      updateDemo(dt);
+      const id = menuInput(titleItems());
+      if (id === 'play') { loadSeats(); setState('setup'); }
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      updateDemo(dt);
+      if (Input.back || Input.select || (Input.ptr.pressed && stateT > 0.15)) { setState('title'); menuSel = 1; Sfx.blip(); }
+      break;
+    case 'setup': {
+      updateDemo(dt);
+      if (Input.back) { toTitle('play'); Sfx.blip(); break; }
+      const id = menuInput(setupItems());
+      if (id === 'start') startGame();
+      else if (id === 'back') toTitle('play');
+      break;
+    }
+    case 'play': {
+      const P = Input.ptr;
+      let p = Input.pause;
+      if (P.pressed && inRect(P, padRect(PAUSE_BTN, 10))) p = true;
+      else if (P.pressed && inRect(P, padRect(SOUND_BTN, 10))) toggleSound();
+      if (p) { pauseGame(); break; }
+      updatePlay(dt);
+      break;
+    }
+    case 'paused': {
+      const P = Input.ptr;
+      if (P.pressed && inRect(P, padRect(PAUSE_BTN, 10))) { resumeGame(); break; }
+      if (P.pressed && inRect(P, padRect(SOUND_BTN, 10))) toggleSound();
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') startGame();
+      else if (id === 'quit') toTitle('play');
+      break;
+    }
+    case 'result':
+      G.t += dt;
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'again') startGame();
+        else if (id === 'setup') { toTitle(); loadSeats(); setState('setup'); }
+        else if (id === 'menu' || Input.back) toTitle('play');
+      }
+      break;
+  }
+  if (state !== 'paused') moveCamera(dt, camGoal());
+  const b = S.ball, rolling = state === 'play' && G.phase === 'roll' && b.on;
+  Sfx.rolling(rolling ? clamp(Math.hypot(b.vx, b.vy) / 950, 0.2, 1) * (b.gutter ? 0.55 : 1) : 0);
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the lane
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function bigText(s, x, y, size, color) { // the big words: dark outline, glow and fill
+  const a = ctx.globalAlpha;
+  ctx.font = `900 ${size}px ${SANS}`; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.85; ctx.strokeStyle = '#05070f'; ctx.lineWidth = size * 0.16; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.3; ctx.strokeStyle = color; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function fit(s, maxW, font) { // shorten a name to fit
+  ctx.font = font;
+  if (ctx.measureText(s).width <= maxW) return s;
+  while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function ballDot(col, x, y, r) { const A = ballArt(col), k = r / A.R; ctx.drawImage(A.c, x - (A.s / 2) * k, y - (A.s / 2) * k, A.s * k, A.s * k); }
+
+// ============================================================
+// Rendering: the pins and the ball, back to front
+// ============================================================
+const OBJ = [];
+const READY = { ready: true, isBall: true, x: 0, y: START_Y, roll: 0, gutter: 0, out: 0, on: true };
+const inGame = () => state === 'play' || state === 'paused';
+const ballColor = () => (G.mode === 'game' && G.players.length ? player().color : CFG.color.title);
+function drawObjects() {
+  OBJ.length = 0;
+  for (const p of S.pins) if (p.on && !(p.st === GONE && p.fade >= 1) && p.sweep < 1) OBJ.push(p);
+  const b = S.ball;
+  if (b.on || b.out < 1) OBJ.push(b);
+  else if (inGame() && PLAY_STEPS.includes(G.phase)) { READY.x = G.pos; OBJ.push(READY); }
+  if (inGame() && G.phase === 'sweep') { SWEEP.y = sweepY(G.t / CFG.sweepTime); OBJ.push(SWEEP); }
+  OBJ.sort((a, c) => c.y - a.y);
+  const rackK = G.rackT < 0.45 ? ease(G.rackT / 0.45) : 1;
+  for (const o of OBJ) if (o.isBall) ballUnder(o); else if (!o.isSweep) pinUnder(o, rackK);
+  const deckY = proj(0, LANE.deckEnd, 0, PB).y;
+  for (const o of OBJ) {
+    if (o.isSweep) { drawSweepBar(o.y, sweepZ(G.t / CFG.sweepTime)); continue; }
+    const pit = o.isBall ? !o.on && o.y > LANE.deckEnd : o.st === GONE && o.pit;
+    if (pit) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, deckY); ctx.clip(); }
+    if (o.isBall) drawBall(o); else drawPin(o, rackK);
+    if (pit) ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+const SWEEP = { isSweep: true, y: 0 };
+function drawSweepBar(y, z) {
+  if (G.t > CFG.sweepTime * 0.95) return;
+  sideWallAcross(ctx, -KICK + 3, KICK - 3, y, z, z + 12);
+  ctx.fillStyle = 'rgba(16,24,64,0.9)'; ctx.fill();
+  ctx.beginPath(); seg(ctx, -KICK + 3, y, z + 12, KICK - 3, y, z + 12); glowLine(ctx, CFG.color.title, 2.2);
+  ctx.beginPath(); seg(ctx, -KICK + 3, y, z, KICK - 3, y, z); glowLine(ctx, '#b98cff', 1.4, 0.8);
+}
+function pinUnder(p, rackK) {
+  if (p.st === GONE || p.sweep > 0 || p.lift > 1) return;
+  if (p.st === DOWN) {
+    proj(p.x, p.y, 0, PA);
+    ctx.globalAlpha = 0.3; ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.ellipse(PA.x, PA.y, 12 * PA.s, 3 * PA.s, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  proj(p.x, p.y, 0, PA);
+  ctx.globalAlpha = 0.4 * rackK; ctx.fillStyle = '#000';
+  ctx.beginPath(); ctx.ellipse(PA.x, PA.y, 7.5 * PA.s, 2.2 * PA.s, 0, 0, TAU); ctx.fill();
+  if (p.th < 0.15 && rackK === 1) { // its reflection in the glossy lane
+    const A = pinArt(), sw = (A.w / (12.4 * A.S)) * 12.4 * PA.s, len = PIN_H * PA.s;
+    ctx.save(); ctx.globalAlpha = 0.12; ctx.translate(PA.x, PA.y); ctx.scale(1, -0.5);
+    ctx.drawImage(A.c, -sw / 2, 0, sw, len); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawPin(p, rackK) {
+  let alpha = 1 - p.sweep, lift = p.lift;
+  if (p.st === GONE) { alpha *= 1 - p.fade; lift -= p.fade * (p.pit ? 80 : 8); }
+  if (isUp(p) && rackK < 1) { alpha *= rackK; lift += (1 - rackK) * 70; }
+  if (alpha <= 0.01) return;
+  if (p.st === DOWN || (p.st === GONE && p.gs === DOWN)) {
+    const ux = (Math.cos(p.a) * PIN_H) / 2, uy = (Math.sin(p.a) * PIN_H) / 2;
+    drawPinAt(ctx, p.x - ux, p.y - uy, 5 + lift, p.x + ux, p.y + uy, 4 + lift, alpha);
+  } else {
+    const s = Math.sin(p.th);
+    drawPinAt(ctx, p.x, p.y, lift, p.x + p.dx * PIN_H * s, p.y + p.dy * PIN_H * s, PIN_H * Math.cos(p.th) + lift, alpha);
+  }
+}
+function ballUnder(b) {
+  if (b.out > 0 || b.gutter) return;
+  proj(b.x, b.y, 0, PA);
+  const r = BALL_R * PA.s, A = ballArt(ballColor());
+  ctx.globalAlpha = 0.45; ctx.fillStyle = '#000';
+  ctx.beginPath(); ctx.ellipse(PA.x, PA.y, r * 0.95, r * 0.3, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.14; // its reflection
+  ctx.drawImage(A.c, PA.x - r * 1.5, PA.y + r * 0.1, r * 3, r * 1.2);
+  ctx.globalAlpha = 1;
+}
+function drawBall(b) {
+  const A = ballArt(ballColor()), drop = b.gutter ? 6 * Math.min(1, b.gutter * 3) : 0;
+  proj(b.x, b.y, BALL_R - drop - b.out * 34, PA);
+  const r = BALL_R * PA.s, k = r / A.R;
+  ctx.globalAlpha = 1 - b.out;
+  ctx.drawImage(A.c, PA.x - (A.s / 2) * k, PA.y - (A.s / 2) * k, A.s * k, A.s * k);
+  // Finger holes, turning over as it rolls
+  ctx.fillStyle = 'rgba(4,6,16,0.75)';
+  for (const [hx, off, hr] of [[-0.24, 0, 0.13], [0.24, 0, 0.13], [0, -0.62, 0.15]]) {
+    const ph = b.roll + 0.8 + off, c = Math.cos(ph);
+    if (c < 0.15) continue;
+    const sy = -Math.sin(ph) * r * 0.78;
+    ctx.beginPath(); ctx.ellipse(PA.x + hx * r * c * 1.6, PA.y + sy, hr * r, hr * r * c, 0, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The aim line from the ball to the pins (and the power meter beside the ball)
+function drawGuide() {
+  if (!inGame() || !PLAY_STEPS.includes(G.phase)) return;
+  const pl = player(), L = LEVEL[pl.level], d = G.drag && G.drag.preview;
+  let target = G.aim, alpha = 0.35, full = L.guide, power = -1;
+  if (d) { target = d.target; alpha = 1; full = 1; power = d.power; }
+  else if (G.phase === 'aim') { target = currentAim(); alpha = 1; }
+  else if (G.phase === 'power') { target = G.aimLock; alpha = 1; power = G.power; }
+  else if (G.phase === 'intro') alpha = 0.2;
+  const span = LANE.head - START_Y, end = span * full;
+  ctx.fillStyle = pl.color;
+  for (let s = 70; s <= end; s += 50) {
+    const k = s / span;
+    proj(G.pos + (target - G.pos) * k, START_Y + s, 0.5, PA);
+    ctx.globalAlpha = alpha * (0.95 - 0.5 * k);
+    ctx.beginPath(); ctx.arc(PA.x, PA.y, Math.max(1.4, 2.6 * PA.s), 0, TAU); ctx.fill();
+  }
+  // An arrow head at the end of the line
+  const k1 = Math.min(end, span) / span, k0 = Math.max(0, k1 - 0.06);
+  proj(G.pos + (target - G.pos) * k1, START_Y + span * k1, 0.5, PA);
+  proj(G.pos + (target - G.pos) * k0, START_Y + span * k0, 0.5, PB);
+  const ang = Math.atan2(PA.y - PB.y, PA.x - PB.x), hs = Math.max(7, 9 * PA.s);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(PA.x + Math.cos(ang) * hs, PA.y + Math.sin(ang) * hs);
+  ctx.lineTo(PA.x + Math.cos(ang + 2.4) * hs, PA.y + Math.sin(ang + 2.4) * hs);
+  ctx.lineTo(PA.x + Math.cos(ang - 2.4) * hs, PA.y + Math.sin(ang - 2.4) * hs);
+  ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+  if (G.phase === 'pos' && !d) { // ◀ ▶ beside the ball
+    ballScreen(BS);
+    ctx.fillStyle = hexA(CFG.color.text, 0.7 + 0.3 * Math.sin(time * 5));
+    for (const s of [-1, 1]) {
+      const x = BS.x + s * (BS.r + 18);
+      ctx.beginPath(); ctx.moveTo(x + s * 9, BS.y); ctx.lineTo(x - s * 3, BS.y - 9); ctx.lineTo(x - s * 3, BS.y + 9); ctx.closePath(); ctx.fill();
+    }
+  }
+  if (power >= 0) drawPowerMeter(power);
+}
+function drawPowerMeter(p) {
+  const C = CFG.color;
+  ballScreen(BS);
+  const w = 22, h = 150, x = BS.x + BS.r + 34 + w > W - 20 ? BS.x - BS.r - 34 - w : BS.x + BS.r + 34, y = BS.y + 20 - h;
+  rrPath(x - 4, y - 4, w + 8, h + 8, 10); ctx.fillStyle = 'rgba(6,8,20,0.85)'; ctx.fill();
+  ctx.globalAlpha = 0.6; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  const gr = ctx.createLinearGradient(0, y + h, 0, y);
+  gr.addColorStop(0, '#3ef08a'); gr.addColorStop(0.6, C.gold); gr.addColorStop(1, '#ff5bd6');
+  ctx.fillStyle = gr; ctx.fillRect(x, y + h * (1 - p), w, h * p);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 6, y + h * (1 - p) - 1.5, w + 12, 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  shadowText('POWER', x + w / 2, y - 16, `800 11px ${SANS}`, C.dim);
+}
+// While you can still curve it: the path the ball will take
+function drawCurvePath() {
+  if (state !== 'play' || !canCurve()) return;
+  const b = S.ball;
+  if (Math.abs(b.spin) < 0.03) return;
+  let x = b.x, y = b.y, vx = b.vx;
+  const vy = b.vy, dt = 1 / 30;
+  ctx.fillStyle = player().color;
+  for (let i = 0; i < 100 && y < LANE.head && Math.abs(x) < LANE.half + 8; i++) {
+    vx += hookAt(y, b.spin) * dt; x += vx * dt; y += vy * dt;
+    if (i % 2) continue;
+    proj(x, y, 0.5, PA);
+    ctx.globalAlpha = 0.6 * (1 - i / 100);
+    ctx.beginPath(); ctx.arc(PA.x, PA.y, Math.max(1.4, 2.4 * PA.s), 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+// Strike and spare light show: lights race down both lane edges toward you, and the back wall flashes
+function drawLights() {
+  const C = CFG.color;
+  if (G.bumpFlash > 0 && G.bump > 0.5) {
+    ctx.beginPath(); seg(ctx, G.bumpSide * (LANE.half + 1.5), 8, 9, G.bumpSide * (LANE.half + 1.5), LANE.bumperTo, 9);
+    glowLine(ctx, '#ffffff', 3, G.bumpFlash);
+  }
+  if (G.flash > 0) {
+    proj(0, LANE.back, 50, PA);
+    const g = ctx.createRadialGradient(PA.x, PA.y, 4, PA.x, PA.y, 260 * PA.s);
+    g.addColorStop(0, hexA(G.lights && G.lights.kind === 'spare' ? C.spare : C.gold, 0.55 * G.flash)); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(PA.x - 260 * PA.s, PA.y - 260 * PA.s, 520 * PA.s, 520 * PA.s);
+  }
+  const L = G.lights;
+  if (!L) return;
+  const fade = clamp(Math.min((L.max - L.t) * 2, L.t * 6), 0, 1);
+  const cols = L.kind === 'strike' ? [C.gold, '#ff7ad9', C.title, '#8dff6b', '#b98cff'] : [C.spare, C.title, '#ffffff'];
+  const ny = nearY();
+  for (const s of [-1, 1]) for (let i = 0; i < 16; i++) {
+    const y = LANE.head - ((L.t * 1500 + i * 125) % 2000);
+    if (y < ny) continue;
+    ctx.beginPath(); seg(ctx, s * (LANE.half + 0.6), y, 0.5, s * (LANE.half + 0.6), y + 60, 0.5);
+    glowLine(ctx, cols[(i + (s > 0 ? 2 : 0)) % cols.length], 3.2, fade);
+  }
+}
+
+// ============================================================
+// Rendering: HUD, banners and scorecards
+// ============================================================
+function drawPinDiagram(x, y) {
+  const C = CFG.color, pl = player(), live = G.phase === 'roll' || G.phase === 'show';   // live: the frame just bowled
+  const fi = live ? G.fi : Math.max(0, curFrame(pl.frames)), f = pl.frames[fi] || [];
+  rrPath(x, y, 150, 104, 14); ctx.fillStyle = 'rgba(6,8,20,0.8)'; ctx.fill();
+  ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const ball = live ? Math.max(1, f.length) : f.length + 1;
+  text(`FRAME ${fi + 1}/${G.frames}`, x + 12, y + 17, `800 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'right';
+  text(`BALL ${Math.min(3, ball)}`, x + 138, y + 17, `800 12px ${SANS}`, C.faint);
+  for (const p of S.pins) {
+    const s = SPOTS[p.i], px = x + 75 + s.c * 17, py = y + 92 - s.r * 17;
+    ctx.beginPath(); ctx.arc(px, py, 6, 0, TAU);
+    if (isUp(p)) { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = C.title; ctx.stroke(); }
+    else { ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(141,152,196,0.45)'; ctx.stroke(); }
+  }
+}
+// The scorecard: a box per frame, the little boxes for each ball, the running total and the final score
+const CARD_BIG = { nameW: 128, fw: 62, lw: 86, totW: 78, h: 46, mark: 17, tot: 16, name: 16 };
+const CARD_HUD = { nameW: 98, fw: 36, lw: 50, totW: 56, h: 44, mark: 13, tot: 12, name: 13 };
+function cardLayout(base) {
+  const L = Object.assign({}, base);
+  if (G.frames === 5) { L.fw = Math.round(L.fw * 1.5); L.lw = Math.round(L.lw * 1.4); }
+  L.w = L.nameW + L.fw * (G.frames - 1) + L.lw + L.totW;
+  return L;
+}
+function drawFrameNumbers(x, y, L) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let fx = x + L.nameW;
+  for (let i = 0; i < G.frames; i++) {
+    const w = i === G.frames - 1 ? L.lw : L.fw;
+    text(String(i + 1), fx + w / 2, y, `700 11px ${SANS}`, CFG.color.faint);
+    fx += w;
+  }
+  text('TOTAL', fx + L.totW / 2, y, `700 11px ${SANS}`, CFG.color.faint);
+}
+function drawScoreRow(pl, x, y, L, active) {
+  const C = CFG.color, n = G.frames, totals = scoreFrames(pl.frames), cur = curFrame(pl.frames), h = L.h;
+  rrPath(x, y, L.w, h, 10); ctx.fillStyle = active ? hexA(pl.color, 0.1) : 'rgba(8,10,26,0.88)'; ctx.fill();
+  ctx.globalAlpha = active ? 0.9 : 0.4; glowStroke(active ? pl.color : C.faint, 1); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ballDot(pl.color, x + 15, y + h / 2, 6);
+  text(fit(pl.label, L.nameW - 32, `800 ${L.name}px ${SANS}`), x + 26, y + h / 2, `800 ${L.name}px ${SANS}`, pl.color);
+  let fx = x + L.nameW;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < n; i++) {
+    const last = i === n - 1, w = last ? L.lw : L.fw, f = pl.frames[i], mk = frameMarks(f, last), sp = pl.splits[i], top = h * 0.48;
+    ctx.strokeStyle = 'rgba(141,152,196,0.3)';
+    ctx.strokeRect(fx + 0.5, y + 0.5, w, h - 1);
+    if (active && i === cur) { ctx.fillStyle = hexA(pl.color, 0.16); ctx.fillRect(fx + 1, y + 1, w - 1, h - 2); }
+    const boxes = last ? 3 : 2, bw = last ? w / 3 : w / 2;
+    for (let k = 0; k < boxes; k++) {
+      const bx = fx + k * bw;
+      if (k > 0 || last) { ctx.strokeStyle = 'rgba(141,152,196,0.22)'; ctx.strokeRect(bx + 0.5, y + 0.5, bw, top); }
+      const m = mk[k];
+      if (!m) continue;
+      const col = m === 'X' ? C.gold : m === '/' ? C.spare : C.text;
+      ctx.textAlign = 'center';
+      text(m, bx + bw / 2, y + top / 2 + 1, `800 ${L.mark}px ${SANS}`, col);
+      if (sp && sp[k]) { ctx.beginPath(); ctx.arc(bx + bw / 2, y + top / 2 + 1, L.mark * 0.62, 0, TAU); ctx.lineWidth = 1.4; ctx.strokeStyle = C.split; ctx.stroke(); ctx.lineWidth = 1; }
+    }
+    if (totals[i] != null && f.length) { ctx.textAlign = 'center'; text(String(totals[i]), fx + w / 2, y + top + (h - top) / 2, `700 ${L.tot}px ${MONO}`, C.text); }
+    fx += w;
+  }
+  ctx.textAlign = 'center';
+  glowText(String(scoreNow(pl.frames)), fx + L.totW / 2, y + h / 2 + 1, `800 ${L.tot + 6}px ${MONO}`, pl.color);
+}
+function drawHUD() {
+  const C = CFG.color;
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+  if (G.phase === 'card') return;     // the full scorecard is showing
+  drawPinDiagram(14, 12);
+  const L = cardLayout(CARD_HUD), x = Math.max(176, W / 2 - L.w / 2 + 10);
+  drawScoreRow(player(), x, 12, L, true);
+  if (G.players.length > 1) { // everyone's total, small, under the card
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    let tx = x + 4;
+    G.players.forEach((p, i) => {
+      if (i === G.cur) return;
+      const s = `${fit(p.label, 90, `700 12px ${SANS}`)} ${scoreNow(p.frames)}`;
+      ctx.font = `700 12px ${SANS}`; const w = ctx.measureText(s).width;
+      ballDot(p.color, tx + 4, 70, 4); shadowText(s, tx + 12, 70, `700 12px ${SANS}`, C.dim);
+      tx += w + 30;
+    });
+  }
+  if (G.phase === 'pos' || G.phase === 'aim' || G.phase === 'power') drawSteps();
+  if (G.phase === 'roll' && canCurve()) drawCurveUI();
+}
+function drawSteps() {
+  const C = CFG.color;
+  if (!usingTouch()) {
+    const steps = [['pos', '1', 'Move'], ['aim', '2', 'Aim'], ['power', '3', 'Power']];
+    steps.forEach(([id, n, label], i) => {
+      const y = H - 140 + i * 36, on = G.phase === id, done = steps.findIndex(s => s[0] === G.phase) > i;
+      rrPath(16, y, 124, 30, 15);
+      ctx.fillStyle = on ? hexA(C.title, 0.2) : 'rgba(6,8,20,0.75)'; ctx.fill();
+      ctx.globalAlpha = on ? 1 : 0.4; glowStroke(on ? C.title : C.faint, 1.1); ctx.globalAlpha = 1;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      text(done ? '✓' : n, 30, y + 15, `800 14px ${SANS}`, done ? C.good : on ? C.title : C.faint);
+      text(label, 50, y + 15, `700 15px ${SANS}`, on ? C.text : C.dim);
+    });
+  }
+  drawHintPill(stepHint());
+}
+function drawHintPill(s) {
+  if (!s) return;
+  ctx.font = `600 14px ${SANS}`;
+  const w = ctx.measureText(s).width + 32, y = H - 24;
+  ctx.globalAlpha = 0.92;
+  rrPath(W / 2 - w / 2, y - 14, w, 28, 14); ctx.fillStyle = 'rgba(6,8,20,0.86)'; ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(s, W / 2, y, `600 14px ${SANS}`, CFG.color.warn);
+}
+function stepHint() {
+  const N = padNames(), ph = G.phase, m = Input.device === 'mouse';
+  if (usingTouch()) return 'Slide the ball sideways, then swipe it up the lane';
+  if (m) return ph === 'pos' ? 'Move the mouse to place the ball, click to set (or drag back from the ball and let go)'
+    : ph === 'aim' ? 'Point where to roll and click · right click: back' : 'Click when the meter is high to throw';
+  if (usingPad()) return ph === 'pos' ? `◀ ▶ move the ball · ${N.a}: set` : ph === 'aim' ? `◀ ▶ aim · ${N.a}: set · ${N.b}: back` : `${N.a} when the meter is high · ${N.b}: back`;
+  return ph === 'pos' ? '← → move the ball · Space: set' : ph === 'aim' ? '← → aim · Space: set · Backspace: back' : 'Space when the meter is high · Backspace: back';
+}
+function drawCurveUI() {
+  const C = CFG.color, b = S.ball, N = padNames();
+  const left = 1 - clamp((b.y - START_Y) / (PHYS.curveUntil - START_Y), 0, 1);
+  // a little meter: how much curve, and how long you have left to add it
+  const w = 200, x = W / 2 - w / 2, y = H - 64;
+  rrPath(x - 10, y - 22, w + 20, 40, 14); ctx.fillStyle = 'rgba(6,8,20,0.8)'; ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text('CURVE', W / 2, y - 11, `800 10px ${SANS}`, C.dim);
+  ctx.fillStyle = 'rgba(141,152,196,0.25)'; ctx.fillRect(x, y + 2, w, 4);
+  ctx.fillStyle = player().color; ctx.fillRect(x, y + 9, w * left, 2);
+  ctx.beginPath(); ctx.arc(W / 2 + (b.spin * w) / 2, y + 4, 7, 0, TAU); ctx.fillStyle = C.text; ctx.fill();
+  const tch = usingTouch() || Input.device === 'mouse';
+  if (tch) for (const r of CURVE_BTNS) {
+    const held = Input.ptr.down && inRect(Input.ptr, padRect(r, 12)), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    ctx.beginPath(); ctx.arc(cx, cy, r.w / 2, 0, TAU);
+    ctx.fillStyle = held ? hexA(C.title, 0.3) : 'rgba(6,8,20,0.6)'; ctx.fill();
+    ctx.globalAlpha = held ? 1 : 0.7; glowStroke(C.title, 1.6); ctx.globalAlpha = 1;
+    ctx.fillStyle = C.text;
+    ctx.beginPath(); ctx.moveTo(cx + r.d * 18, cy - 4); ctx.lineTo(cx - r.d * 8, cy - 20); ctx.lineTo(cx - r.d * 8, cy + 12); ctx.closePath(); ctx.fill();
+    text('curve', cx, cy + 30, `700 12px ${SANS}`, C.dim);
+  }
+  drawHintPill(tch ? 'Hold a curve button to bend the ball' : usingPad() ? `Hold ${N.lb} or ${N.rb} to curve the ball` : 'Hold ← or → to curve the ball');
+}
+function drawIntro() {
+  if (G.phase !== 'intro') return;
+  const C = CFG.color, pl = player(), L = LEVEL[pl.level], a = clamp(Math.min(G.t * 5, (CFG.introTime - G.t) * 4), 0, 1);
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const y = 196;
+  rrPath(W / 2 - 230, y - 58, 460, 122, 22); ctx.fillStyle = 'rgba(6,9,22,0.86)'; ctx.fill();
+  glowStroke(pl.color, 1.4);
+  const fi = curFrame(pl.frames), last = fi === G.frames - 1;
+  glowText(G.players.length > 1 ? `${pl.label}'s turn` : `Frame ${fi + 1}`, W / 2, y - 18, `800 34px ${SANS}`, pl.color);
+  text(`${G.players.length > 1 ? `Frame ${fi + 1} of ${G.frames}` : last ? 'The last frame' : `of ${G.frames}`}   ·   ${L.label}${L.bumpers ? ' with bumpers' : ''}`, W / 2, y + 22, `600 16px ${SANS}`, C.text);
+  if (last) text('A strike or spare here earns bonus balls', W / 2, y + 46, `600 13px ${SANS}`, C.gold);
+  ctx.globalAlpha = 1;
+}
+function drawShow() {
+  if (G.phase !== 'show' || !G.banner) return;
+  const B = G.banner, t = G.t, big = B.kind === 'strike' || B.kind === 'spare';
+  const pop = t < 0.2 ? 0.4 + 0.75 * ease(t / 0.2) : 1.15 - 0.15 * Math.min(1, (t - 0.2) * 4);
+  ctx.globalAlpha = clamp(Math.min(t * 8, (G.showFor - t) * 4), 0, 1);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let col = B.color;
+  if (B.kind === 'strike') col = [CFG.color.gold, '#ff7ad9', CFG.color.title, '#8dff6b'][Math.floor(t * 8) % 4];
+  ctx.save(); ctx.translate(W / 2, 424); ctx.scale(pop, pop); bigText(B.text, 0, 0, big ? 92 : 64, col); ctx.restore();
+  if (B.sub) shadowText(B.sub, W / 2, 486, `800 20px ${SANS}`, B.kind === 'strike' ? CFG.color.gold : CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+// Between frames: everyone's scorecard, and who's next
+function drawCardScreen() {
+  if (G.phase !== 'card') return;
+  const C = CFG.color, a = clamp(G.t * 5, 0, 1), L = cardLayout(CARD_BIG), n = G.players.length;
+  ctx.globalAlpha = a;
+  overlay(0.72);
+  const top = n > 2 ? 104 : 130, x = W / 2 - L.w / 2, next = G.players[(G.cur + 1) % n];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('SCORECARD', W / 2, top - 46, `800 32px ${SANS}`, C.title);
+  drawFrameNumbers(x, top - 12, L);
+  G.players.forEach((p, i) => drawScoreRow(p, x, top + i * (L.h + 10), L, i === G.cur));
+  const y = top + n * (L.h + 10) + 24;
+  const nf = curFrame(next.frames);
+  ctx.textAlign = 'center';
+  glowText(n > 1 ? `Next: ${next.label}` : `Frame ${nf + 1} next`, W / 2, y + 8, `800 24px ${SANS}`, next.color);
+  if (n > 1) text('Pass the controls on!', W / 2, y + 40, `600 15px ${SANS}`, C.dim);
+  const k = clamp(G.t / cardTime(), 0, 1);
+  ctx.fillStyle = 'rgba(141,152,196,0.25)'; ctx.fillRect(W / 2 - 80, y + 64, 160, 3);
+  ctx.fillStyle = next.color; ctx.fillRect(W / 2 - 80, y + 64, 160 * k, 3);
+  text(usingTouch() ? 'Tap to go on' : usingPad() ? `${padNames().a}: go on` : Input.device === 'mouse' ? 'Click to go on' : 'Space: go on', W / 2, y + 86, `500 13px ${SANS}`, C.faint);
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel, hh = Math.max(h, gap); // the whole row is the tap target
+    menuRects.push({ x, y: y - hh / 2, w, h: hh });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.76, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap the left or right side to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return it && it.value !== undefined ? 'Click the left or right side to change' : 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 560);
+  shade.addColorStop(0, 'rgba(4,5,14,0.86)'); shade.addColorStop(1, 'rgba(4,5,14,0.5)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  const band = g.createLinearGradient(0, 0, 0, 175); // a darker band behind the title, over the far pins
+  band.addColorStop(0, 'rgba(4,5,14,0.8)'); band.addColorStop(0.7, 'rgba(4,5,14,0.6)'); band.addColorStop(1, 'rgba(4,5,14,0)');
+  g.fillStyle = band; g.fillRect(0, 0, W, 175);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 62px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON BOWLING', W / 2, 66);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON BOWLING', W / 2, 66);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON BOWLING', W / 2, 66);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('glowing ten-pin bowling for the whole family: 1 to 4 players', W / 2, 108);
+  return L;
+}
+function drawTitle() {
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 178, gap = usingTouch() ? 58 : 48;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, n = Input.pad ? 1 : 0;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n ? shortId(Input.pad.id) : 'Connect a controller, press any button', 42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  const me = zuzuPlayer(), best = bests[me];
+  shadowText(best ? `${me}'s best: ${best}` : `Playing as ${me}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+function drawHowTo() {
+  overlay(0.92);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 34, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Move the ball', 'Stick or D-pad ◀ ▶', '← → (or A D)', 'Move the mouse', 'Slide it sideways'],
+    ['Aim', 'Stick or D-pad ◀ ▶', '← →', 'Point at the lane', 'Swipe toward the pins'],
+    ['Set each step', N.a, 'Space or Enter', 'Click', ''],
+    ['Power', `${N.a} when the meter is high`, 'Space, meter high', 'Click, meter high', 'Swipe faster'],
+    ['All in one go', '', '', 'Drag back from the ball', 'Swipe the ball up'],
+    ['Curve it', `Hold ${N.lb} or ${N.rb}`, 'Hold ← or →', 'Hold ◀ ▶ buttons', 'Hold ◀ ▶ buttons'],
+    ['Back a step', N.b, 'Backspace', 'Right click', ''],
+    ['Pause · sound', `${N.start} · ${N.select}`, 'Esc · M', '‖ · speaker', '‖ · speaker'],
+  ];
+  const cx = [168, 186, 384, 560, 736], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 916) - cx[active + 1] - 2, 212, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 98 + i * 22;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j] || '–', cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.55)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 284, W - 120, 1);
+  const col = (title, x, lines, color = C.faint) => {
+    ctx.textAlign = 'left';
+    text(title, x, 304, `800 11px ${SANS}`, color);
+    lines.forEach((s, i) => text(s, x, 326 + i * 21, `500 14px ${SANS}`, C.text));
+  };
+  col('SCORING', 50, ['Strike (X): all ten with the first ball:', '10, plus your next two balls.', 'Spare (/): all ten with two balls:', '10, plus your next ball.', 'In the last frame a strike or spare', 'earns bonus balls. 300 is perfect!'], C.gold);
+  col('LEVELS (each player picks)', 372, ['Easy: bumpers stop gutter balls,', 'a steady aim and a slow meter.', 'Normal: no bumpers, the aim sways.', 'Pro: quicker, trickier, a short guide.', 'Quick game: 5 frames instead of 10.']);
+  col('TIPS', 678, ['Aim just beside the head pin', 'for the most strikes.', 'Full power carries more pins.', 'Curve the ball into the pins', 'while it rolls.']);
+  ctx.textAlign = 'center';
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+// Setup: how many players, the game length, and each player's name, ball and level
+function setupRects(n) {
+  const R = [{ x: W / 2 - 130, y: 382, w: 260, h: 44 }, { x: 190, y: 76, w: 280, h: 40 }, { x: 490, y: 76, w: 280, h: 40 }];
+  const cw = 200, gap = 14, total = n * cw + (n - 1) * gap, x0 = W / 2 - total / 2;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) R.push({ x: x0 + i * (cw + gap) + 10, y: 184 + k * 48, w: cw - 20, h: 40 });
+  R.push({ x: W / 2 - 90, y: 434, w: 180, h: 36 });
+  return R;
+}
+function drawField(it, r, sel, labelW) {
+  const C = CFG.color, cy = r.y + r.h / 2;
+  rrPath(r.x, r.y, r.w, r.h, r.h / 2);
+  ctx.fillStyle = sel ? hexA(C.title, 0.16) : 'rgba(10,14,34,0.85)'; ctx.fill();
+  ctx.globalAlpha = sel ? 1 : 0.35; glowStroke(sel ? C.title : C.faint, sel ? 1.5 : 1); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'middle';
+  if (it.value === undefined) { ctx.textAlign = 'center'; text(it.label, r.x + r.w / 2, cy, `800 ${it.id === 'start' ? 21 : 17}px ${SANS}`, sel ? C.text : C.dim); return; }
+  ctx.textAlign = 'left';
+  text(it.label, r.x + 16, cy, `700 13px ${SANS}`, C.dim);
+  const vx = r.x + labelW + (r.w - labelW) / 2, font = `800 15px ${SANS}`;
+  ctx.textAlign = 'center';
+  let v = fit(it.value, r.w - labelW - 34, font);
+  if (it.field === 'ball') { ballDot(BALLS[seats[it.seat].ball].c, vx - 30, cy, 7); v = fit(it.value, r.w - labelW - 60, font); text(v, vx + 8, cy, font, sel ? C.warn : C.text); }
+  else text(v, vx, cy, font, sel ? C.warn : C.text);
+  if (sel) { text('‹', r.x + labelW - 2, cy, font, C.warn); text('›', r.x + r.w - 14, cy, font, C.warn); }
+}
+function drawSetup() {
+  overlay(0.9);
+  const C = CFG.color, items = setupItems(), R = setupRects(seatCount);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PLAYERS', W / 2, 40, `800 34px ${SANS}`, C.title);
+  // Each seat's card
+  const cw = 200, gap = 14, total = seatCount * cw + (seatCount - 1) * gap, x0 = W / 2 - total / 2;
+  for (let i = 0; i < seatCount; i++) {
+    const s = seats[i], col = BALLS[s.ball].c, x = x0 + i * (cw + gap), L = LEVEL[s.level];
+    rrPath(x, 132, cw, 238, 18); ctx.fillStyle = 'rgba(6,8,20,0.8)'; ctx.fill();
+    ctx.globalAlpha = 0.6; glowStroke(col, 1.2); ctx.globalAlpha = 1;
+    ballDot(col, x + 28, 158, 11);
+    ctx.textAlign = 'left';
+    text(`PLAYER ${i + 1}`, x + 48, 158, `800 14px ${SANS}`, col);
+    ctx.textAlign = 'center';
+    text(L.bumpers ? 'Bumpers up' : 'No bumpers', x + cw / 2, 350, `700 12px ${SANS}`, L.bumpers ? C.bumper : C.faint);
+  }
+  menuRects.length = 0;
+  items.forEach((it, i) => {
+    const r = R[i];
+    menuRects.push(padRect(r, 4));
+    drawField(it, r, i === menuSel, it.seat != null ? 58 : 96);
+  });
+  const it = items[menuSel] || items[0];
+  ctx.textAlign = 'center';
+  text(it.hint, W / 2, 490, `500 14px ${SANS}`, it.id === 'start' ? C.warn : C.dim);
+  text(menuKeysHint(it), W / 2, 514, `500 12px ${SANS}`, C.faint);
+}
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems(), pl = player();
+  card(W / 2 - 240, 92, 480, 356);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 144, `800 46px ${SANS}`, C.text);
+  const fi = curFrame(pl.frames);
+  text(`${pl.label}: ${scoreNow(pl.frames)}   ·   frame ${fi < 0 ? G.frames : fi + 1} of ${G.frames}`, W / 2, 186, `600 15px ${SANS}`, C.dim);
+  if (usingTouch()) drawMenu(items, 228, true, 54); else drawMenu(items, 236, true, 48);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 422, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+function drawResult() {
+  overlay(Math.min(0.66, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems(), n = G.players.length, L = cardLayout(CARD_BIG);
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  const one = n === 1, w0 = r.winners[0], tie = r.winners.length > 1, col = one || !tie ? w0.color : C.gold;
+  const rowH = n > 3 ? L.h + 6 : L.h + 10, extra = r.newBest.length && !one ? 22 : 0;
+  const gap = usingTouch() ? 50 : 42, h = 132 + n * rowH + 30 + extra + 3 * gap + 20, y0 = Math.round((H - h) / 2);
+  card(W / 2 - 450, y0, 900, h, col);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const title = one ? `${w0.label}: ${r.top}` : tie ? "It's a tie!" : `${w0.label} wins!`;
+  glowText(title, W / 2, y0 + 44, `800 40px ${SANS}`, col);
+  let sub;
+  if (one) sub = r.top === 300 ? 'A perfect game!' : r.newBest.length ? 'A new best game!' : `${G.frames === 5 ? 'Quick game' : 'Game'} over: well bowled!`;
+  else sub = tie ? `${r.winners.map(p => p.label).join(' and ')} share the top score: ${r.top}` : `with ${r.top}. Well bowled, everyone!`;
+  text(sub, W / 2, y0 + 80, `600 16px ${SANS}`, C.text);
+  const x = W / 2 - L.w / 2, top = y0 + 120;
+  drawFrameNumbers(x, top - 12, L);
+  G.players.forEach((p, i) => drawScoreRow(p, x, top + i * rowH, L, r.winners.includes(p) && !one));
+  const sy = top + n * rowH + 12;
+  const stats = G.players.map(p => `${one ? '' : p.label + ': '}${plural(p.strikes, 'strike')}, ${plural(p.spares, 'spare')}${bests[p.name] && G.frames === 10 ? ` · best ${bests[p.name]}` : ''}`);
+  text(fit(stats.join('    '), 860, `600 ${one ? 14 : 13}px ${SANS}`), W / 2, sy, `600 ${one ? 14 : 13}px ${SANS}`, C.warn);
+  if (extra) text(`New best: ${r.newBest.map(i => G.players[i].label).join(', ')}`, W / 2, sy + 22, `600 13px ${SANS}`, C.gold);
+  drawMenu(items, sy + extra + 48, stateT > 0.8, gap);
+  ctx.globalAlpha = 1;
+}
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? H - 60 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+function drawParts() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  const sh = G.shake > 0 && inGame() ? G.shake * 10 : 0;
+  ctx.save();
+  if (sh) ctx.translate(rand(-sh, sh), rand(-sh, sh) * 0.5);
+  drawLane(inGame() || state === 'result' ? Math.round(G.bump * 100) / 100 : 0);
+  drawLights();
+  drawGuide();
+  drawObjects();
+  drawCurvePath();
+  ctx.restore();
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'setup') drawSetup();
+  else {
+    if (state !== 'result') drawHUD();
+    drawIntro();
+    drawShow();
+    drawCardScreen();
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawParts();
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+hookSim();
+loadSeats();
+startDemo();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-bowling', title: 'Neon Bowling', label: 'Best score', kind: 'high', color: '#56d6ff' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

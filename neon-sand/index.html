@@ -1,0 +1,2171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Sand</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-sand.';                    // prefix for everything saved in the browser
+
+// The jar: a grid of cells, CELL world pixels each, filling the screen above the element bar
+const GW = 240, GH = 116, CELL = 4, N = GW * GH;
+const JAR_H = GH * CELL;                     // 464; the element bar fills the 76 pixels below
+const TICK = 1 / 60;                         // the sand moves in fixed steps, 60 a second
+const MAX_TICKS = 3;                         // a slow device runs the sand a little slower rather than jerkier
+const BRUSH = [1.5, 3.5, 7];                 // brush radius, in cells
+const BRUSH_LABEL = ['Small', 'Medium', 'Big'];
+const MAX_PLANTS = 160;                      // plants growing at once; more seeds wait their turn
+const HUE_DRIFT = 0.4;                       // rainbow sand: how far the colour moves per step of pouring (256 is all the way round)
+
+// How much each element pours per step, for the small, medium and big brush.
+// Whole numbers are grains per step; below 1 it's the chance of one seed, or of each cell of a cloud filling.
+const RATE = { sand: [2, 5, 13], water: [3, 7, 17], glitter: [1, 3, 7], seed: [0.07, 0.11, 0.17], cloud: [0.3, 0.3, 0.25] };
+
+const CFG = {
+  color: { text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#9dff5c', good: '#7dffc0', warn: '#ffd88a', gold: '#ffd166', pink: '#ff9ee0' },
+};
+
+// Cell types. Everything below STONE can move; STONE and everything after it stays put.
+const EMPTY = 0, SAND = 1, WATER = 2, SEED = 3, GLITTER = 4, CLOUD = 5, STONE = 6, ROOT = 7, STEM = 8, LEAF = 9, FLOWER = 10;
+// What you can pour, in the order of the bar (keys 1 to 7)
+const ELEMS = [
+  { id: 'sand',    type: SAND,    name: 'Sand',    color: '#ffb347', about: 'Rainbow sand: the colour drifts as you pour.' },
+  { id: 'water',   type: WATER,   name: 'Water',   color: '#4fc8ff', about: 'Flows, fills, and makes seeds grow.' },
+  { id: 'stone',   type: STONE,   name: 'Stone',   color: '#a6a8e0', about: 'Stays right where you put it.' },
+  { id: 'seed',    type: SEED,    name: 'Seeds',   color: '#ffd166', about: 'Rest one by water and a flower grows.' },
+  { id: 'glitter', type: GLITTER, name: 'Glitter', color: '#ff8af0', about: 'Sparkles as it drifts down.' },
+  { id: 'cloud',   type: CLOUD,   name: 'Cloud',   color: '#dcdcff', about: 'Floats up and rains softly.' },
+  { id: 'eraser',  type: EMPTY,   name: 'Eraser',  color: '#ff6b8b', about: 'Clears away anything.' },
+];
+const ERASER = 6;
+
+// Ready-made jars. goal(S) is a gentle prompt (null once it's done): nothing is timed or scored.
+const SCENES = [
+  { id: 'empty', name: 'Empty jar', color: '#9dff5c', elem: 0, about: 'A clean jar: pour whatever you like.' },
+  { id: 'garden', name: "Shubu's Garden", color: '#ff7ad9', elem: 1, about: 'Planters full of seeds. Water them and watch flowers grow.',
+    goal: S => (S.blooms >= 3 ? null : `Water the seeds: ${S.blooms} of 3 flowers`), done: "Lovely! Shubu's Garden is blooming." },
+  { id: 'falls', name: "Tuktuk's Waterfall", color: '#4fc8ff', elem: ERASER, about: 'A pool up high behind a stone gate. Erase the gate!',
+    goal: S => (poolLeft(S) < 0.85 ? null : 'Erase the stone gate to let the water out'), done: 'Splash! Flowers will grow by the pond.' },
+  { id: 'glass', name: "Aryan's Hourglass", color: '#ffb13b', elem: 0, about: 'Rainbow sand in an hourglass. Flip gravity to pour it.',
+    goal: S => (S.flips > 0 ? null : 'Flip gravity to pour the sand'), done: 'Flip it again whenever you like.' },
+];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+// Quick random numbers for the sand (xorshift): rbits() gives 32 random bits, rnd() a number in 0..1
+let rngS = ((Math.random() * 4294967295) >>> 0) || 1, rngStep = ((Math.random() * 4294967295) >>> 0) || 7;
+function rbits() { rngS ^= rngS << 13; rngS ^= rngS >>> 17; rngS ^= rngS << 5; return rngS >>> 0; }
+function rnd() { return rbits() / 4294967296; }
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// Colours: every cell's colour is one 32-bit pixel, ready to go straight into the picture
+// ============================================================
+const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+function pack(r, g, b, a = 255) {
+  r = clamp(Math.round(r), 0, 255); g = clamp(Math.round(g), 0, 255); b = clamp(Math.round(b), 0, 255);
+  return LE ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+}
+function hslRGB(h, s, l) { // h in degrees, s and l 0..1
+  const a = s * Math.min(l, 1 - l);
+  const f = n => { const k = (n + h / 30) % 12; return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; };
+  return [f(0), f(8), f(4)];
+}
+function hsl(h, s, l, a = 255) { const c = hslRGB(h, s, l); return pack(c[0], c[1], c[2], a); }
+function hslCss(h, s, l) { const c = hslRGB(h, s, l).map(v => Math.round(v)); return `rgb(${c[0]},${c[1]},${c[2]})`; }
+
+const SAND_COL = new Uint32Array(1024);      // 256 hues × 4 shades: a grain keeps its hue and shade as it moves
+for (let h = 0; h < 256; h++) for (let v = 0; v < 4; v++) SAND_COL[(h << 2) | v] = hsl((h * 360) / 256, 0.92, 0.5 + v * 0.055);
+const WATER_COL = new Uint32Array(8);        // a little see-through, so it glows over what's behind it
+for (let k = 0; k < 8; k++) WATER_COL[k] = hsl(194 + k * 3, 0.95, 0.47 + (k % 3) * 0.05, 205);
+const STONE_COL = new Uint32Array(16);
+for (let k = 0; k < 16; k++) STONE_COL[k] = hsl(234 + (k % 4) * 5, 0.2 + (k >> 2) * 0.03, 0.3 + ((k * 7) % 5) * 0.025);
+const SEED_COL = new Uint32Array(4);
+for (let k = 0; k < 4; k++) SEED_COL[k] = hsl(34 + k * 4, 0.8, 0.5 + k * 0.04);
+const GLIT_COL = new Uint32Array(64);
+for (let k = 0; k < 64; k++) GLIT_COL[k] = hsl((k * 360) / 64, 1, 0.64);
+const SPARK_COL = new Uint32Array([pack(255, 255, 255), pack(255, 250, 200), pack(255, 220, 250), pack(210, 250, 255)]);
+const CLOUD_COL = new Uint32Array(8);        // fainter as it rains itself out
+for (let k = 0; k < 8; k++) CLOUD_COL[k] = hsl(236, 0.6, 0.84, 50 + k * 22);
+const STEM_COL = new Uint32Array(4);
+for (let k = 0; k < 4; k++) STEM_COL[k] = hsl(112 + k * 4, 0.85, 0.4 + k * 0.03);
+const LEAF_COL = new Uint32Array(4);
+for (let k = 0; k < 4; k++) LEAF_COL[k] = hsl(94 + k * 4, 0.9, 0.52 + k * 0.03);
+const ROOT_COL = new Uint32Array([hsl(40, 0.6, 0.36), hsl(70, 0.55, 0.34)]);
+const PETAL_HUES = [330, 300, 275, 205, 25, 6, 50, 180];
+
+// Flower shapes, drawn growing upward: c is the middle (it opens first), p petals, l pale petals,
+// g a green base. The flower opens ring by ring from its middle.
+const FLOWER_ART = [
+  ['  p  ', ' plp ', 'plclp', ' plp ', '  p  '],
+  [' ppp ', 'plllp', 'plclp', 'plllp', ' ppp '],
+  ['pp pp', 'pl lp', '  c  ', 'pl lp', 'pp pp'],
+  ['p p p', 'ppppp', 'plllp', ' plp ', '  g  '],
+  ['  p p  ', ' ppppp ', 'pplllpp', ' plclp ', 'pplllpp', ' ppppp ', '  p p  '],
+].map(rows => {
+  let ar = 0, ac = 0;
+  rows.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === 'c' || row[c] === 'g') { ar = r; ac = c; } });
+  const cells = [];
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] !== ' ') cells.push({ dx: c - ac, dy: r - ar, ch: row[c], ring: Math.max(Math.abs(c - ac), Math.abs(r - ar)) });
+    }
+  });
+  return { cells, rings: Math.max(...cells.map(c => c.ring)), below: rows.length - 1 - ar };
+});
+function flowerCols(h, r) {
+  const l = 0.6 + (r & 3) * 0.02;
+  return {
+    p: hsl(h, 1, l), l: hsl(h, 1, 0.82), c: h > 35 && h < 70 ? hsl(18, 1, 0.56) : hsl(48, 1, 0.62), g: hsl(110, 0.85, 0.45),
+    css: hslCss(h, 1, 0.68),
+  };
+}
+
+// ============================================================
+// The sand: a grid of cells in typed arrays, moved by a few simple rules
+// ============================================================
+// Each jar draws its cells straight into a small picture (GW × GH pixels), which is then scaled up.
+function makeSim(demo) {
+  const c = document.createElement('canvas');
+  c.width = GW; c.height = GH;
+  const g = c.getContext('2d');
+  const img = g.createImageData(GW, GH);
+  return {
+    demo, c, g, img,
+    col: new Uint32Array(img.data.buffer),   // each cell's colour (0 = empty and see-through)
+    type: new Uint8Array(N),                 // what it is
+    aux: new Uint8Array(N),                  // a little extra: sand's hue, water's flow, a cloud's rain left
+    stamp: new Uint8Array(N),                // the step a cell last moved in, so nothing moves twice in one step
+    tick: 1, grav: 1, flips: 0, hue: rnd() * 256, wind: 1, windT: 600, cloudT: 0,
+    plants: [], blooms: 0, rained: 0, any: false, pool: null, pool0: 1,
+  };
+}
+function resetSim(S) {
+  S.type.fill(0); S.col.fill(0); S.aux.fill(0); S.stamp.fill(0);
+  S.tick = 1; S.grav = 1; S.flips = 0; S.hue = rnd() * 256; S.plants.length = 0; S.blooms = 0; S.rained = 0;
+  S.any = false; S.pool = null; S.pool0 = 1;
+}
+function put(S, i, t) {
+  const r = rbits();
+  S.type[i] = t;
+  switch (t) {
+    case SAND: { const h = ((S.hue | 0) + (r & 7) - 3) & 255; S.aux[i] = h; S.col[i] = SAND_COL[(h << 2) | ((r >>> 3) & 3)]; break; }
+    case WATER: S.aux[i] = r & 1; S.col[i] = WATER_COL[(r >>> 1) & 7]; break;
+    case STONE: S.aux[i] = 0; S.col[i] = STONE_COL[r & 15]; break;
+    case SEED: S.aux[i] = 0; S.col[i] = SEED_COL[r & 3]; break;
+    case GLITTER: S.aux[i] = r & 63; S.col[i] = GLIT_COL[r & 63]; break;
+    case CLOUD: S.aux[i] = 3 + ((r >>> 4) % 4); S.col[i] = CLOUD_COL[S.aux[i]]; break;
+  }
+  S.any = true;
+}
+function sandAt(S, i, hue) { const h = hue & 255; S.type[i] = SAND; S.aux[i] = h; S.col[i] = SAND_COL[(h << 2) | (rbits() & 3)]; S.any = true; }
+function wipe(S, i) { S.type[i] = EMPTY; S.col[i] = 0; S.aux[i] = 0; }
+function fillOf(S) { let n = 0; const T = S.type; for (let i = 0; i < N; i++) if (T[i]) n++; return n / N; }
+
+const WINDS = [-1, 1, 0, 1, -1, 0];
+// One step of the whole jar. Rows are visited from the floor up (the way gravity points), so a grain
+// that falls lands in a row that has already moved; the direction along each row alternates, so
+// nothing drifts to one side.
+function step(S) {
+  if (++S.tick > 255) { S.tick = 1; S.stamp.fill(0); }
+  const T = S.type, C = S.col, A = S.aux, M = S.stamp, tk = S.tick, g = S.grav, dn = g * GW;
+  let r = rngStep, rained = 0;
+  for (let y = g > 0 ? GH - 1 : 0; y >= 0 && y < GH; y -= g) {
+    const below = g > 0 ? y < GH - 1 : y > 0, above = g > 0 ? y > 0 : y < GH - 1;
+    const ltr = ((y + tk) & 1) === 0, row = y * GW;
+    for (let k = 0; k < GW; k++) {
+      const x = ltr ? k : GW - 1 - k, i = row + x, t = T[i];
+      if (t === EMPTY || t >= STONE || M[i] === tk) continue;
+      r ^= r << 13; r ^= r >>> 17; r ^= r << 5;
+      const u = r >>> 0;
+      let j = -1;                                       // where this cell moves to, if anywhere
+      if (t === WATER) {
+        if ((u & 1023) === 0) C[i] = WATER_COL[(u >>> 10) & 7];   // a gentle shimmer
+        if (below) {
+          const b = i + dn, tb = T[b];
+          if (tb === EMPTY || tb === CLOUD) j = b;
+          else {
+            const d = u & 0x4000 ? 1 : -1;
+            if (x + d >= 0 && x + d < GW && T[b + d] === EMPTY) j = b + d;
+            else if (x - d >= 0 && x - d < GW && T[b - d] === EMPTY) j = b - d;
+          }
+        }
+        if (j < 0) { // spread sideways, a few cells a step, the way it was already flowing
+          const d = A[i] & 1 ? 1 : -1;
+          let p = i, q = i, xx = x;
+          for (let s = 0; s < 5; s++) {
+            xx += d;
+            if (xx < 0 || xx >= GW) break;
+            q += d;
+            const tq = T[q];
+            if (tq === EMPTY) { p = q; if (below && T[q + dn] === EMPTY) break; } // a drop: it falls from here next step
+            else if (tq < ROOT) break;                   // plants don't dam it: it trickles on between their stems
+          }
+          if (p !== i) j = p; else A[i] ^= 1;
+        }
+      } else if (t === CLOUD) {
+        let a = A[i];
+        if (a > 0 && below && (u & 255) === 0 && T[i + dn] === EMPTY) { // a raindrop
+          const b = i + dn;
+          T[b] = WATER; A[b] = (u >>> 8) & 1; C[b] = WATER_COL[(u >>> 9) & 7]; M[b] = tk;
+          a--; rained++;
+        } else if (a > 0 && ((u >>> 8) & 1023) === 0) a--; // it slowly dries up, even where it can't rain
+        if (a === 0) {
+          if (((u >>> 20) & 63) === 0) { T[i] = EMPTY; C[i] = 0; } else { A[i] = 0; C[i] = CLOUD_COL[0]; }
+          continue;
+        }
+        A[i] = a; C[i] = CLOUD_COL[a];
+        if (above && ((u >>> 20) & 31) === 0 && T[i - dn] === EMPTY) j = i - dn; // floats up
+      } else { // sand, seeds and glitter
+        if (t === GLITTER) {
+          C[i] = (u & 63) === 0 ? SPARK_COL[(u >>> 6) & 3] : GLIT_COL[A[i]];   // twinkle
+          if (((u >>> 8) & 7) < 3) continue;                                  // it drifts down gently
+        } else if (t === SEED && sprout(S, x, y, i, below)) continue;
+        if (!below) continue;
+        const b = i + dn, tb = T[b];
+        if (tb === EMPTY || tb === CLOUD) {
+          j = b;
+          if (t === GLITTER && (u & 0x1800) === 0) {    // flutters sideways as it falls
+            const d = u & 0x2000 ? 1 : -1;
+            if (x + d >= 0 && x + d < GW && T[b + d] === EMPTY) j = b + d;
+          }
+        } else if (tb === WATER) {                       // sinks through water, more slowly
+          if (((u >>> 14) & 255) < (t === SAND ? 140 : t === GLITTER ? 70 : 40)) j = b;
+        } else {                                         // slides down the side of a pile
+          const d = u & 0x400000 ? 1 : -1, wet = (u & 0x800000) !== 0;
+          if (x + d >= 0 && x + d < GW) { const q = T[b + d]; if (q === EMPTY || q === CLOUD || (wet && q === WATER)) j = b + d; }
+          if (j < 0 && x - d >= 0 && x - d < GW) { const q = T[b - d]; if (q === EMPTY || q === CLOUD || (wet && q === WATER)) j = b - d; }
+        }
+      }
+      if (j >= 0) {
+        const tj = T[j], cj = C[j], aj = A[j];
+        T[j] = t; C[j] = C[i]; A[j] = A[i];
+        T[i] = tj; C[i] = cj; A[i] = aj;
+        M[i] = tk; M[j] = tk;
+      }
+    }
+  }
+  rngStep = r;
+  S.rained += rained;
+  // Clouds drift on a slow breeze that changes now and then
+  if (--S.windT <= 0) { S.windT = 480 + (rbits() % 900); S.wind = WINDS[rbits() % WINDS.length]; }
+  if (S.wind && ++S.cloudT >= 18) { S.cloudT = 0; blow(S); }
+  const P = S.plants;
+  for (let k = P.length - 1; k >= 0; k--) if (!growPlant(S, P[k])) { P[k] = P[P.length - 1]; P.pop(); }
+}
+function blow(S) {
+  const T = S.type, C = S.col, A = S.aux, w = S.wind;
+  for (let y = 0; y < GH; y++) {
+    const row = y * GW;
+    for (let k = 1; k < GW; k++) { // from the side the breeze blows toward, so a whole cloud moves together
+      const x = w > 0 ? GW - 1 - k : k, i = row + x, j = i + w;
+      if (T[i] === CLOUD && T[j] === EMPTY) { T[j] = CLOUD; C[j] = C[i]; A[j] = A[i]; T[i] = EMPTY; C[i] = 0; A[i] = 0; }
+    }
+  }
+}
+
+// A seed resting next to water drinks a drop and starts to grow
+function sprout(S, x, y, i, below) {
+  const T = S.type;
+  if (below) { const tb = T[i + S.grav * GW]; if (tb === EMPTY || tb === WATER || tb === CLOUD) return false; } // still falling
+  if (S.plants.length >= MAX_PLANTS) return false;
+  for (let dy = -1; dy <= 1; dy++) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= GH) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx;
+      if (xx < 0 || xx >= GW) continue;
+      const w = yy * GW + xx;
+      if (T[w] !== WATER) continue;
+      wipe(S, w);
+      T[i] = ROOT; S.col[i] = ROOT_COL[rbits() & 1]; S.aux[i] = 0;
+      S.plants.push(newPlant(x, y, -S.grav));
+      return true;
+    }
+  }
+  return false;
+}
+
+// ============================================================
+// Plants: a stem grows away from gravity, puts out leaves, then opens a flower
+// ============================================================
+function newPlant(x, y, dir) {
+  const r = rbits();
+  return { x, y, dir, len: 0, max: 7 + (r % 15), t: 16, lean: r & 0x100 ? 1 : -1, side: r & 0x200 ? 1 : -1, bloom: -1, art: null, cx: 0, cy: 0, cols: null };
+}
+const openCell = (S, x, y) => {
+  if (x < 0 || x >= GW || y < 0 || y >= GH) return false;
+  const t = S.type[y * GW + x];
+  return t === EMPTY || t === WATER || t === CLOUD;
+};
+// Can the stem grow into (x, y)? It pushes up through a little sand above it, like a sprout through soil.
+function canGrow(S, x, y, dir) {
+  if (x < 0 || x >= GW || y < 0 || y >= GH) return false;
+  const T = S.type, t = T[y * GW + x];
+  if (t === EMPTY || t === WATER || t === CLOUD) return true;
+  if (t !== SAND && t !== GLITTER && t !== SEED) return false;
+  let yy = y, n = 0;
+  while (yy >= 0 && yy < GH && n < 12) {
+    const q = T[yy * GW + x];
+    if (q === SAND || q === GLITTER || q === SEED) { yy += dir; n++; } else break;
+  }
+  if (yy < 0 || yy >= GH) return false;
+  const e = T[yy * GW + x];
+  if (e !== EMPTY && e !== WATER && e !== CLOUD) return false;
+  for (let p = yy; p !== y; p -= dir) {
+    const a = p * GW + x, b = (p - dir) * GW + x;
+    T[a] = T[b]; S.col[a] = S.col[b]; S.aux[a] = S.aux[b];
+  }
+  wipe(S, y * GW + x);
+  return true;
+}
+// One step of a plant; false once it's finished (or was erased)
+function growPlant(S, P) {
+  const T = S.type, C = S.col;
+  if (P.bloom >= 0) { // opening, one ring at a time
+    if (--P.t > 0) return true;
+    if (P.bloom > 0 && T[P.cy * GW + P.cx] !== FLOWER) return false;
+    openRing(S, P, P.bloom);
+    P.t = 5;
+    return ++P.bloom <= P.art.rings;
+  }
+  if (--P.t > 0) return true;
+  const tip = T[P.y * GW + P.x];
+  if (tip !== STEM && tip !== ROOT) return false;
+  const r = rbits();
+  P.t = 5 + (r & 3);
+  if (P.len >= P.max) { startBloom(S, P); return true; }
+  if (((r >>> 2) & 15) < 2) P.lean = -P.lean;
+  const ny = P.y + P.dir;
+  let nx = P.x + (P.len >= 2 && ((r >>> 6) & 3) === 0 ? P.lean : 0);
+  if (nx < 1 || nx > GW - 2) nx = P.x;
+  if (!canGrow(S, nx, ny, P.dir)) {
+    if (nx !== P.x && canGrow(S, P.x, ny, P.dir)) nx = P.x;
+    else if (canGrow(S, P.x - P.lean, ny, P.dir)) nx = P.x - P.lean;
+    else { startBloom(S, P); return true; }
+  }
+  const i = ny * GW + nx;
+  T[i] = STEM; C[i] = STEM_COL[(r >>> 8) & 3]; S.aux[i] = 0;
+  P.x = nx; P.y = ny; P.len++;
+  if (P.len % 4 === 3 && P.len < P.max) { // a leaf, alternating sides
+    const lx = nx + P.side, ly = ny + P.dir;
+    if (lx >= 0 && lx < GW && T[ny * GW + lx] === EMPTY) {
+      T[ny * GW + lx] = LEAF; C[ny * GW + lx] = LEAF_COL[(r >>> 10) & 3];
+      if (openCell(S, lx + P.side, ly) && T[ly * GW + lx + P.side] === EMPTY) { T[ly * GW + lx + P.side] = LEAF; C[ly * GW + lx + P.side] = LEAF_COL[(r >>> 12) & 3]; }
+    }
+    P.side = -P.side;
+  }
+  return true;
+}
+function startBloom(S, P) {
+  const r = rbits(), art = FLOWER_ART[r % FLOWER_ART.length];
+  P.art = art;
+  P.cols = flowerCols(PETAL_HUES[(r >>> 4) % PETAL_HUES.length], r >>> 8);
+  P.cx = P.x;
+  // The flower sits on top of the stem; with no room there, it opens right at the tip
+  const want = P.y + P.dir * (art.below + 1);
+  P.cy = openCell(S, P.cx, want) ? want : openCell(S, P.cx, P.y + P.dir) ? P.y + P.dir : P.y;
+  P.bloom = 0; P.t = 1;
+}
+function openRing(S, P, ring) {
+  const T = S.type, C = S.col, flip = -P.dir;   // the shapes are drawn growing up; a downward plant turns them over
+  for (const c of P.art.cells) {
+    if (c.ring !== ring) continue;
+    const x = P.cx + c.dx, y = P.cy + c.dy * flip;
+    if (x < 0 || x >= GW || y < 0 || y >= GH) continue;
+    const i = y * GW + x, t = T[i];
+    if (!(t === EMPTY || t === WATER || t === CLOUD || (ring === 0 && t >= ROOT))) continue;
+    T[i] = FLOWER; S.aux[i] = 0; C[i] = P.cols[c.ch];
+  }
+  if (ring === 0) bloomed(S, P.cx, P.cy, P.cols.css);
+}
+
+// ============================================================
+// Pouring: each brush stroke adds cells along the way it moved this frame
+// ============================================================
+function disc(S, cx, cy, r, t, p) {
+  const T = S.type, r2 = r * r;
+  const xa = Math.max(0, Math.floor(cx - r)), xb = Math.min(GW - 1, Math.floor(cx + r));
+  const ya = Math.max(0, Math.floor(cy - r)), yb = Math.min(GH - 1, Math.floor(cy + r));
+  let c = 0;
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      const i = y * GW + x, u = T[i];
+      if (t === EMPTY) { if (u) { wipe(S, i); c++; } }
+      else if (t === STONE) { if (u === EMPTY || u === WATER || u === CLOUD) { put(S, i, STONE); c++; } }
+      else if (u === EMPTY && (p >= 1 || rnd() < p)) { put(S, i, t); c++; }
+    }
+  }
+  return c;
+}
+// Pour element e with brush size sz along the segment (wx0, wy0)-(wx1, wy1), in world pixels. Returns how much came out.
+function pour(S, e, wx0, wy0, wx1, wy1, sz) {
+  const id = ELEMS[e].id, r = BRUSH[sz];
+  const x0 = wx0 / CELL, y0 = wy0 / CELL, x1 = wx1 / CELL, y1 = wy1 / CELL;
+  if (id === 'stone' || id === 'eraser') { // solid lines, with no gaps however fast the brush moves
+    const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(len / Math.max(0.7, r * 0.5)));
+    let c = 0;
+    for (let k = 0; k <= n; k++) { const f = k / n; c += disc(S, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, r, id === 'stone' ? STONE : EMPTY, 1); }
+    return c;
+  }
+  if (id === 'cloud') return disc(S, x1, y1, r + 0.5, CLOUD, RATE.cloud[sz]);
+  let n = RATE[id][sz];
+  if (n < 1) n = rnd() < n ? 1 : 0;
+  const t = ELEMS[e].type, T = S.type;
+  let c = 0;
+  for (let k = 0; k < n; k++) {
+    const f = rnd();
+    let dx, dy;
+    do { dx = rnd() * 2 - 1; dy = rnd() * 2 - 1; } while (dx * dx + dy * dy > 1);
+    const x = Math.floor(x0 + (x1 - x0) * f + dx * r), y = Math.floor(y0 + (y1 - y0) * f + dy * r);
+    if (x < 0 || x >= GW || y < 0 || y >= GH) continue;
+    const i = y * GW + x;
+    if (T[i] !== EMPTY) continue;
+    put(S, i, t); c++;
+  }
+  return c;
+}
+
+// ============================================================
+// Scenes: ready-made jars (in cells: 240 across, 116 down)
+// ============================================================
+function fillRect(S, x0, y0, x1, y1, f) {
+  for (let y = Math.max(0, y0); y <= Math.min(GH - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(GW - 1, x1); x++) f(y * GW + x, x, y);
+}
+const stoneRect = (S, x0, y0, x1, y1) => fillRect(S, x0, y0, x1, y1, i => put(S, i, STONE));
+function stoneLine(S, x0, y0, x1, y1, r) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.6);
+  for (let k = 0; k <= n; k++) disc(S, x0 + ((x1 - x0) * k) / n + 0.5, y0 + ((y1 - y0) * k) / n + 0.5, r, STONE, 1);
+}
+function seedAt(S, x, y) { if (x >= 0 && x < GW && y >= 0 && y < GH) put(S, y * GW + x, SEED); }
+function poolLeft(S) {
+  if (!S.pool) return 0;
+  const [x0, y0, x1, y1] = S.pool;
+  let n = 0;
+  fillRect(S, x0, y0, x1, y1, i => { if (S.type[i] === WATER) n++; });
+  return n / S.pool0;
+}
+const BUILD = {
+  empty() {},
+  // Three planters of soft rainbow soil with seeds on top, waiting for water
+  garden(S) {
+    for (const [x0, x1, hue] of [[12, 70, 236], [92, 150, 30], [172, 230, 172]]) {
+      stoneRect(S, x0, 90, x0 + 2, 115); stoneRect(S, x1 - 2, 90, x1, 115); stoneRect(S, x0, 113, x1, 115);
+      fillRect(S, x0 + 3, 100, x1 - 3, 112, (i, x, y) => sandAt(S, i, hue + (112 - y) * 2 + ((x * 7) % 5)));
+      for (let k = 0; k < 3; k++) seedAt(S, x0 + 13 + k * 16, 99);
+    }
+  },
+  // A pool up high behind a stone gate, two ledges, and a pond with seeds on its sandy bed
+  falls(S) {
+    stoneRect(S, 162, 38, 239, 40); stoneRect(S, 237, 6, 239, 40); stoneRect(S, 162, 10, 166, 37);
+    fillRect(S, 167, 14, 236, 37, i => put(S, i, WATER));
+    S.pool = [167, 8, 236, 37];
+    S.pool0 = 1; S.pool0 = Math.max(1, poolLeft(S));   // poolLeft() with pool0 = 1 is the number of water cells
+    stoneLine(S, 160, 46, 98, 54, 1.5);
+    stoneLine(S, 58, 66, 128, 76, 1.5);
+    stoneRect(S, 108, 88, 110, 115); stoneRect(S, 108, 113, 239, 115);
+    fillRect(S, 111, 108, 239, 112, (i, x) => sandAt(S, i, 34 + ((x * 5) % 9)));
+    for (let x = 117; x < 236; x += 13) seedAt(S, x, 107);
+    for (let x = 0; x < 106; x++) { // a little meadow on the left
+      const top = 104 + Math.round(3 * Math.sin(x / 9));
+      fillRect(S, x, top, x, 115, (i, xx, y) => sandAt(S, i, 64 + ((y * 3 + x) % 12)));
+    }
+  },
+  // An hourglass with bands of rainbow sand (and one of glitter) waiting in the bottom
+  glass(S) {
+    const cx = 120, cy = 61, hh = 46;
+    for (let y = cy - hh; y <= cy + hh; y++) {
+      const hw = Math.floor(1.5 + Math.abs(y - cy) * 0.9);
+      for (let x = cx - hw - 3; x <= cx + hw + 3; x++) if (Math.abs(x - cx) > hw) put(S, y * GW + x, STONE);
+      if (y >= cy + 8 && y < cy + hh) {
+        const band = (cy + hh - y) >> 2;
+        for (let x = cx - hw; x <= cx + hw; x++) {
+          const i = y * GW + x;
+          if (band === 6) put(S, i, GLITTER); else sandAt(S, i, band * 23 + 8);
+        }
+      }
+    }
+    stoneRect(S, cx - 48, cy - hh - 3, cx + 48, cy - hh - 1);
+    stoneRect(S, cx - 48, cy + hh + 1, cx + 48, cy + hh + 3);
+  },
+};
+
+// ============================================================
+// Canvas and the cached pictures (the backdrop, the bar and the titles are drawn once, then copied)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { bg: null, title: null, bar: null, barKey: '', icons: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+function small(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; }
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.bg = null; art.title = null; art.bar = null; art.barKey = ''; art.icons = null; // redrawn at the new size when next needed
+}
+
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+// The night-blue jar, a faint glass shine, and the dark shelf for the bar
+function buildBg() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const sky = g.createLinearGradient(0, 0, 0, JAR_H);
+  sky.addColorStop(0, '#05071a'); sky.addColorStop(0.65, '#0a0f2c'); sky.addColorStop(1, '#111a40');
+  g.fillStyle = sky; g.fillRect(0, 0, W, JAR_H);
+  for (const [x, w, a] of [[64, 30, 0.04], [104, 8, 0.035], [870, 16, 0.03]]) { // glass shine
+    const s = g.createLinearGradient(x, 0, x + w, 0);
+    s.addColorStop(0, 'rgba(190,210,255,0)'); s.addColorStop(0.5, `rgba(190,210,255,${a})`); s.addColorStop(1, 'rgba(190,210,255,0)');
+    g.fillStyle = s; g.fillRect(x, 0, w, JAR_H);
+  }
+  const fl = g.createLinearGradient(0, JAR_H - 80, 0, JAR_H);
+  fl.addColorStop(0, hexA(C.title, 0)); fl.addColorStop(1, hexA(C.title, 0.06));
+  g.fillStyle = fl; g.fillRect(0, JAR_H - 80, W, 80);
+  const bar = g.createLinearGradient(0, JAR_H, 0, H);
+  bar.addColorStop(0, '#0b0f26'); bar.addColorStop(1, '#04050c');
+  g.fillStyle = bar; g.fillRect(0, JAR_H, W, H - JAR_H);
+  g.lineCap = 'butt';
+  for (const [w, a] of [[7, 0.1], [3, 0.35], [1.2, 0.85]]) {
+    g.strokeStyle = hexA(C.title, a); g.lineWidth = w;
+    g.beginPath(); g.moveTo(0, JAR_H + 0.5); g.lineTo(W, JAR_H + 0.5); g.stroke();
+  }
+  return L;
+}
+
+// The jar's cells, scaled up crisp, plus a soft glow: the same picture shrunk twice (which blurs it)
+// and added back on top. No per-cell drawing and no shadowBlur.
+const glow = { a: null, b: null };
+function drawJar(S) {
+  S.g.putImageData(S.img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(S.c, 0, 0, W, JAR_H);
+  ctx.imageSmoothingEnabled = true;
+  if (!glow.a) { glow.a = small(GW / 2, GH / 2); glow.b = small(GW / 4, Math.ceil(GH / 4)); }
+  const a = glow.a, b = glow.b;
+  a.g.clearRect(0, 0, a.c.width, a.c.height); a.g.drawImage(S.c, 0, 0, a.c.width, a.c.height);
+  b.g.clearRect(0, 0, b.c.width, b.c.height); b.g.drawImage(a.c, 0, 0, b.c.width, b.c.height);
+  ctx.globalCompositeOperation = 'lighter';
+  if (!LOW_RES) { ctx.globalAlpha = 0.28; ctx.drawImage(a.c, 0, 0, W, JAR_H); }
+  ctx.globalAlpha = 0.55; ctx.drawImage(b.c, 0, 0, W, JAR_H);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+
+// When the jar is cleared, the old picture fades and slides away
+const ghost = { c: null, g: null, t: 0 };
+function makeGhost(S) {
+  if (!ghost.c) { const s = small(GW, GH); ghost.c = s.c; ghost.g = s.g; }
+  ghost.g.clearRect(0, 0, GW, GH); ghost.g.putImageData(S.img, 0, 0);
+  ghost.t = 1;
+}
+function drawGhost() {
+  if (ghost.t <= 0) return;
+  const k = ghost.t;
+  ctx.globalAlpha = k * k;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(ghost.c, 0, (1 - k) * 60, W, JAR_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 1;
+}
+
+// Small pictures of each element for the bar and How to Play (44 × 44 each, drawn once)
+function drawIcon(g, id, cx, cy) {
+  const sq = (x, y, s, col) => { g.fillStyle = col; g.fillRect(x, y, s, s); };
+  g.save();
+  switch (id) {
+    case 'sand':
+      for (let row = 0; row < 5; row++) {
+        const n = row * 2 + 1;
+        for (let c = 0; c < n; c++) sq(cx - n * 2 + c * 4, cy - 8 + row * 4, 4, hslCss(((c - row + 5) * 34 + row * 12) % 360, 0.92, 0.6));
+      }
+      for (const [x, y] of [[0, -16], [-1, -12]]) sq(cx + x * 4 - 2, cy + y, 4, hslCss(200, 0.9, 0.62));
+      break;
+    case 'water':
+      for (let row = 0; row < 3; row++) for (let c = 0; c < 9; c++) {
+        if (row === 0 && (c === 0 || c === 4 || c === 8)) continue;
+        sq(cx - 18 + c * 4, cy + row * 4, 4, hslCss(196 + ((c * 3 + row * 5) % 4) * 4, 0.95, 0.5 + ((c + row) % 3) * 0.05));
+      }
+      sq(cx - 6, cy - 9, 4, hslCss(200, 0.95, 0.6)); sq(cx + 3, cy - 15, 4, hslCss(200, 0.95, 0.6)); sq(cx + 3, cy - 11, 4, hslCss(204, 0.95, 0.55));
+      break;
+    case 'stone':
+      for (let row = 0; row < 4; row++) for (let c = 0; c < 6; c++) {
+        if (row === 0 && (c === 0 || c === 5)) continue;
+        sq(cx - 12 + c * 4, cy - 6 + row * 4, 4, hslCss(236 + ((c * 5 + row) % 3) * 5, 0.24, 0.42 + ((c * 3 + row * 7) % 4) * 0.04));
+      }
+      break;
+    case 'seed':
+      g.fillStyle = '#ffd166';
+      for (const [x, y, a] of [[-9, 4, 0.5], [0, 0, -0.3], [9, 5, 0.2]]) { g.beginPath(); g.ellipse(cx + x, cy + y, 3.2, 4.6, a, 0, TAU); g.fill(); }
+      g.strokeStyle = '#7dff5c'; g.lineWidth = 2; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx, cy - 4); g.quadraticCurveTo(cx - 1, cy - 11, cx + 4, cy - 13); g.stroke();
+      break;
+    case 'glitter': {
+      const star = (x, y, s, col) => { g.fillStyle = col; g.fillRect(x - s, y - 1, s * 2 + 1, 3); g.fillRect(x - 1, y - s, 3, s * 2 + 1); };
+      star(cx - 7, cy - 6, 5, '#ff8af0'); star(cx + 8, cy - 1, 4, '#7df9ff'); star(cx - 2, cy + 9, 3, '#ffe27a'); star(cx + 10, cy - 13, 2, '#ffffff');
+      sq(cx - 14, cy + 6, 3, '#c9a0ff'); sq(cx + 3, cy + 3, 2, '#ffffff');
+      break;
+    }
+    case 'cloud':
+      g.fillStyle = '#dcdcff';
+      g.beginPath(); g.arc(cx - 7, cy - 3, 6, 0, TAU); g.arc(cx + 1, cy - 7, 8, 0, TAU); g.arc(cx + 9, cy - 2, 5.5, 0, TAU); g.fill();
+      g.fillRect(cx - 7, cy - 3, 16, 6.5);
+      for (const [x, y] of [[-6, 9], [2, 13], [9, 8]]) sq(cx + x - 1.5, cy + y - 1.5, 3, '#4fc8ff');
+      break;
+    case 'eraser':
+      g.translate(cx, cy); g.rotate(-0.5);
+      rr(g, -12, -7, 24, 14, 3); g.fillStyle = '#ff6b8b'; g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(2, -7, 4, 14);
+      g.setTransform(rs, 0, 0, rs, 0, 0);
+      for (const [x, y] of [[-12, 12], [-6, 14], [-15, 9]]) sq(x + cx, y + cy, 2, 'rgba(255,180,200,0.7)');
+      break;
+  }
+  g.restore();
+}
+function iconArt() {
+  if (art.icons) return art.icons;
+  const L = layer(44 * ELEMS.length, 44);
+  ELEMS.forEach((e, i) => drawIcon(L.g, e.id, i * 44 + 22, 22));
+  return (art.icons = L);
+}
+function drawIconAt(i, x, y, s = 44) {
+  const I = iconArt(), d = 44 * rs;
+  ctx.drawImage(I.c, i * d, 0, d, d, x - s / 2, y - s / 2, s, s);
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, chimeAt: 0, chimeStep: 0,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 2);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005, type = 'lowpass', q = 0.7) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.setValueAtTime(q, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // Pouring: a soft trickle of tiny sounds, a few a second at most (n: how much came out this frame)
+  trickle(id, n) {
+    if (!n) return;
+    const v = clamp(0.4 + Math.log2(1 + n) * 0.12, 0.4, 1);
+    switch (id) {
+      case 'sand':
+        if (this.ok('sand', rand(0.05, 0.09))) {
+          this.noise(0.045, 0.03 * v, rand(2600, 4400), 0, 0.004, 'bandpass', 1.3);
+          this.noise(0.035, 0.018 * v, rand(3600, 6000), 0.028, 0.004, 'bandpass', 1.5);
+        }
+        break;
+      case 'glitter':
+        if (this.ok('glitter', rand(0.08, 0.13))) { const f = rand(2600, 4200); this.tone(f, f, 0.14, 'sine', 0.011 * v, 0, 0.003); this.noise(0.03, 0.01 * v, 7000, 0, 0.003, 'highpass', 0.7); }
+        break;
+      case 'seed':
+        if (this.ok('seed', rand(0.1, 0.16))) { const f = rand(700, 1000); this.tone(f, f * 0.8, 0.035, 'triangle', 0.025 * v, 0, 0.002); }
+        break;
+      case 'water':
+        if (this.ok('water', rand(0.08, 0.14))) { const f = rand(330, 520); this.tone(f, f * 1.9, 0.07, 'sine', 0.032 * v, 0, 0.006); this.noise(0.08, 0.01 * v, 900, 0, 0.01); }
+        break;
+      case 'stone':
+        if (this.ok('stone', 0.14)) { this.tone(150, 90, 0.09, 'sine', 0.055 * v, 0, 0.004); this.noise(0.04, 0.014 * v, 700, 0, 0.003); }
+        break;
+      case 'cloud':
+        if (this.ok('cloud', 0.24)) this.noise(0.3, 0.02 * v, rand(500, 900), 0, 0.08);
+        break;
+      case 'eraser':
+        if (this.ok('eraser', 0.11)) this.noise(0.07, 0.022 * v, rand(1600, 2600), 0, 0.01, 'bandpass', 0.9);
+        break;
+    }
+  },
+  // A raindrop from a cloud: a tiny, high "plip"
+  plip() { if (this.ok('plip', rand(0.14, 0.28))) { const f = rand(1300, 2100); this.tone(f, f * 1.35, 0.05, 'sine', 0.012, 0, 0.003); } },
+  // A flower opens: two soft bell notes from a calm scale, queued so lots of flowers make a little tune
+  chime() {
+    if (!this.ok()) return;
+    const now = this.ctx.currentTime, at = Math.max(now, this.chimeAt);
+    if (at - now > 0.7) return;
+    this.chimeAt = at + 0.17;
+    this.chimeStep = (this.chimeStep + 1 + ((Math.random() * 3) | 0)) % PENTA.length;
+    const f = PENTA[this.chimeStep], d = at - now;
+    this.bell(f, 0.05, d, 1.3);
+    this.bell(f * 1.5, 0.022, d + 0.1, 1.0);
+  },
+  // Gravity flips: a soft swoosh that rises or falls
+  whoosh(up) {
+    if (!this.ok('whoosh', 0.25)) return;
+    const c = this.ctx, t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.Q.setValueAtTime(1.2, t);
+    f.frequency.setValueAtTime(up ? 300 : 1400, t); f.frequency.exponentialRampToValueAtTime(up ? 1400 : 300, t + 0.45);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + 0.6);
+    this.tone(up ? 330 : 660, up ? 660 : 330, 0.4, 'sine', 0.025, 0, 0.05);
+  },
+  // The jar is cleared: a long soft sigh downward
+  sweep() {
+    if (!this.ok()) return;
+    const c = this.ctx, t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(220, t + 0.8);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + 0.95);
+  },
+  done() { if (this.ok()) [659.25, 783.99, 1046.5].forEach((f, i) => this.bell(f, 0.045, i * 0.11, 1.1)); },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const KEY_ACTS = {
+  KeyQ: 'el-', KeyE: 'el+', Comma: 'el-', Period: 'el+',
+  BracketLeft: 'size-', Minus: 'size-', NumpadSubtract: 'size-', BracketRight: 'size+', Equal: 'size+', NumpadAdd: 'size+',
+  KeyG: 'flip', KeyF: 'flip', KeyC: 'clear', Delete: 'clear',
+};
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+const PT = { x: 0, y: 0 };                   // a scratch point
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  acts: new Set(),         // tool changes this frame: 'el+', 'el-', 'e3' (pick element 4), 'size+', 'flip', 'clear' ...
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false, over: false },
+  taps: [],                // presses on the screen this frame (menus and the pause screen's buttons)
+  ptrs: new Map(),         // the mouse ('m') and every finger: { x, y, lx, ly, isNew, up, mode, erase }
+  pad: null, padIndex: null, prev: [], guard: [], stickDir: 0, stickHold: 0, wheel: 0,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 },
+  moveX: 0, moveY: 0, fineX: 0, fineY: 0, slow: false, pourHeld: false, pourPress: false, eraseHeld: false,
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.liftAll(); });
+    // Mouse, on the canvas: the left button pours, the right button erases
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse') return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.mouse.moved = true; this.mouse.over = true;
+      this.device = 'mouse';
+      Sfx.init();
+      if (e.button !== 0 && e.button !== 2) return;
+      if (e.button === 0) { this.mouse.clicked = true; this.taps.push({ x: this.mouse.x, y: this.mouse.y }); }
+      this.lift('m');
+      this.ptrs.set('m', this.ptr(this.mouse.x, this.mouse.y, e.button === 2));
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      this.mouse.over = this.mouse.x >= 0 && this.mouse.x <= W && this.mouse.y >= 0 && this.mouse.y <= H;
+      if (this.device !== 'pad') this.device = 'mouse';
+      const p = this.ptrs.get('m');
+      if (p && !p.up) { p.x = this.mouse.x; p.y = this.mouse.y; }
+    });
+    canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this.mouse.over = false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('wheel', e => { // the wheel changes the element
+      this.wheel += e.deltaY;
+      if (Math.abs(this.wheel) >= 50) { this.acts.add(this.wheel > 0 ? 'el+' : 'el-'); this.wheel = 0; }
+    }, { passive: true });
+    // Touch and pen, on the whole window. Every finger pours on its own.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      if (!this.toWorld(e, PT)) return;
+      if (e.isPrimary) for (const [id, f] of this.ptrs) if (id !== 'm') f.up = true; // lost pointerups
+      this.ptrs.set(e.pointerId, this.ptr(PT.x, PT.y, false));
+      this.taps.push({ x: PT.x, y: PT.y });
+      this.mouse.x = PT.x; this.mouse.y = PT.y; this.mouse.clicked = true; this.mouse.moved = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.ptrs.get(e.pointerId);
+      if (f && !f.up && this.toWorld(e, PT)) { f.x = PT.x; f.y = PT.y; }
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') { this.lift('m'); return; }
+      const f = this.ptrs.get(e.pointerId);
+      if (f && !f.up && this.toWorld(e, PT)) { f.x = PT.x; f.y = PT.y; }
+      this.lift(e.pointerId);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  ptr(x, y, erase) { return { x, y, lx: x, ly: y, isNew: true, up: false, mode: null, erase }; },
+  lift(id) { const p = this.ptrs.get(id); if (p) p.up = true; },
+  liftAll() { for (const p of this.ptrs.values()) p.up = true; },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys, k = this.keys, acts = this.acts;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+    let mx = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
+    let my = (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0) - (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0);
+    let fx = 0, fy = 0;
+    let pourHeld = k.has('Space') || k.has('Enter'), pourPress = select, eraseHeld = k.has('KeyX');
+    for (const code of P) {
+      if (KEY_ACTS[code]) acts.add(KEY_ACTS[code]);
+      const m = /^(?:Digit|Numpad)([1-7])$/.exec(code);
+      if (m) acts.add('e' + (Number(m[1]) - 1));
+    }
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, guard = this.guard, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses,
+      // and a held A doesn't pour until it has been let go.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) { prev[i] = on(i); guard[i] = prev[i]; }
+      for (let i = 0; i < btns.length; i++) if (!on(i)) guard[i] = false;
+      const tap = i => on(i) && !prev[i];
+      const held = i => on(i) && !guard[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.16, this.ls);
+      radial(pad.axes[2] || 0, pad.axes[3] || 0, 0.2, this.rsk);
+      if (tap(0)) { select = true; pourPress = true; }  // A: pour, choose
+      if (held(0)) pourHeld = true;
+      if (tap(1)) back = true;                          // B: erase, back
+      if (held(1)) eraseHeld = true;
+      if (tap(2) || tap(4)) acts.add('el-');            // X or LB: the element before
+      if (tap(3) || tap(5)) acts.add('el+');            // Y or RB: the next element
+      if (tap(6)) acts.add('size-');                    // LT / RT: brush size
+      if (tap(7)) acts.add('size+');
+      if (tap(10) || tap(11)) acts.add('flip');         // press a stick: flip gravity
+      if (tap(8)) mute = true;                          // Back / Select: sound
+      if (tap(9)) { pause = true; select = true; }      // Start: pause (and choose, in menus)
+      if (this.ls.m > 0) { mx = this.ls.x; my = this.ls.y; }
+      const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
+      if (dx || dy) { const l = Math.hypot(dx, dy); mx = dx / l; my = dy / l; }
+      fx = this.rsk.x; fy = this.rsk.y;
+      // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || this.ls.m > 0 || this.rsk.m > 0) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.moveX = mx; this.moveY = my; this.fineX = fx; this.fineY = fy;
+    this.slow = k.has('ShiftLeft') || k.has('ShiftRight');
+    this.pourHeld = pourHeld; this.pourPress = pourPress; this.eraseHeld = eraseHeld;
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.acts.clear(); this.taps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let origin = 'title';                        // 'game' once you're playing: the menus then show your jar behind them
+let howtoFrom = 'title', scenesFrom = 'title';
+const ask = { kind: 'clear', scene: 0, from: 'play' };
+let elem = clamp(Number(load(KEY + 'elem', 0)) | 0, 0, ELEMS.length - 1);
+let size = clamp(Number(load(KEY + 'brush', 1)) | 0, 0, BRUSH.length - 1);
+let grown = Math.max(0, Number(load(KEY + 'flowers', 0)) | 0);   // flowers grown on this device, already on the leaderboard
+let boardFlowers = 0;     // flowers grown since then, not yet added to the leaderboard
+let holdGuard = false;    // a pour button still held from a menu doesn't pour until it's let go
+const toast = { text: '', t: 0 };
+function showToast(text) { toast.text = text; toast.t = 2; }
+
+const sim = makeSim(false);                  // your jar
+const demo = { S: makeSim(true), t: 0, acc: 0, built: false, chk: 0 };   // the jar behind the title (it never counts)
+const jar = { scene: -1, goal: '', goalDone: true, goalT: 0, doneT: 0, hintT: 0, hintDev: '', poured: false, bump: 0, pulse: 0,
+  flash: { text: '', x: 0, col: '#fff', t: 0 }, press: null, pressT: 0 };
+const cur = { x: W / 2, y: JAR_H * 0.4, vx: 0, vy: 0, hold: 0, lx: 0, ly: 0, on: false, erase: false, mode: 'cur' };
+
+// The leaderboard counts flowers in batches: when you pause, clear the jar, start a scene or leave,
+// never one by one while you play. Each flower is added exactly once.
+function saveTotal() {
+  if (boardFlowers <= 0) return;
+  const n = boardFlowers;
+  boardFlowers = 0;
+  grown += n; save(KEY + 'flowers', grown);
+  zuzuScore(n);
+}
+function bloomed(S, x, y, css) {
+  S.blooms++;
+  if (S.demo) return;
+  boardFlowers++;
+  jar.bump = 1;
+  const wx = x * CELL + CELL / 2, wy = y * CELL + CELL / 2;
+  sparkle(wx, wy, css);
+  ring(wx, wy, css, 6, 30, 0.6);
+  Sfx.chime();
+}
+
+let menuSel = 0;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function selectId(items, id) { const i = items.findIndex(it => it.id === id); menuSel = i < 0 ? 0 : i; }
+function goPlay() {
+  const fresh = state !== 'paused' && state !== 'confirm';
+  if (origin !== 'game') { ghost.t = 0; clearFx(); }
+  origin = 'game';
+  setState('play');
+  holdGuard = true;
+  if (fresh) { jar.hintT = 7; jar.hintDev = Input.device; jar.poured = false; }
+}
+function pauseGame() { if (state !== 'play') return; saveTotal(); cur.on = false; setState('paused'); Sfx.blip(); }
+function resumeGame() { setState('play'); holdGuard = true; Sfx.blip(); }
+function toTitle() { saveTotal(); cur.on = false; origin = 'title'; ghost.t = 0; clearFx(); setState('title'); }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+const btnOf = (kind, i) => BAR_BTNS.find(b => b.kind === kind && (i === undefined || b.i === i));
+function flash(text, b, col) { Object.assign(jar.flash, { text, x: b.x + b.w / 2, col, t: 1.3 }); }
+function setElem(i, quiet) {
+  elem = (i + ELEMS.length) % ELEMS.length;
+  save(KEY + 'elem', elem);
+  if (!quiet) { flash(ELEMS[elem].name, btnOf('el', elem), ELEMS[elem].color); Sfx.tick(); }
+}
+function setSize(i, wrap) {
+  const n = BRUSH.length;
+  size = wrap ? (i + n) % n : clamp(i, 0, n - 1);
+  save(KEY + 'brush', size);
+  flash(`${BRUSH_LABEL[size]} brush`, btnOf('size'), CFG.color.title);
+  Sfx.tick();
+}
+function flipGravity() {
+  sim.grav = -sim.grav; sim.flips++;
+  Sfx.whoosh(sim.grav < 0);
+  flash(sim.grav > 0 ? 'Gravity: down' : 'Gravity: up', btnOf('flip'), CFG.color.title);
+}
+function jarHasStuff() { const T = sim.type; for (let i = 0; i < N; i++) if (T[i]) return true; return false; }
+function askClear() {
+  if (!jarHasStuff()) { showToast('The jar is already empty'); Sfx.blip(); return; }
+  ask.kind = 'clear'; ask.from = state;
+  cur.on = false;
+  setState('confirm'); Sfx.blip();
+}
+function clearJar() {
+  saveTotal();
+  if (origin === 'game') makeGhost(sim);
+  resetSim(sim);
+  jar.scene = -1; jar.goalDone = true; jar.doneT = 0;
+  Sfx.sweep();
+}
+function wantScene(i) {
+  if (jarHasStuff()) { ask.kind = 'scene'; ask.scene = i; ask.from = 'scenes'; setState('confirm'); Sfx.blip(); }
+  else startScene(i);
+}
+function startScene(i) {
+  const sc = SCENES[i];
+  saveTotal();
+  if (origin === 'game' && jarHasStuff()) makeGhost(sim);
+  resetSim(sim);
+  BUILD[sc.id](sim);
+  sim.any = true;
+  jar.scene = i; jar.goalDone = !sc.goal; jar.goal = sc.goal ? sc.goal(sim) || '' : ''; jar.goalT = 0; jar.doneT = 0;
+  setElem(sc.elem, true);
+  Sfx.sweep();
+  goPlay();
+  jar.hintT = 7;
+}
+
+// ============================================================
+// The bar of elements and tools along the bottom
+// ============================================================
+const BAR_Y = JAR_H, BTN_H = 66, BTN_Y = BAR_Y + 5;
+const BAR_BTNS = [];
+(function () {
+  const ew = 84, tw = 88, gap = 6, sep = 22;
+  let x = (W - (ELEMS.length * ew + (ELEMS.length - 1) * gap + sep + 3 * tw + 2 * gap)) / 2;
+  for (let i = 0; i < ELEMS.length; i++) { BAR_BTNS.push({ kind: 'el', i, x, y: BTN_Y, w: ew, h: BTN_H }); x += ew + gap; }
+  x += sep - gap;
+  for (const kind of ['size', 'flip', 'clear']) { BAR_BTNS.push({ kind, x, y: BTN_Y, w: tw, h: BTN_H }); x += tw + gap; }
+})();
+const UI_PAUSE = { kind: 'pause' }, UI_SOUND = { kind: 'sound' }, UI_BAR = { kind: 'bar' };
+// What's under a press at (x, y) during play, if anything other than the jar
+function uiAt(x, y) {
+  PT.x = x; PT.y = y;
+  if (inRect(PT, padRect(PAUSE_BTN, 8))) return UI_PAUSE;
+  if (inRect(PT, padRect(SOUND_BTN, 8))) return UI_SOUND;
+  if (y >= BAR_Y) { for (const b of BAR_BTNS) if (inRect(PT, padRect(b, 3))) return b; return UI_BAR; }
+  return null;
+}
+function uiPress(u) {
+  if (u.kind === 'el' || u.kind === 'size' || u.kind === 'flip' || u.kind === 'clear') { jar.press = u; jar.pressT = 0.18; }
+  switch (u.kind) {
+    case 'el': setElem(u.i); break;
+    case 'size': setSize(size + 1, true); break;
+    case 'flip': flipGravity(); break;
+    case 'clear': askClear(); break;
+    case 'pause': pauseGame(); break;
+    case 'sound': toggleSound(); break;
+  }
+}
+function doAction(a) {
+  if (a.length === 2 && a[0] === 'e') { setElem(Number(a[1])); return; }
+  switch (a) {
+    case 'el+': setElem(elem + 1); break;
+    case 'el-': setElem(elem - 1); break;
+    case 'size+': setSize(size + 1); break;
+    case 'size-': setSize(size - 1); break;
+    case 'flip': flipGravity(); break;
+    case 'clear': askClear(); break;
+  }
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Trickles, chimes and raindrops on or off.' }; }
+function titleItems() {
+  return [
+    { id: 'play', label: sim.any ? 'Keep playing' : 'Play', hint: sim.any ? 'Back to your jar.' : 'A glowing jar to fill. Nothing to win, nothing to lose.' },
+    { id: 'scenes', label: 'Scenes', hint: "Ready-made jars: Shubu's Garden, Tuktuk's Waterfall, Aryan's Hourglass." },
+    { id: 'howto', label: 'How to Play', hint: 'Controls, and what each element does.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function sceneItems() {
+  return SCENES.map((s, i) => ({ id: 's' + i, label: s.name, hint: s.about }))
+    .concat([{ id: 'back', label: 'Back', hint: scenesFrom === 'paused' ? 'Back to the pause menu.' : 'Back to the main menu.' }]);
+}
+function pauseItems() {
+  return [
+    { id: 'resume', label: 'Keep playing' },
+    { id: 'clear', label: 'Clear the jar' },
+    { id: 'scenes', label: 'Scenes' },
+    { id: 'brush', label: 'Brush', value: BRUSH_LABEL[size], cycle: d => setSize(size + d, true) },
+    { id: 'grav', label: 'Gravity', value: sim.grav > 0 ? 'Down' : 'Up', cycle: () => flipGravity() },
+    { id: 'howto', label: 'How to Play' },
+    soundItem(),
+    { id: 'quit', label: 'Quit to menu' },
+  ];
+}
+function confirmItems() {
+  return ask.kind === 'clear'
+    ? [{ id: 'keep', label: 'Keep it' }, { id: 'clear', label: 'Clear the jar' }]
+    : [{ id: 'keep', label: 'Keep my jar' }, { id: 'scene', label: `Start ${SCENES[ask.scene].name}` }];
+}
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// The jar behind the title: it pours and grows by itself (and never counts for the leaderboard)
+// ============================================================
+function demoBuild() {
+  const S = demo.S;
+  resetSim(S);
+  const h0 = (rbits() & 255);
+  for (let x = 0; x < GW; x++) { // rolling dunes in rainbow bands, with a dip for a pond in the middle
+    const top = Math.round(100 - 9 * Math.sin(x / 23 + 1) - 5 * Math.sin(x / 9) + (Math.abs(x - 120) < 30 ? 9 * Math.cos(((x - 120) / 30) * Math.PI / 2) : 0));
+    fillRect(S, x, top, x, GH - 1, (i, xx, y) => sandAt(S, i, h0 + y * 4 + ((x * 3) >> 4)));
+  }
+  for (let x = 92; x <= 148; x++) for (let y = 96; y < 116; y++) { const i = y * GW + x; if (S.type[i] === EMPTY && y > 99) put(S, i, WATER); }
+  for (const x of [20, 46, 70, 100, 128, 168, 196, 222]) { let y = 0; while (y < GH - 1 && S.type[(y + 1) * GW + x] === EMPTY) y++; seedAt(S, x, y); }
+  stoneLine(S, 176, 50, 214, 56, 1.5);
+  for (let k = 0; k < 160; k++) step(S);
+  demo.t = 0; demo.acc = 0; demo.built = true;
+}
+function demoPour(t) {
+  const S = demo.S, a = t % 26;
+  const sx = W / 2 + Math.sin(t * 0.23) * 330 + Math.sin(t * 0.61) * 60;
+  if (a < 12) { pour(S, 0, sx, 20, sx, 20, 0); S.hue = (S.hue + HUE_DRIFT) % 256; }
+  if (a > 3 && a < 3.6) { pour(S, 5, 200, 70, 200, 70, 2); pour(S, 5, 236, 62, 236, 62, 2); }
+  if (a > 9 && a < 10.5) { const x = W / 2 + Math.sin(t * 0.9) * 300; pour(S, 3, x, 20, x, 20, 2); }
+  if (a > 14 && a < 16.5) { const x = W / 2 - Math.sin(t * 0.4) * 280; pour(S, 4, x, 20, x, 20, 1); }
+  if (a > 18 && a < 19) { pour(S, 5, 700, 60, 700, 60, 2); pour(S, 5, 740, 52, 740, 52, 2); }
+}
+function runDemo(dt) {
+  if (!demo.built) demoBuild();
+  const S = demo.S;
+  demo.acc += dt;
+  let n = 0;
+  while (demo.acc >= TICK && n < MAX_TICKS) { demo.acc -= TICK; n++; demo.t += TICK; demoPour(demo.t); step(S); }
+  if (n === MAX_TICKS) demo.acc = Math.min(demo.acc, TICK);
+  S.rained = 0;
+  if (demo.t > 90 || (demo.t > 20 && ++demo.chk % 60 === 0 && fillOf(S) > 0.36)) { makeGhost(S); demoBuild(); }
+}
+
+// ============================================================
+// Playing: pointers, the cursor, and pouring into your jar
+// ============================================================
+let acc = 0;
+const SRC = [], POURED = new Array(ELEMS.length).fill(0);
+function updatePlay(dt) {
+  const I = Input;
+  if (I.device !== jar.hintDev) { jar.hintDev = I.device; jar.hintT = Math.max(jar.hintT, 4); }
+  if (jar.hintT > 0) jar.hintT -= dt * (jar.poured ? 2.5 : 1);
+  for (const a of I.acts) { doAction(a); if (state !== 'play') return; }
+  // The mouse and every finger: a press on a button presses it, anywhere in the jar pours
+  for (const p of I.ptrs.values()) {
+    if (!p.isNew) continue;
+    p.isNew = false;
+    const u = uiAt(p.x, p.y);
+    if (u) { p.mode = 'ui'; uiPress(u); if (state !== 'play') return; }
+    else { p.mode = p.erase ? 'erase' : 'pour'; p.lx = p.x; p.ly = p.y; }
+  }
+  updateCursor(dt);
+  if (state !== 'play') return;
+  runJar(dt);
+  // A scene's gentle prompt
+  const sc = SCENES[jar.scene];
+  if (sc && !jar.goalDone && (jar.goalT -= dt) <= 0) {
+    jar.goalT = 0.25;
+    const gl = sc.goal(sim);
+    if (gl === null) { jar.goalDone = true; jar.doneT = 5; Sfx.done(); } else jar.goal = gl;
+  }
+}
+// The controller / keyboard cursor: speeds up the longer the stick is held right over,
+// slows down gently, and Shift or the right stick move it slowly for fine work.
+function updateCursor(dt) {
+  const I = Input, keys = I.device === 'kb' || I.device === 'pad';
+  if (I.mouse.moved && I.device === 'mouse') { cur.x = clamp(I.mouse.x, 0, W); cur.y = clamp(I.mouse.y, 0, H); }
+  let mx = I.moveX, my = I.moveY, tx = 0, ty = 0;
+  const raw = Math.hypot(mx, my);
+  if (raw > 1) { mx /= raw; my /= raw; }
+  const m = Math.min(1, raw);
+  if (m > 0.02) {
+    cur.hold = m > 0.85 ? Math.min(1.2, cur.hold + dt) : Math.max(0, cur.hold - dt * 3);
+    const top = I.slow ? 90 : 170 + 380 * ease(clamp(cur.hold / 1.1, 0, 1)), sp = top * Math.pow(m, 1.5);
+    tx = (mx / m) * sp; ty = (my / m) * sp;
+  } else cur.hold = 0;
+  if (I.fineX || I.fineY) { tx += I.fineX * 80; ty += I.fineY * 80; }
+  const k = 1 - Math.exp(-dt * 16);
+  cur.vx += (tx - cur.vx) * k; cur.vy += (ty - cur.vy) * k;
+  if (!tx && Math.abs(cur.vx) < 1) cur.vx = 0;
+  if (!ty && Math.abs(cur.vy) < 1) cur.vy = 0;
+  cur.x = clamp(cur.x + cur.vx * dt, 2, W - 2); cur.y = clamp(cur.y + cur.vy * dt, 2, H - 2);
+  if (holdGuard && !I.pourHeld && !I.eraseHeld) holdGuard = false;
+  if (!keys) { cur.on = false; return; }
+  // A or Space on a button presses it
+  if (I.pourPress && !holdGuard) {
+    const u = uiAt(cur.x, cur.y);
+    if (u) { uiPress(u); holdGuard = true; cur.on = false; return; }
+  }
+  const want = !holdGuard && (I.pourHeld || I.eraseHeld) && cur.y < JAR_H;
+  if (want && !cur.on) { cur.lx = cur.x; cur.ly = cur.y; }
+  cur.on = want; cur.erase = I.eraseHeld;
+}
+function runJar(dt) {
+  SRC.length = 0;
+  for (const p of Input.ptrs.values()) if (p.mode === 'pour' || p.mode === 'erase') SRC.push(p);
+  if (cur.on) SRC.push(cur);
+  POURED.fill(0);
+  acc += dt;
+  let n = 0;
+  while (acc >= TICK && n < MAX_TICKS) {
+    acc -= TICK; n++;
+    let sand = false;
+    for (const s of SRC) {
+      const e = s.erase || s.mode === 'erase' ? ERASER : elem;
+      const c = pour(sim, e, s.lx, s.ly, s.x, s.y, size);
+      if (c) { POURED[e] += c; jar.poured = true; if (e === 0) sand = true; }
+    }
+    if (sand) sim.hue = (sim.hue + HUE_DRIFT) % 256;
+    step(sim);
+  }
+  if (n === MAX_TICKS) acc = Math.min(acc, TICK);
+  if (n) {
+    for (const s of SRC) { s.lx = s.x; s.ly = s.y; }
+    for (const [id, p] of Input.ptrs) if (p.up) Input.ptrs.delete(id);   // a quick tap still pours a little
+  }
+  for (let e = 0; e < ELEMS.length; e++) if (POURED[e]) Sfx.trickle(ELEMS[e].id, POURED[e]);
+  if (sim.rained) { Sfx.plip(); sim.rained = 0; }
+}
+
+// ============================================================
+// Effects: sparkles and rings when a flower opens
+// ============================================================
+const parts = new Pool(LOW_RES ? 120 : 240, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 }));
+const rings = new Pool(16, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+function sparkle(x, y, col) {
+  for (let i = 0; i < 12; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(25, 85);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 20, life: rand(0.5, 1), max: 1, color: i % 3 ? col : '#ffffff', size: rand(1.5, 3) });
+  }
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function clearFx() { parts.clear(); rings.clear(); }
+function updateFx(dt) {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= 1 - dt * 2; p.vy *= 1 - dt * 2;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+  if (ghost.t > 0) ghost.t = Math.max(0, ghost.t - dt * 1.5);
+  jar.bump = Math.max(0, jar.bump - dt * 3);
+  jar.pulse += dt;
+  if (jar.flash.t > 0) jar.flash.t -= dt;
+  if (jar.pressT > 0) jar.pressT -= dt;
+  if (jar.doneT > 0) jar.doneT -= dt;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  if (state !== 'play') { // presses that start outside play never pour, even once you're back
+    for (const [id, p] of Input.ptrs) { if (p.isNew) { p.isNew = false; p.mode = 'skip'; } if (p.up) Input.ptrs.delete(id); }
+  }
+  if (origin === 'title') runDemo(dt);
+  switch (state) {
+    case 'title': {
+      const id = menuInput(titleItems());
+      if (id === 'play') goPlay();
+      else if (id === 'scenes') { scenesFrom = 'title'; setState('scenes'); }
+      else if (id === 'howto') { howtoFrom = 'title'; setState('howto'); }
+      else if (id === 'games') { saveTotal(); location.href = '../index.html'; }
+      break;
+    }
+    case 'howto':
+      if (stateT > 0.15 && (Input.back || Input.select || Input.mouse.clicked || Input.pause)) {
+        Sfx.blip();
+        if (howtoFrom === 'paused') { setState('paused'); selectId(pauseItems(), 'howto'); }
+        else { setState('title'); selectId(titleItems(), 'howto'); }
+      }
+      break;
+    case 'scenes': {
+      const back = () => {
+        if (scenesFrom === 'paused') { setState('paused'); selectId(pauseItems(), 'scenes'); }
+        else { setState('title'); selectId(titleItems(), 'scenes'); }
+        Sfx.blip();
+      };
+      if (Input.back) { back(); break; }
+      const id = menuInput(sceneItems());
+      if (id === 'back') back();
+      else if (id) wantScene(Number(id.slice(1)));
+      break;
+    }
+    case 'confirm': {
+      const back = () => {
+        if (ask.from === 'scenes') { setState('scenes'); menuSel = ask.scene; }
+        else if (ask.from === 'paused') { setState('paused'); selectId(pauseItems(), 'clear'); }
+        else resumeGame();
+        Sfx.blip();
+      };
+      if (Input.back || Input.pause) { back(); break; }
+      const id = menuInput(confirmItems());
+      if (id === 'keep') back();
+      else if (id === 'clear') { clearJar(); goPlay(); }
+      else if (id === 'scene') startScene(ask.scene);
+      break;
+    }
+    case 'play':
+      if (Input.pause) { pauseGame(); break; }
+      updatePlay(dt);
+      break;
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'clear') askClear();
+      else if (id === 'scenes') { scenesFrom = 'paused'; setState('scenes'); }
+      else if (id === 'howto') { howtoFrom = 'paused'; setState('howto'); }
+      else if (id === 'quit') toTitle();
+      break;
+    }
+  }
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the sand
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.85; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+// A little five-petal flower
+function flowerIcon(g, x, y, r, col) {
+  g.fillStyle = col;
+  for (let k = 0; k < 5; k++) {
+    const a = -Math.PI / 2 + (k * TAU) / 5;
+    g.beginPath(); g.arc(x + Math.cos(a) * r * 0.58, y + Math.sin(a) * r * 0.58, r * 0.46, 0, TAU); g.fill();
+  }
+  g.fillStyle = '#ffe27a'; g.beginPath(); g.arc(x, y, r * 0.36, 0, TAU); g.fill();
+}
+
+// ============================================================
+// Rendering: the bar, the HUD and the cursors
+// ============================================================
+function barKeysShown() { return Input.device === 'kb' || Input.device === 'mouse'; }
+function buildBar() {
+  const L = layer(W, H - BAR_Y), g = L.g, C = CFG.color, keys = barKeysShown();
+  g.translate(0, -BAR_Y);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const b of BAR_BTNS) {
+    const isEl = b.kind === 'el', sel = isEl && b.i === elem, col = isEl ? ELEMS[b.i].color : C.title;
+    rr(g, b.x, b.y, b.w, b.h, 12);
+    g.fillStyle = sel ? hexA(col, 0.17) : 'rgba(14,18,40,0.92)'; g.fill();
+    if (sel) { g.strokeStyle = hexA(col, 0.25); g.lineWidth = 7; g.stroke(); g.strokeStyle = col; g.lineWidth = 2; g.stroke(); }
+    else { g.strokeStyle = 'rgba(141,152,196,0.3)'; g.lineWidth = 1.2; g.stroke(); }
+    const cx = b.x + b.w / 2, iy = b.y + 25;
+    let label;
+    if (isEl) {
+      const I = iconArt(), d = 44 * rs;
+      g.drawImage(I.c, b.i * d, 0, d, d, cx - 20, iy - 20, 40, 40);
+      label = ELEMS[b.i].name;
+      if (keys) { g.font = `700 10px ${SANS}`; g.fillStyle = C.faint; g.fillText(String(b.i + 1), b.x + 10, b.y + 11); }
+    } else if (b.kind === 'size') {
+      BRUSH.forEach((_, k) => {
+        const x = cx + (k - 1) * 20, r = [3.5, 6, 9][k];
+        g.beginPath(); g.arc(x, iy, r, 0, TAU);
+        if (k === size) { g.fillStyle = C.title; g.fill(); } else { g.strokeStyle = C.dim; g.lineWidth = 1.5; g.stroke(); }
+      });
+      label = BRUSH_LABEL[size];
+    } else if (b.kind === 'flip') {
+      const down = sim.grav > 0, s = down ? 1 : -1;
+      g.strokeStyle = C.title; g.fillStyle = C.title; g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(cx, iy - 12 * s); g.lineTo(cx, iy + 9 * s); g.stroke();
+      g.beginPath(); g.moveTo(cx - 8, iy + 3 * s); g.lineTo(cx, iy + 12 * s); g.lineTo(cx + 8, iy + 3 * s); g.stroke();
+      for (let k = -2; k <= 2; k++) { g.fillStyle = hslCss(30 + k * 40, 0.9, 0.6); g.fillRect(cx + 18 + k * 3 - 1.5, iy + (down ? 10 : -13), 3, 3); }
+      label = down ? 'Gravity ↓' : 'Gravity ↑';
+    } else {
+      // a little broom
+      g.strokeStyle = '#c99a6b'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx + 10, iy - 14); g.lineTo(cx - 1, iy + 2); g.stroke();
+      g.fillStyle = C.gold;
+      g.beginPath(); g.moveTo(cx - 4, iy - 2); g.lineTo(cx + 4, iy + 4); g.lineTo(cx - 2, iy + 14); g.lineTo(cx - 14, iy + 6); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(5,7,15,0.55)'; g.lineWidth = 1.2;
+      for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(cx - 3 + k * 1.6 - 4, iy + k * 1.4 - 2); g.lineTo(cx - 13 + k * 3.2, iy + 6 + k * 2.4); g.stroke(); }
+      for (const [x, y] of [[-17, 12], [-12, 15], [-19, 7]]) { g.fillStyle = hslCss(40 + x * 9, 0.9, 0.62); g.fillRect(cx + x, iy + y, 2.5, 2.5); }
+      label = 'Clear';
+    }
+    g.font = `${sel ? 700 : 600} 14px ${SANS}`; g.fillStyle = sel ? col : isEl ? C.dim : C.text;
+    g.fillText(label, cx, b.y + 54);
+  }
+  return L;
+}
+function drawBar() {
+  const key = `${elem}|${size}|${sim.grav}|${barKeysShown()}`;
+  if (!art.bar || art.barKey !== key) { art.bar = buildBar(); art.barKey = key; }
+  ctx.drawImage(art.bar.c, 0, BAR_Y, W, H - BAR_Y);
+  // a pressed button lights up for a moment; the one under the pointer or cursor is outlined
+  if (jar.pressT > 0 && jar.press) {
+    const b = jar.press;
+    ctx.globalAlpha = clamp(jar.pressT / 0.18, 0, 1) * 0.35;
+    rrPath(b.x, b.y, b.w, b.h, 12); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  let hx = null;
+  if (Input.device === 'mouse' && Input.mouse.over) hx = Input.mouse;
+  else if (Input.device === 'kb' || Input.device === 'pad') hx = cur;
+  if (hx && hx.y >= BAR_Y) {
+    const b = BAR_BTNS.find(q => inRect(hx, padRect(q, 3)));
+    if (b) { rrPath(b.x, b.y, b.w, b.h, 12); ctx.globalAlpha = 0.85; glowStroke(CFG.color.text, 1.3); ctx.globalAlpha = 1; }
+  }
+  // Aryan's Hourglass asks for a flip: the Gravity button glows gently
+  if (jar.scene === 3 && !jar.goalDone) {
+    const b = btnOf('flip'), k = 0.5 + 0.5 * Math.sin(jar.pulse * 4);
+    rrPath(b.x - 3, b.y - 3, b.w + 6, b.h + 6, 14); ctx.globalAlpha = 0.35 + 0.5 * k; glowStroke(CFG.color.gold, 2); ctx.globalAlpha = 1;
+  }
+}
+function playHint() {
+  const N = padNames();
+  switch (Input.device) {
+    case 'pad': return `Move with the stick  ·  hold ${N.a} to pour  ·  hold ${N.b} to erase  ·  ${N.lb} ${N.rb} change element`;
+    case 'mouse': return 'Hold the mouse button to pour  ·  the wheel changes element  ·  right-click erases';
+    case 'touch': return 'Touch the jar to pour (try several fingers!)  ·  pick an element below';
+    default: return 'Arrow keys move  ·  hold Space to pour  ·  1 to 7 change element  ·  hold X to erase';
+  }
+}
+function drawHUD() {
+  const C = CFG.color;
+  // Flowers in this jar
+  const k = 1 + ease(jar.bump) * 0.4;
+  ctx.save(); ctx.translate(32, 34); ctx.scale(k, k);
+  ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(0, 0, 15, 0, TAU); ctx.fillStyle = 'rgba(5,7,15,0.7)'; ctx.fill(); ctx.globalAlpha = 1;
+  flowerIcon(ctx, 0, 0, 11, C.title);
+  ctx.restore();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const n = String(sim.blooms);
+  shadowText(n, 54, 35, `800 22px ${MONO}`, C.title);
+  ctx.font = `800 22px ${MONO}`;
+  shadowText(sim.blooms === 1 ? 'flower' : 'flowers', 54 + ctx.measureText(n).width + 7, 36, `600 14px ${SANS}`, C.dim);
+  // A scene's prompt, then a short hint for whatever you're playing with
+  ctx.textAlign = 'center';
+  const sc = SCENES[jar.scene];
+  let hy = 34;
+  if (sc && (!jar.goalDone || jar.doneT > 0)) {
+    const msg = jar.goalDone ? sc.done : jar.goal, a = jar.goalDone ? clamp(jar.doneT, 0, 1) : 1;
+    ctx.font = `700 15px ${SANS}`;
+    const w = ctx.measureText(msg).width + 40;
+    ctx.globalAlpha = a;
+    rrPath(W / 2 - w / 2, 18, w, 32, 16); ctx.fillStyle = 'rgba(6,8,20,0.82)'; ctx.fill();
+    ctx.globalAlpha = a * 0.8; glowStroke(sc.color, 1.2); ctx.globalAlpha = a;
+    text(msg, W / 2, 35, `700 15px ${SANS}`, jar.goalDone ? C.gold : C.text);
+    ctx.globalAlpha = 1;
+    hy = 70;
+  }
+  if (jar.hintT > 0 && state === 'play') {
+    ctx.globalAlpha = clamp(jar.hintT, 0, 1);
+    shadowText(playHint(), W / 2, hy, `600 14px ${SANS}`, C.warn);
+    ctx.globalAlpha = 1;
+  }
+  // The element or brush you just picked, above its button
+  const f = jar.flash;
+  if (f.t > 0) {
+    ctx.globalAlpha = clamp(f.t * 2, 0, 1);
+    shadowText(f.text, clamp(f.x, 70, W - 70), BAR_Y - 18 - (1.3 - f.t) * 6, `800 16px ${SANS}`, f.col);
+    ctx.globalAlpha = 1;
+  }
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+}
+function brushRing(x, y, col, on) {
+  const r = BRUSH[size] * CELL + 3;
+  ctx.globalAlpha = on ? 0.95 : 0.6;
+  ctx.beginPath(); ctx.arc(x, y, r + (on ? Math.sin(time * 18) * 0.8 : 0), 0, TAU); glowStroke(col, on ? 2 : 1.4);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = col; ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+}
+function drawCursors() {
+  const I = Input, col = ELEMS[elem].color, er = ELEMS[ERASER].color;
+  for (const [id, p] of I.ptrs) {
+    if (id === 'm' || (p.mode !== 'pour' && p.mode !== 'erase') || p.y >= BAR_Y) continue;
+    brushRing(p.x, p.y, p.mode === 'erase' ? er : col, true);
+  }
+  if (I.device === 'mouse' && I.mouse.over && I.mouse.y < BAR_Y && !uiAt(I.mouse.x, I.mouse.y)) {
+    const m = I.ptrs.get('m'), on = !!m && (m.mode === 'pour' || m.mode === 'erase');
+    brushRing(I.mouse.x, I.mouse.y, on && m.mode === 'erase' ? er : col, on);
+  }
+  if (I.device === 'kb' || I.device === 'pad') {
+    if (cur.y < BAR_Y) brushRing(cur.x, cur.y, cur.on && cur.erase ? er : col, cur.on);
+    else { // over the bar: a small pointer
+      ctx.beginPath(); ctx.moveTo(cur.x, cur.y); ctx.lineTo(cur.x + 5, cur.y + 15); ctx.lineTo(cur.x + 8, cur.y + 9); ctx.lineTo(cur.x + 15, cur.y + 6); ctx.closePath();
+      ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#05070f'; ctx.stroke();
+    }
+  }
+}
+function drawParts() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.globalAlpha = (1 - k) * 0.8; ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * ease(k), 0, TAU); glowStroke(r.color, 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.76, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2 - 30, 80, W / 2, H / 2, 560);
+  shade.addColorStop(0, 'rgba(4,5,14,0.86)'); shade.addColorStop(1, 'rgba(4,5,14,0.42)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 62px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON SAND', W / 2, 64);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON SAND', W / 2, 64);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON SAND', W / 2, 64);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('pour glowing sand, water and seeds, and grow a garden', W / 2, 106);
+  return L;
+}
+function drawTitle() {
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 166, gap = 46;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, n = navigator.getGamepads ? (Input.pad ? 1 : 0) : 0;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Flowers grown: ${grown + boardFlowers}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  overlay(0.92);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 34, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Move', 'Left stick or D-pad', 'Arrows or W A S D', 'Move the mouse', 'Touch the jar'],
+    ['Pour', `Hold ${N.a}`, 'Hold Space', 'Hold the left button', 'Hold a finger down'],
+    ['Erase', `Hold ${N.b}`, 'Hold X', 'Hold the right button', 'Pick the Eraser'],
+    ['Element', `${N.lb} ${N.rb}, or ${N.x} ${N.y}`, '1 to 7, or Q and E', 'Wheel, or 1 to 7', 'Tap the bar below'],
+    ['Brush size', `${N.lt} and ${N.rt}`, '[ and ]', 'Brush button', 'Brush button'],
+    ['Flip gravity', 'Click a stick', 'G', 'Gravity button', 'Gravity button'],
+    ['Clear the jar', 'Pause menu', 'C', 'Clear button', 'Clear button'],
+    ['Pause · Sound', `${N.start} · ${N.select}`, 'Esc · M', '‖ and speaker', '‖ and speaker'],
+  ];
+  const cx = [190, 206, 398, 562, 724], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 890) - cx[active + 1] - 4, 202, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 98 + i * 21;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 14px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 272, W - 120, 1);
+  ctx.textAlign = 'center';
+  text('THE ELEMENTS', W / 2, 290, `800 11px ${SANS}`, C.faint);
+  const list = ELEMS.map((e, i) => [i, e.name, e.about, e.color]);
+  list.forEach(([i, name, about, col], k) => {
+    const x = k < 4 ? 62 : 500, y = 318 + (k % 4) * 32;
+    drawIconAt(i, x + 14, y, 30);
+    ctx.textAlign = 'left';
+    text(name, x + 36, y, `700 14px ${SANS}`, col);
+    text(about, x + 100, y, `500 14px ${SANS}`, C.text);
+  });
+  // The eighth spot: gravity
+  ctx.textAlign = 'left';
+  text('Gravity', 536, 318 + 3 * 32, `700 14px ${SANS}`, C.title);
+  text('Flip it: everything falls the other way.', 600, 318 + 3 * 32, `500 14px ${SANS}`, C.text);
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 456, W - 120, 1);
+  ctx.textAlign = 'center';
+  text('Nothing to win or lose: just pour, build and grow. Every flower that opens counts on the leaderboard.', W / 2, 476, `500 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+
+function drawScenes() {
+  overlay(0.86);
+  const C = CFG.color, items = sceneItems();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('SCENES', W / 2, 58, `800 40px ${SANS}`, C.title);
+  text('Ready-made jars to play with. Pour, flip and grow as you like.', W / 2, 100, `500 14px ${SANS}`, C.dim);
+  const y0 = 160, gap = 50;
+  drawMenu(items, y0, true, gap);
+  ctx.font = `700 19px ${SANS}`;
+  items.forEach((it, i) => { // a little flower in each scene's colour, beside its name
+    if (i >= SCENES.length) return;
+    flowerIcon(ctx, W / 2 - ctx.measureText(it.label).width / 2 - 20, y0 + i * gap, 8, SCENES[i].color);
+    ctx.font = `700 19px ${SANS}`;
+  });
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+}
+
+function drawConfirm() {
+  overlay(0.6);
+  const C = CFG.color, items = confirmItems(), clear = ask.kind === 'clear';
+  card(W / 2 - 260, 124, 520, 290, clear ? C.title : SCENES[ask.scene].color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(clear ? 'Clear the jar?' : `Start ${SCENES[ask.scene].name}?`, W / 2, 174, `800 32px ${SANS}`, clear ? C.title : SCENES[ask.scene].color);
+  text(clear ? 'Everything in the jar will drift away.' : 'Your jar will be emptied to make room for it.', W / 2, 214, `500 15px ${SANS}`, C.text);
+  text('Flowers you grew stay on the leaderboard.', W / 2, 238, `500 13px ${SANS}`, C.dim);
+  drawMenu(items, 290, true, 50, 340);
+  text(menuKeysHint(items[menuSel]), W / 2, 386, `500 12px ${SANS}`, C.faint);
+}
+
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems();
+  card(W / 2 - 240, 36, 480, 462);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 84, `800 44px ${SANS}`, C.text);
+  text(`${plural(sim.blooms, 'flower')} in this jar   ·   ${ELEMS[elem].name}   ·   gravity ${sim.grav > 0 ? 'down' : 'up'}`, W / 2, 122, `600 14px ${SANS}`, C.dim);
+  drawMenu(items, 166, true, 38);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: keep playing   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: keep playing   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? BAR_Y - 54 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60, cursor = '';
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  ctx.drawImage((art.bg || (art.bg = buildBg())).c, 0, 0, W, H);
+  const game = origin === 'game';
+  drawJar(game ? sim : demo.S);
+  drawGhost();
+  if (game) {
+    drawParts();
+    if (state === 'play') drawCursors();
+    drawBar();
+    drawHUD();
+  }
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'scenes') drawScenes();
+  else if (state === 'confirm') drawConfirm();
+  else if (state === 'paused') drawPause();
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, BAR_Y - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+  // Over the jar the mouse pointer hides: the glowing brush ring shows where you pour
+  const want = state === 'play' && Input.device === 'mouse' && Input.mouse.y < BAR_Y && !uiAt(Input.mouse.x, Input.mouse.y) ? 'none' : '';
+  if (want !== cursor) { cursor = want; canvas.style.cursor = want; }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  saveTotal();
+  if (state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('pagehide', saveTotal);
+addEventListener('resize', resize);
+Input.init();
+resize();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-sand', title: 'Neon Sand', label: 'Flowers grown', kind: 'total', color: '#9dff5c' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

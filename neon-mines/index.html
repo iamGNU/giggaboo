@@ -1,0 +1,2029 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Mines</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-mines-';                   // prefix for everything saved in the browser
+
+// Board sizes. Each one is a little field named for Shubu, Tuktuk or Aryan.
+const SIZES = [
+  { id: 's', label: 'Small',  name: "Shubu's Patch",   cols: 9,  rows: 9,  mines: 10 },
+  { id: 'm', label: 'Medium', name: "Tuktuk's Garden", cols: 14, rows: 10, mines: 22 },
+  { id: 'l', label: 'Large',  name: "Aryan's Meadow",  cols: 20, rows: 12, mines: 40 },
+];
+// Gentle: a mine fizzles out and you carry on. Classic: a mine ends the round.
+const MODES = ['gentle', 'classic'];
+const MODE = {
+  gentle:  { label: 'Gentle',  sub: 'A mine just fizzles out, and you carry on.' },
+  classic: { label: 'Classic', sub: 'A mine ends the round. You can try the same board again.' },
+};
+const AREA = { x: 88, y: 60, w: 784, h: 472 };  // the board fits in here, below the top bar
+const MAX_TILE = 54;                            // tiles never grow bigger than this
+const LONG_PRESS = 0.4;                         // touch: hold a tile this long (seconds) to flag it
+const RIPPLE = 0.03;                            // seconds between rings when an open area spreads
+const WAVE_SPEED = 15;                          // the winning wave of light, in tiles per second
+const MAX_OPENING = 0.6;                        // the first tap opens at most this share of the safe tiles
+const CFG = {
+  color: {
+    text: '#e8f0ff', dim: '#8390bd', faint: '#56608a', title: '#ff40ff', good: '#7dffc0', warn: '#ffd88a',
+    accent: '#5ee7ff', flag: '#ffcf4d', mine: '#ff7ad9', tile: '#6f8cff', link: '#ffd88a',
+  },
+};
+const NUM_COL = [null, '#5ee7ff', '#7dff9a', '#ff7ab8', '#c19bff', '#ffb35e', '#4dffe0', '#ffe66d', '#e8f0ff'];
+const WAVE_COLS = ['#5ee7ff', '#ff40ff', '#ffe66d', '#7dffc0', '#c19bff'];
+const WIN_WORDS = ['Board cleared!', 'All clear!', 'Lovely sweeping!', 'Spotless!', 'Nicely done!'];
+const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function drop(key) { try { localStorage.removeItem(key); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mulberry32(seed) {
+  return function () {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const fmtTime = s => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// Canvas and the cached pictures
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+// bg: the night sky; title: the menu backdrop; board: sky + top bar + board frame;
+// tiles: every tile picture at the board's tile size; deco: icons for the HUD and the menus
+const art = { bg: null, title: null, board: null, tiles: null, tileT: 0, deco: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 2);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.bg = buildBg();
+  art.deco = buildSheet(DECO, 64);
+  art.title = buildTitleArt();
+  art.tiles = null;
+  buildBoardArt();
+}
+
+// The night sky behind everything
+function buildBg() {
+  const L = layer(W, H), g = L.g;
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0b0d25'); sky.addColorStop(1, '#04050d');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  const glow = (x, y, r, col) => {
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  };
+  glow(W * 0.12, H * 0.08, 420, 'rgba(255,64,255,0.08)');
+  glow(W * 0.92, H * 0.95, 460, 'rgba(94,231,255,0.07)');
+  const R = mulberry32(7);
+  for (let i = 0; i < 110; i++) {
+    g.fillStyle = `rgba(200,210,255,${(0.05 + R() * 0.2).toFixed(3)})`;
+    const s = R() < 0.15 ? 2 : 1.2;
+    g.fillRect(R() * W, R() * H, s, s);
+  }
+  return L.c;
+}
+
+// ------------------------------------------------------------
+// Tile pictures. Each sprite is drawn once per tile size, then copied for every tile.
+// ------------------------------------------------------------
+const SP = { HID: 0, OPEN: 2, FLAG: 11, MINE: 13, FIZZ: 14, BOOM: 15, WRONG: 16, COUNT: 17 }; // HID+1: the other shade; OPEN+n: number n
+const DECO = { ORB: 0, SLEEPY: 1, PENNANT: 2, COUNT: 3 };
+
+function tilePath(g, T, m, r) { rr(g, m, m, T - m * 2, T - m * 2, r); }
+function spriteHidden(g, T, alt) {
+  const m = Math.max(1.5, T * 0.05), r = T * 0.2;
+  tilePath(g, T, m, r);
+  const gr = g.createLinearGradient(0, m, 0, T - m);
+  gr.addColorStop(0, alt ? '#2b3a8c' : '#25327a'); gr.addColorStop(1, alt ? '#19235e' : '#141b4c');
+  g.fillStyle = gr; g.fill();
+  g.strokeStyle = CFG.color.tile;
+  g.globalAlpha = 0.22; g.lineWidth = 3; g.stroke();
+  g.globalAlpha = 0.85; g.lineWidth = 1.2; g.stroke();
+  g.globalAlpha = 1;
+  g.beginPath(); g.moveTo(m + r, m + T * 0.07); g.lineTo(T - m - r, m + T * 0.07);
+  g.strokeStyle = 'rgba(255,255,255,0.2)'; g.lineWidth = Math.max(1, T * 0.03); g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
+}
+function spriteOpen(g, T, tint) {
+  const m = Math.max(1, T * 0.04), r = T * 0.16;
+  tilePath(g, T, m, r);
+  g.fillStyle = tint || '#0a0e24'; g.fill();
+  g.strokeStyle = 'rgba(111,140,255,0.16)'; g.lineWidth = 1; g.stroke();
+}
+function spriteNumber(g, T, n) {
+  spriteOpen(g, T);
+  const col = NUM_COL[n], y = T / 2 + T * 0.04;
+  g.font = `800 ${Math.round(T * 0.58)}px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.globalAlpha = 0.22; g.strokeStyle = col; g.lineWidth = Math.max(3, T * 0.13); g.strokeText(String(n), T / 2, y);
+  g.globalAlpha = 1; g.fillStyle = col; g.fillText(String(n), T / 2, y);
+}
+// A little neon pennant on a pole
+function drawPennant(g, cx, cy, s, col = CFG.color.flag) {
+  const px = cx - s * 0.13, top = cy - s * 0.27, bot = cy + s * 0.25;
+  g.fillStyle = hexA(col, 0.3);
+  g.beginPath(); g.ellipse(px + s * 0.02, bot, s * 0.17, s * 0.05, 0, 0, TAU); g.fill();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(px + s * 0.03, top + s * 0.02); g.lineTo(px + s * 0.4, top + s * 0.14); g.lineTo(px + s * 0.03, top + s * 0.27); g.closePath();
+  g.globalAlpha = 0.3; g.strokeStyle = col; g.lineWidth = s * 0.1; g.stroke();
+  g.globalAlpha = 1; g.fillStyle = col; g.fill();
+  g.strokeStyle = '#f4f0ff'; g.lineWidth = Math.max(1.5, s * 0.055);
+  g.beginPath(); g.moveTo(px, bot); g.lineTo(px, top); g.stroke();
+  g.lineCap = 'butt'; g.lineJoin = 'miter';
+}
+// A friendly spiky orb (the mines). face: 'happy', 'sleepy' (a fizzled one) or 'oh' (surprised)
+function drawOrb(g, cx, cy, r, face) {
+  const sleepy = face === 'sleepy', col = sleepy ? '#a48ad6' : CFG.color.title;
+  g.globalAlpha = sleepy ? 0.16 : 0.22;
+  g.fillStyle = col; g.beginPath(); g.arc(cx, cy, r * 1.55, 0, TAU); g.fill();
+  g.globalAlpha = 1;
+  g.strokeStyle = col; g.lineCap = 'round'; g.lineWidth = Math.max(1.5, r * 0.26);
+  g.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + TAU / 16, c = Math.cos(a), s = Math.sin(a);
+    g.moveTo(cx + c * r * 0.9, cy + s * r * 0.9); g.lineTo(cx + c * r * 1.36, cy + s * r * 1.36);
+  }
+  g.stroke(); g.lineCap = 'butt';
+  g.fillStyle = sleepy ? '#d7c9ff' : '#ffd0ff';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + TAU / 16;
+    g.beginPath(); g.arc(cx + Math.cos(a) * r * 1.42, cy + Math.sin(a) * r * 1.42, Math.max(1, r * 0.13), 0, TAU); g.fill();
+  }
+  const body = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+  body.addColorStop(0, sleepy ? '#e2d6ff' : '#ffc9ff'); body.addColorStop(1, sleepy ? '#5a4886' : '#b3169f');
+  g.fillStyle = body; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill();
+  // cheeks, eyes and a smile
+  g.fillStyle = 'rgba(255,120,190,0.55)';
+  g.beginPath(); g.arc(cx - r * 0.56, cy + r * 0.22, r * 0.14, 0, TAU); g.arc(cx + r * 0.56, cy + r * 0.22, r * 0.14, 0, TAU); g.fill();
+  const ink = '#2a0630', ex = r * 0.33, ey = cy - r * 0.08;
+  g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = Math.max(1, r * 0.11); g.lineCap = 'round';
+  if (sleepy) {
+    g.beginPath(); g.arc(cx - ex, ey - r * 0.04, r * 0.13, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    g.beginPath(); g.arc(cx + ex, ey - r * 0.04, r * 0.13, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+  } else {
+    g.beginPath(); g.ellipse(cx - ex, ey, r * 0.1, r * 0.15, 0, 0, TAU); g.ellipse(cx + ex, ey, r * 0.1, r * 0.15, 0, 0, TAU); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(cx - ex + r * 0.03, ey - r * 0.05, r * 0.04, 0, TAU); g.arc(cx + ex + r * 0.03, ey - r * 0.05, r * 0.04, 0, TAU); g.fill();
+  }
+  g.beginPath();
+  if (face === 'oh') { g.arc(cx, cy + r * 0.32, r * 0.11, 0, TAU); g.stroke(); }
+  else g.arc(cx, cy + r * 0.12, r * (sleepy ? 0.16 : 0.24), 0.2 * Math.PI, 0.8 * Math.PI);
+  g.stroke(); g.lineCap = 'butt';
+}
+function drawSprite(g, i, T) {
+  if (i === SP.HID || i === SP.HID + 1) spriteHidden(g, T, i === SP.HID + 1);
+  else if (i === SP.OPEN) spriteOpen(g, T);
+  else if (i > SP.OPEN && i <= SP.OPEN + 8) spriteNumber(g, T, i - SP.OPEN);
+  else if (i === SP.FLAG || i === SP.FLAG + 1) { spriteHidden(g, T, i === SP.FLAG + 1); drawPennant(g, T / 2, T / 2, T); }
+  else if (i === SP.MINE) { spriteOpen(g, T); drawOrb(g, T / 2, T / 2, T * 0.22, 'happy'); }
+  else if (i === SP.FIZZ) {
+    spriteOpen(g, T, '#1a1233');
+    g.fillStyle = 'rgba(190,170,240,0.18)';
+    g.beginPath(); g.arc(T * 0.3, T * 0.26, T * 0.09, 0, TAU); g.arc(T * 0.42, T * 0.18, T * 0.07, 0, TAU); g.fill();
+    drawOrb(g, T / 2, T * 0.54, T * 0.19, 'sleepy');
+  } else if (i === SP.BOOM) { spriteOpen(g, T, '#3a0b3c'); drawOrb(g, T / 2, T / 2, T * 0.22, 'oh'); }
+  else if (i === SP.WRONG) {
+    spriteHidden(g, T, false);
+    g.globalAlpha = 0.45; drawPennant(g, T / 2, T / 2, T); g.globalAlpha = 1;
+    g.strokeStyle = CFG.color.warn; g.lineWidth = Math.max(2, T * 0.07); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(T * 0.3, T * 0.3); g.lineTo(T * 0.7, T * 0.7); g.moveTo(T * 0.7, T * 0.3); g.lineTo(T * 0.3, T * 0.7); g.stroke();
+    g.lineCap = 'butt';
+  }
+}
+function drawDeco(g, i, T) {
+  if (i === DECO.ORB) drawOrb(g, T / 2, T / 2, T * 0.27, 'happy');
+  else if (i === DECO.SLEEPY) drawOrb(g, T / 2, T / 2, T * 0.27, 'sleepy');
+  else drawPennant(g, T / 2, T / 2, T);
+}
+// A row of pictures, each T wide with a 2-unit gap so they never bleed into each other
+function buildSheet(set, T) {
+  const n = set.COUNT, L = layer((T + 2) * n, T);
+  for (let i = 0; i < n; i++) {
+    L.g.save(); L.g.translate(i * (T + 2), 0);
+    if (set === SP) drawSprite(L.g, i, T); else drawDeco(L.g, i, T);
+    L.g.restore();
+  }
+  return { c: L.c, T, rs };
+}
+// Copies picture i of a sheet to (x, y), size T x T (scaled by k around its middle)
+function blit(g, sheet, i, x, y, T, k = 1) {
+  const s = sheet.rs, st = (sheet.T + 2) * s, sw = sheet.T * s;
+  if (k === 1) g.drawImage(sheet.c, i * st, 0, sw, sw, x, y, T, T);
+  else { const d = T * k; g.drawImage(sheet.c, i * st, 0, sw, sw, x + (T - d) / 2, y + (T - d) / 2, d, d); }
+}
+
+// The menu backdrop: a dim, half-solved board across the whole screen
+function buildTitleArt() {
+  const L = layer(W, H), g = L.g;
+  g.drawImage(art.bg, 0, 0, W, H);
+  const cols = 20, rows = 12, T = 48, oy = -18, grid = gridFor(cols, rows);
+  const R = mulberry32(11), b = generate(grid, 38, 5 * cols + 4, R);
+  const know = new Int8Array(grid.n);
+  flood(grid, b.num, know, 5 * cols + 4);
+  for (let c = 0; c < grid.n; c++) if (!b.mine[c] && !b.num[c] && (c % cols) > 12 && R() < 0.5) flood(grid, b.num, know, c);
+  const sheet = buildSheet(SP, T);
+  g.globalAlpha = 0.34;
+  for (let c = 0; c < grid.n; c++) {
+    const x = (c % cols) * T, y = oy + ((c / cols) | 0) * T, alt = ((c % cols) + ((c / cols) | 0)) & 1;
+    let near = false;
+    for (let j = 0; j < grid.nbN[c]; j++) if (know[grid.nb[c * 8 + j]] === 1) near = true;
+    const i = know[c] === 1 ? SP.OPEN + b.num[c] : b.mine[c] && near && R() < 0.7 ? SP.FLAG + alt : SP.HID + alt;
+    blit(g, sheet, i, x, y, T);
+  }
+  g.globalAlpha = 1;
+  const shade = g.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 520);
+  shade.addColorStop(0, 'rgba(4,5,14,0.93)'); shade.addColorStop(0.6, 'rgba(4,5,14,0.78)'); shade.addColorStop(1, 'rgba(4,5,14,0.4)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  return L.c;
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {},
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 0.6);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  open(n)   { if (this.ok('open', 0.04)) { this.tone(560 + n * 45, 760 + n * 45, 0.07, 'sine', 0.05, 0, 0.004); this.noise(0.03, 0.012, 3000); } },
+  spread(k) { // an open area spreading: a quick rising run, longer for bigger areas
+    if (!this.ok('open', 0.04)) return;
+    const steps = clamp(2 + (k >> 3), 3, 6);
+    for (let i = 0; i < steps; i++) this.tone(NOTES[i], NOTES[i] * 1.01, 0.14, 'sine', 0.035, i * 0.05, 0.006);
+  },
+  flag()    { if (this.ok('flag', 0.04)) { this.tone(700, 980, 0.06, 'triangle', 0.045, 0, 0.004); this.tone(1320, 1320, 0.09, 'sine', 0.03, 0.045); } },
+  unflag()  { if (this.ok('flag', 0.04)) this.tone(640, 420, 0.08, 'triangle', 0.04, 0, 0.004); },
+  chord()   { if (this.ok('chord', 0.05)) { this.noise(0.12, 0.025, 2400, 0, 0.02); this.tone(620, 930, 0.1, 'sine', 0.04); } },
+  nope()    { if (this.ok('nope', 0.15)) { this.tone(330, 300, 0.07, 'sine', 0.045); this.tone(330, 300, 0.07, 'sine', 0.035, 0.09); } },
+  fizzle()  { if (this.ok('fizz', 0.2)) { this.noise(0.55, 0.045, 1600, 0, 0.04); this.tone(520, 200, 0.5, 'sine', 0.05, 0.02); } },
+  boom()    { if (this.ok('boom', 0.3)) { this.tone(300, 120, 0.45, 'sine', 0.1, 0, 0.006); this.noise(0.3, 0.05, 900); this.bell(392, 0.035, 0.3, 0.6); this.bell(329.63, 0.035, 0.5, 0.9); } },
+  orb()     { if (this.ok('orb', 0.05)) this.tone(900, 700, 0.07, 'sine', 0.022); },
+  hint()    { if (this.ok('hint', 0.1)) { this.bell(880, 0.04, 0, 0.45); this.bell(1174.66, 0.035, 0.09, 0.55); } },
+  win()     { if (this.ok()) [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => this.bell(f, 0.05, i * 0.09, 1.1)); },
+  sparkle() { if (this.ok('sparkle', 0.09)) this.tone(1800 + Math.random() * 900, 2400, 0.08, 'sine', 0.012); },
+  move()    { if (this.ok('move', 0.035)) this.tone(1100, 1100, 0.025, 'sine', 0.012); },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: gamepad + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const SOUND_BTN = { x: W - 112, y: 8, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 8, w: 44, h: 44 };
+const HINT_BTN = { x: W - 236, y: 10, w: 112, h: 40 };   // the Hint button in the top bar
+const TOUCH_HINT = { x: 43, y: H - 62, r: 34 };          // touch: Hint, bottom left
+const TOUCH_FLAG = { x: W - 43, y: H - 62, r: 34 };      // touch: Flag mode on or off, bottom right
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
+  taps: [],                // presses this frame: { x, y, alt (right button), touch, id, f (the finger) }
+  ups: [],                 // touch fingers lifted this frame: { id, f }
+  fingers: new Map(),      // touch fingers held down: id -> { x, y, sx, sy, hold, moved, fired, ui, tile }
+  pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  ls: { x: 0, y: 0, m: 0 },
+  reveal: false, flag: false, hint: false,
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.fingers.clear(); });
+    // Mouse, on the canvas: the left button opens a tile, the right button flags it.
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y, alt: e.button === 2, touch: false, id: -1 });
+      if (e.button === 0) this.mouse.clicked = true;
+      this.mouse.moved = true;
+      this.device = 'mouse';
+      Sfx.init();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      if (this.device !== 'pad') this.device = 'mouse';
+    });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Touch and pen, on the whole window so thumbs on the black bars beside the game still count.
+    // A tile acts when the finger lifts (a tap) or after a long hold, so every finger is tracked.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary && this.fingers.size) this.fingers.clear(); // a lost pointerup
+      const f = { x: p.x, y: p.y, sx: p.x, sy: p.y, hold: 0, moved: false, fired: false, ui: false, tile: -1 };
+      this.fingers.set(e.pointerId, f);
+      this.taps.push({ x: p.x, y: p.y, alt: false, touch: true, id: e.pointerId, f }); // f: even if it lifts this frame
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true; this.mouse.moved = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.fingers.get(e.pointerId), p = { x: 0, y: 0 };
+      if (!f || !this.toWorld(e, p)) return;
+      f.x = p.x; f.y = p.y;
+      if (Math.hypot(f.x - f.sx, f.y - f.sy) > Math.max(14, Geo.T * 0.45)) f.moved = true; // a slide, not a tap
+    });
+    const up = (e, lifted) => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.fingers.get(e.pointerId);
+      this.fingers.delete(e.pointerId);
+      if (f && lifted) this.ups.push({ id: e.pointerId, f });  // a cancelled touch does nothing
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', e => up(e, true));
+    addEventListener('pointercancel', e => up(e, false));
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys;
+    let reveal = P.has('Space') || P.has('Enter');
+    let flag = P.has('KeyF');
+    let hint = P.has('KeyH');
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.2, this.ls);
+      if (tap(0)) { reveal = true; select = true; }   // A: open a tile (or around a number), choose
+      if (tap(1)) { hint = true; back = true; }       // B: hint, back
+      if (tap(2) || tap(3)) flag = true;              // X or Y: flag
+      if (tap(9)) { pause = true; select = true; }
+      if (tap(8)) mute = true;
+      // D-pad or left stick moves one step per push, auto-repeat when held (quicker on the board).
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      const first = state === 'play' ? 0.26 : 0.35, every = state === 'play' ? 0.075 : 0.13;
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir) { this.stickHold += dt; if (this.stickHold > first) { this.stickHold = first - every; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || this.ls.m > 0 || dir) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.reveal = reveal; this.flag = flag; this.hint = hint;
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0; this.ups.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function onCircle(p, b, m = 18) { return Math.hypot(p.x - b.x, p.y - b.y) <= b.r + m; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  const p = Input.pad;
+  if (!p || !p.vibrationActuator || Input.device !== 'pad') return;
+  try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+}
+
+// ============================================================
+// Board logic: neighbours, the solver and the board maker
+// ============================================================
+// Every board can be solved by logic alone, starting from the first tile you open. The solver only
+// uses rules a person can follow: one number at a time, two numbers side by side, and the count of
+// mines left. A new board is made by placing the mines at random and keeping the first layout the
+// solver can finish. Hints use the same solver on what you can see.
+const grids = {};
+function gridFor(cols, rows) {
+  const k = cols + 'x' + rows;
+  if (grids[k]) return grids[k];
+  const n = cols * rows, nb = new Int16Array(n * 8), nbN = new Uint8Array(n);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const c = y * cols + x;
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if ((dx || dy) && xx >= 0 && xx < cols && yy >= 0 && yy < rows) nb[c * 8 + m++] = yy * cols + xx;
+    }
+    nbN[c] = m;
+  }
+  return (grids[k] = { cols, rows, n, nb, nbN });
+}
+// Scratch space for the solver, big enough for the largest board
+const MAXN = 20 * 12;
+const SV = {
+  know: new Int8Array(MAXN), stack: new Int16Array(MAXN), ci: new Int16Array(MAXN), cc: new Int16Array(MAXN),
+  un: new Uint8Array(MAXN), nd: new Int8Array(MAXN), ul: new Int16Array(MAXN * 8), stamp: new Int32Array(MAXN), stampN: 0, F: [],
+};
+function countNumbers(g, mine, num) {
+  for (let c = 0; c < g.n; c++) {
+    let k = 0;
+    for (let j = 0, o = c * 8; j < g.nbN[c]; j++) k += mine[g.nb[o + j]];
+    num[c] = k;
+  }
+}
+// know: 0 unknown, 1 open (its number is showing), 2 a known mine. Opens c, and around every 0.
+function flood(g, num, know, c) {
+  if (know[c] !== 0) return 0;
+  const st = SV.stack;
+  let sp = 0, opened = 0;
+  know[c] = 1; st[sp++] = c;
+  while (sp) {
+    const d = st[--sp];
+    opened++;
+    if (num[d]) continue;
+    for (let j = 0, o = d * 8; j < g.nbN[d]; j++) { const e = g.nb[o + j]; if (know[e] === 0) { know[e] = 1; st[sp++] = e; } }
+  }
+  return opened;
+}
+// Everything one rule can prove right now. Fills F with groups of five numbers:
+// tile, 1 if it is a mine (0 if safe), the rule (1 one number, 2 two numbers, 3 the mine count),
+// and the one or two numbers that prove it (-1 if none). Returns the rule used, or 0 if stuck.
+function findFacts(g, num, know, total, F) {
+  F.length = 0;
+  const n = g.n, nb = g.nb, nbN = g.nbN, cols = g.cols, rows = g.rows;
+  // 1. One number: its mines are all found (the rest are safe), or every hidden tile is a mine
+  for (let c = 0; c < n; c++) {
+    if (know[c] !== 1 || num[c] === 0) continue;
+    let u = 0, k = 0;
+    const o = c * 8, m = nbN[c];
+    for (let j = 0; j < m; j++) { const v = know[nb[o + j]]; if (v === 0) u++; else if (v === 2) k++; }
+    if (!u) continue;
+    const need = num[c] - k;
+    if (need === 0 || need === u) for (let j = 0; j < m; j++) { const d = nb[o + j]; if (know[d] === 0) F.push(d, need ? 1 : 0, 1, c, -1); }
+  }
+  if (F.length) return 1;
+  // 2. Two numbers that share hidden tiles: what one needs limits what the other can have
+  const S = SV;
+  let nc = 0;
+  for (let c = 0; c < n; c++) {
+    S.ci[c] = -1;
+    if (know[c] !== 1 || num[c] === 0) continue;
+    let u = 0, k = 0;
+    const o = c * 8, m = nbN[c];
+    for (let j = 0; j < m; j++) { const d = nb[o + j], v = know[d]; if (v === 0) S.ul[nc * 8 + u++] = d; else if (v === 2) k++; }
+    if (!u) continue;
+    S.ci[c] = nc; S.cc[nc] = c; S.un[nc] = u; S.nd[nc] = num[c] - k; nc++;
+  }
+  for (let ai = 0; ai < nc; ai++) {
+    const a = S.cc[ai], ua = S.un[ai], na = S.nd[ai], sv = ++S.stampN;
+    for (let j = 0; j < ua; j++) S.stamp[S.ul[ai * 8 + j]] = sv;
+    const ax = a % cols, ay = (a / cols) | 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      const y = ay + dy;
+      if (y < 0 || y >= rows) continue;
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = ax + dx;
+        if ((!dx && !dy) || x < 0 || x >= cols) continue;
+        const b = y * cols + x, bi = S.ci[b];
+        if (bi < 0) continue;
+        const ub = S.un[bi], nbb = S.nd[bi];
+        let inter = 0;
+        for (let j = 0; j < ub; j++) if (S.stamp[S.ul[bi * 8 + j]] === sv) inter++;
+        const onlyB = ub - inter;
+        if (!inter || !onlyB) continue;
+        // b's tiles outside a hold at least lo and at most hi mines
+        const lo = nbb - Math.min(na, inter), hi = nbb - Math.max(0, na - (ua - inter));
+        if (lo === onlyB || hi === 0) {
+          for (let j = 0; j < ub; j++) { const d = S.ul[bi * 8 + j]; if (S.stamp[d] !== sv) F.push(d, hi === 0 ? 0 : 1, 2, a, b); }
+        }
+      }
+    }
+  }
+  if (F.length) return 2;
+  // 3. The mine count: all found (every hidden tile is safe), or only mines are left
+  let unk = 0, km = 0;
+  for (let c = 0; c < n; c++) { if (know[c] === 0) unk++; else if (know[c] === 2) km++; }
+  const left = total - km;
+  if (unk && (left === 0 || left === unk)) {
+    for (let c = 0; c < n; c++) if (know[c] === 0) F.push(c, left ? 1 : 0, 3, -1, -1);
+    return 3;
+  }
+  return 0;
+}
+// Can the solver finish this layout from the first tile? (A first area bigger than maxOpen of the
+// safe tiles also says no, so there's always something left to work out.)
+function solvable(g, num, total, start, maxOpen = 1) {
+  const know = SV.know, F = SV.F, safe = g.n - total;
+  know.fill(0, 0, g.n);
+  let open = flood(g, num, know, start);
+  if (open > safe * maxOpen) return false;
+  for (let guard = 0; guard < 4 * g.n && open < safe; guard++) {
+    if (!findFacts(g, num, know, total, F)) return false;
+    for (let i = 0; i < F.length; i += 5) {
+      const c = F[i];
+      if (know[c] !== 0) continue;
+      if (F[i + 1]) know[c] = 2; else open += flood(g, num, know, c);
+    }
+  }
+  return open >= safe;
+}
+// A new layout. The first tile and its neighbours never hold a mine, so the first tap opens an area.
+function generate(g, total, start, rnd = Math.random, maxOpen = MAX_OPENING) {
+  const n = g.n, ban = new Uint8Array(n), pool = [];
+  ban[start] = 1;
+  for (let j = 0; j < g.nbN[start]; j++) ban[g.nb[start * 8 + j]] = 1;
+  for (let c = 0; c < n; c++) if (!ban[c]) pool.push(c);
+  total = Math.min(total, pool.length);
+  const mine = new Uint8Array(n), num = new Uint8Array(n);
+  let tries = 0;
+  for (;;) {
+    tries++;
+    mine.fill(0);
+    for (let i = 0; i < total; i++) {
+      const j = i + Math.floor(rnd() * (pool.length - i)), t = pool[i];
+      pool[i] = pool[j]; pool[j] = t; mine[pool[i]] = 1;
+    }
+    countNumbers(g, mine, num);
+    if (solvable(g, num, total, start, maxOpen) || tries >= 5000) break; // 5000 never happens; keeps the page safe
+  }
+  return { mine, num, tries };
+}
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let sizeIdx = clamp(Number(load(KEY + 'size', 0)) | 0, 0, SIZES.length - 1);
+let mode = MODES.includes(load(KEY + 'mode', 'gentle')) ? load(KEY + 'mode', 'gentle') : 'gentle';
+let showTimer = load(KEY + 'timer', '0') === '1';
+const cleared = { s: 0, m: 0, l: 0 };     // boards cleared, per size
+const bestTime = { s: 0, m: 0, l: 0 };    // fastest clear with the timer on, in seconds
+try { const o = JSON.parse(load(KEY + 'cleared', '{}')); for (const k in cleared) cleared[k] = Math.max(0, Number(o && o[k]) | 0); } catch (e) { /* ignore a broken save */ }
+try { const o = JSON.parse(load(KEY + 'best', '{}')); for (const k in bestTime) bestTime[k] = Math.max(0, Number(o && o[k]) || 0); } catch (e) { /* ignore a broken save */ }
+const toast = { text: '', t: 0 };
+let resultInfo = null;
+let saveInfo = null;      // the saved board, for Continue
+let armed = '';           // a menu choice waiting for a second press to confirm
+function showToast(text) { toast.text = text; toast.t = 2.2; }
+
+let menuSel = 0;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; armed = ''; }
+function pauseGame() { if (state !== 'play') return; saveBoard(); setState('paused'); Sfx.blip(); }
+function resumeGame() { state = 'play'; armed = ''; Sfx.blip(); }
+function toTitle() { saveBoard(); clearFx(); setState('title'); }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+function cycleSize(d) { sizeIdx = (sizeIdx + d + SIZES.length) % SIZES.length; save(KEY + 'size', sizeIdx); }
+function cycleMode() { mode = mode === 'gentle' ? 'classic' : 'gentle'; save(KEY + 'mode', mode); }
+function toggleTimer() { showTimer = !showTimer; save(KEY + 'timer', showTimer ? '1' : '0'); }
+function totalCleared() { return cleared.s + cleared.m + cleared.l; }
+
+// Where the board sits on screen
+const Geo = { cols: 9, rows: 9, T: 52, bx: 0, by: 0 };
+function setGeometry(S) {
+  const T = Math.min(Math.floor(AREA.w / S.cols), Math.floor(AREA.h / S.rows), MAX_TILE);
+  Geo.cols = S.cols; Geo.rows = S.rows; Geo.T = T;
+  Geo.bx = Math.round(W / 2 - (S.cols * T) / 2);
+  Geo.by = Math.round(AREA.y + (AREA.h - S.rows * T) / 2);
+  buildBoardArt();
+}
+// The sky, the top bar and the glowing frame around the board, drawn once per board size
+function buildBoardArt() {
+  if (!art.bg) return;
+  if (!art.tiles || art.tiles.T !== Geo.T || art.tiles.rs !== rs) art.tiles = buildSheet(SP, Geo.T);
+  const L = layer(W, H), g = L.g, T = Geo.T, bw = Geo.cols * T, bh = Geo.rows * T;
+  g.drawImage(art.bg, 0, 0, W, H);
+  const bar = g.createLinearGradient(0, 0, 0, 58);
+  bar.addColorStop(0, 'rgba(14,16,40,0.9)'); bar.addColorStop(1, 'rgba(14,16,40,0.3)');
+  g.fillStyle = bar; g.fillRect(0, 0, W, 58);
+  g.fillStyle = 'rgba(111,140,255,0.14)'; g.fillRect(0, 57, W, 1);
+  rr(g, Geo.bx - 7, Geo.by - 7, bw + 14, bh + 14, 14);
+  g.fillStyle = 'rgba(4,6,18,0.9)'; g.fill();
+  g.strokeStyle = CFG.color.tile;
+  g.globalAlpha = 0.12; g.lineWidth = 9; g.stroke();
+  g.globalAlpha = 0.3; g.lineWidth = 3.5; g.stroke();
+  g.globalAlpha = 0.8; g.lineWidth = 1.2; g.stroke();
+  g.globalAlpha = 1;
+  art.board = L.c;
+}
+function cellAt(x, y, slop = 0) {
+  const T = Geo.T, bw = Geo.cols * T, bh = Geo.rows * T;
+  if (x < Geo.bx - slop || x >= Geo.bx + bw + slop || y < Geo.by - slop || y >= Geo.by + bh + slop) return -1;
+  const cx = clamp(Math.floor((x - Geo.bx) / T), 0, Geo.cols - 1), cy = clamp(Math.floor((y - Geo.by) / T), 0, Geo.rows - 1);
+  return cy * Geo.cols + cx;
+}
+const tileX = c => Geo.bx + (c % Geo.cols) * Geo.T;
+const tileY = c => Geo.by + ((c / Geo.cols) | 0) * Geo.T;
+function gridDist(a, b) {
+  const cols = Geo.cols;
+  return Math.hypot((a % cols) - (b % cols), ((a / cols) | 0) - ((b / cols) | 0));
+}
+
+// The board being played. Tile states:
+const HID = 0, OPEN = 1, FLAG = 2, FIZZ = 3, BOOM = 4;
+const B = {
+  size: SIZES[0], mode: 'gentle', g: null, n: 0,
+  mine: null, num: null, st: null,
+  revAt: null,        // when each open tile appears (open areas spread out in a ripple)
+  popAt: null,        // when each flag or fizzle last changed, for a little bounce
+  started: false, start: -1, total: 0, safe: 0,
+  opened: 0, flags: 0, fizzles: 0, hints: 0, time: 0,
+  over: false, won: false, lost: false, overT: 0, boom: -1, from: -1, waveEnd: 0, shown: 0,
+  hint: null, cur: 0, flagMode: false, introT: 0, wobble: -1, wobT: 0, counted: false,
+};
+const OPENQ = new Int16Array(MAXN), OPEND = new Int16Array(MAXN), HINTK = new Int8Array(MAXN);
+
+function setupBoard(S, m) {
+  B.size = S; B.mode = m; B.g = gridFor(S.cols, S.rows); B.n = B.g.n;
+  B.total = S.mines; B.safe = B.n - S.mines;
+  B.mine = new Uint8Array(B.n); B.num = new Uint8Array(B.n); B.st = new Uint8Array(B.n);
+  B.revAt = new Float32Array(B.n); B.popAt = new Float32Array(B.n);
+  B.started = false; B.start = -1;
+  B.cur = (S.rows >> 1) * S.cols + (S.cols >> 1);
+  resetPlay();
+  setGeometry(S);
+}
+function resetPlay() {
+  B.st.fill(HID); B.revAt.fill(-9); B.popAt.fill(-9);
+  B.opened = 0; B.flags = 0; B.fizzles = 0; B.hints = 0; B.time = 0;
+  B.over = false; B.won = false; B.lost = false; B.overT = 0; B.boom = -1; B.from = -1; B.shown = 0;
+  B.hint = null; B.flagMode = false; B.introT = 0; B.wobble = -1; B.wobT = 0; B.counted = false;
+  floaters.length = 0;
+}
+function newBoard(S, m) {
+  clearSave(); clearFx();
+  setupBoard(S, m);
+  setState('play');
+}
+// The same mines again, with the first area already open
+function retryBoard() {
+  clearFx(); resetPlay();
+  const k = openFrom(B.start, B.start);
+  Sfx.spread(k);
+  setState('play');
+  saveBoard();
+}
+// The first tile opened decides where the mines can't be
+function begin(c) {
+  const res = generate(B.g, B.total, c);
+  B.mine.set(res.mine); B.num.set(res.num);
+  B.started = true; B.start = c; B.introT = 0;
+  if (B.hint && B.hint.free) B.hint = null;
+}
+
+// Opens tile c, and around every 0, in a ripple out from `from`. Wrong flags in an open area go.
+function openFrom(c, from) {
+  const g = B.g, st = B.st;
+  if (st[c] === OPEN || st[c] === FIZZ || st[c] === BOOM || B.mine[c]) return 0;
+  if (st[c] === FLAG) B.flags--;
+  let head = 0, tail = 0, opened = 0;
+  const base = Math.round(gridDist(c, from));
+  st[c] = OPEN; OPENQ[tail] = c; OPEND[tail++] = base;
+  while (head < tail) {
+    const d = OPENQ[head], dep = OPEND[head++];
+    B.revAt[d] = time + dep * RIPPLE;
+    opened++;
+    if (B.num[d]) continue;
+    for (let j = 0, o = d * 8; j < g.nbN[d]; j++) {
+      const e = g.nb[o + j], s = st[e];
+      if (s === HID || s === FLAG) {
+        if (s === FLAG) B.flags--;
+        st[e] = OPEN; OPENQ[tail] = e; OPEND[tail++] = dep + 1;
+      }
+    }
+  }
+  B.opened += opened;
+  return opened;
+}
+
+function actReveal(c) {
+  if (B.over || c < 0) return;
+  if (!B.started) begin(c);
+  const s = B.st[c];
+  if (s === OPEN) { chord(c); return; }
+  if (s === FLAG) { Sfx.nope(); B.wobble = c; B.wobT = 0.35; flagTip(); return; }
+  if (s !== HID) return;
+  if (B.mine[c]) { hitMine(c); afterAction(); return; }
+  const k = openFrom(c, c);
+  if (k > 1) Sfx.spread(k); else Sfx.open(B.num[c]);
+  afterAction();
+}
+function flagTip() {
+  if (usingTouch()) showToast(B.flagMode ? 'Tap again to take the flag off' : 'Hold the tile to take the flag off');
+  else if (usingPad()) { const N = padNames(); showToast(`Flagged: ${N.x} or ${N.y} takes the flag off`); }
+  else showToast(Input.device === 'mouse' ? 'Flagged: right-click takes the flag off' : 'Flagged: F takes the flag off');
+}
+// Pressing a number whose mines are all flagged opens the tiles around it
+function chord(c) {
+  const g = B.g, n = B.num[c];
+  if (!n) return;
+  let marks = 0, hidden = 0;
+  for (let j = 0, o = c * 8; j < g.nbN[c]; j++) {
+    const s = B.st[g.nb[o + j]];
+    if (s === FLAG || s === FIZZ || s === BOOM) marks++; else if (s === HID) hidden++;
+  }
+  if (!hidden) return;
+  if (marks !== n) {
+    B.wobble = c; B.wobT = 0.35; Sfx.nope();
+    if (marks < n) showToast(`This ${n} needs ${plural(n, 'flag')} around it first`);
+    else showToast(`Too many flags around this ${n}`);
+    return;
+  }
+  let opened = 0;
+  const hits = [];
+  for (let j = 0, o = c * 8; j < g.nbN[c]; j++) {
+    const e = g.nb[o + j];
+    if (B.st[e] !== HID) continue;
+    if (B.mine[e]) hits.push(e); else opened += openFrom(e, c);
+  }
+  if (opened) Sfx.chord();
+  for (const e of hits) if (!B.over) hitMine(e);
+  afterAction();
+}
+function hitMine(c) {
+  const cx = tileX(c) + Geo.T / 2, cy = tileY(c) + Geo.T / 2;
+  if (B.mode === 'gentle') {
+    B.st[c] = FIZZ; B.fizzles++; B.popAt[c] = time;
+    Sfx.fizzle(); puff(cx, cy);
+    floater(cx, cy - Geo.T * 0.3, 'fizzle', '#c9b6ff');
+    rumble(0.15, 0.3, 120);
+  } else {
+    B.st[c] = BOOM; B.over = true; B.lost = true; B.overT = 0; B.boom = c; B.hint = null; B.shown = 0;
+    B.popAt[c] = time;
+    // the other mines appear one by one, nearest first
+    let far = 0;
+    for (let i = 0; i < B.n; i++) if (B.mine[i]) far = Math.max(far, gridDist(i, c));
+    B.waveEnd = 0.35 + far * 0.07 + 1.1;
+    Sfx.boom(); sparks(cx, cy, 18, [CFG.color.title, '#ffd0ff', CFG.color.warn]);
+    rumble(0.5, 0.6, 260);
+    clearSave();
+  }
+}
+function actFlag(c) {
+  if (B.over || c < 0) return;
+  if (!B.started) { Sfx.nope(); showToast('Open any tile first: the first one is always safe'); return; }
+  const s = B.st[c];
+  if (s === HID) { B.st[c] = FLAG; B.flags++; B.popAt[c] = time; Sfx.flag(); rumble(0, 0.2, 40); }
+  else if (s === FLAG) { B.st[c] = HID; B.flags--; B.popAt[c] = time; Sfx.unflag(); }
+  else return;
+  afterAction();
+}
+function afterAction() {
+  const h = B.hint;
+  if (h && (h.free ? B.started : h.mine ? B.st[h.c] !== HID : B.st[h.c] === OPEN)) B.hint = null;
+  if (!B.over && B.started && B.opened >= B.safe) winBoard();
+  saveBoard();
+}
+function winBoard() {
+  B.over = true; B.won = true; B.hint = null;
+  // the wave starts once the last tiles have rippled open
+  let last = time;
+  for (let c = 0; c < B.n; c++) if (B.st[c] === OPEN) last = Math.max(last, B.revAt[c]);
+  B.overT = -(last - time) - 0.15;
+  let far = 0;
+  B.from = B.cur >= 0 && B.cur < B.n ? B.cur : B.start;
+  for (let c = 0; c < B.n; c++) {
+    far = Math.max(far, gridDist(c, B.from));
+    if (B.mine[c] && B.st[c] === HID) { B.st[c] = FLAG; B.flags++; B.popAt[c] = time + (last - time) + 0.1 + gridDist(c, B.from) / WAVE_SPEED; }
+  }
+  B.waveEnd = far / WAVE_SPEED + 1.0;
+  const id = B.size.id;
+  cleared[id]++;
+  save(KEY + 'cleared', JSON.stringify(cleared));
+  let best = false;
+  if (showTimer && (!bestTime[id] || B.time < bestTime[id])) { best = !!bestTime[id]; bestTime[id] = B.time; save(KEY + 'best', JSON.stringify(bestTime)); }
+  clearSave();
+  if (!B.counted) { B.counted = true; zuzuScore(1); }   // family leaderboard: one more board cleared
+  const rows = [['Tiles cleared', String(B.safe)], ['Hints used', String(B.hints)]];
+  if (B.mode === 'gentle') rows.push(['Fizzles', String(B.fizzles)]);
+  if (showTimer) rows.push(['Time', fmtTime(B.time) + (best ? '   ★ best' : '')]);
+  rows.push([`${B.size.label} boards cleared`, String(cleared[id])]);
+  resultInfo = { won: true, title: WIN_WORDS[(totalCleared() - 1) % WIN_WORDS.length], sub: `${B.size.name}  ·  ${MODE[B.mode].label}`, color: CFG.color.good, rows };
+}
+function lossInfo() {
+  resultInfo = {
+    won: false, title: 'Oops, a mine!', sub: 'Every mine is showing now. Have another go?', color: CFG.color.mine,
+    rows: [['Tiles cleared', `${B.opened} of ${B.safe}`], ['Hints used', String(B.hints)]],
+  };
+}
+function showResult() {
+  if (B.lost) lossInfo();
+  B.overT = Math.max(B.overT, B.waveEnd);
+  setState('result');
+}
+
+// ------------------------------------------------------------
+// Hints: one tile that logic proves safe or a mine, and why
+// ------------------------------------------------------------
+function askHint() {
+  if (B.over) return;
+  if (!B.started) {
+    const c = (Geo.rows >> 1) * Geo.cols + (Geo.cols >> 1);
+    B.hint = { c, mine: false, a: -1, b: -1, free: true, t: 0, text: 'Any tile is safe to start. Try one in the middle!' };
+    B.cur = c; Sfx.hint();
+    return;
+  }
+  if (B.hint) { B.cur = B.hint.c; B.hint.t = 0; Sfx.hint(); return; } // the same hint again: not counted twice
+  const h = findHint();
+  if (!h) { Sfx.nope(); showToast('No sure move found'); return; }
+  B.hints++; B.hint = h; B.cur = h.c;
+  Sfx.hint();
+  saveBoard();
+}
+// The solver works from what you can see: open numbers and fizzled mines (your flags are not trusted).
+// It reports the simplest step you haven't taken yet, nearest the cursor.
+function findHint() {
+  const g = B.g, know = HINTK, F = [];
+  for (let c = 0; c < B.n; c++) { const s = B.st[c]; know[c] = s === OPEN ? 1 : s === FIZZ || s === BOOM ? 2 : 0; }
+  for (let guard = 0; guard < B.n; guard++) {
+    const rule = findFacts(g, B.num, know, B.total, F);
+    if (!rule) return null;
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < F.length; i += 5) {
+      if (F[i + 1] && B.st[F[i]] === FLAG) continue;            // a mine you've already flagged
+      const d = gridDist(F[i], B.cur) + (F[i + 1] ? 0.5 : 0);   // safe tiles first, nearest the cursor
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) return hintText(F[best], !!F[best + 1], rule, F[best + 3], F[best + 4], know);
+    for (let i = 0; i < F.length; i += 5) know[F[i]] = 2;        // every step left was a flagged mine
+  }
+  return null;
+}
+function hintText(c, mine, rule, a, b, know) {
+  const g = B.g;
+  let text;
+  if (rule === 1) {
+    const n = B.num[a];
+    let u = 0, k = 0;
+    for (let j = 0, o = a * 8; j < g.nbN[a]; j++) { const v = know[g.nb[o + j]]; if (v === 0) u++; else if (v === 2) k++; }
+    const all = u === 2 ? 'both' : `all ${u}`;
+    if (!mine) text = n === 1 ? 'This 1 already has its mine, so this tile is safe.' : n === 2 ? 'This 2 already has both its mines, so this tile is safe.' : `This ${n} already has all ${n} of its mines: this tile is safe.`;
+    else if (!k) text = n === 1 ? 'This 1 touches just one hidden tile: a mine.' : `This ${n} touches just ${n} hidden tiles: ${n === 2 ? 'both' : 'all'} are mines.`;
+    else text = u === 1 ? `This ${n} needs one more mine: only this tile is left.` : `This ${n} needs ${u} more mines: ${all} hidden tiles here.`;
+  } else if (rule === 2) {
+    const na = B.num[a], nb = B.num[b];
+    text = mine ? `The ${nb} needs more mines than it shares with the ${na}: a mine.` : `The ${nb} shares all its mines with the ${na}: this is safe.`;
+  } else text = mine ? 'Only mines are left under the hidden tiles.' : 'Every mine is found, so the hidden tiles are safe.';
+  return { c, mine, a, b, rule, text, t: 0, free: false };
+}
+
+// ------------------------------------------------------------
+// Saving the board in progress, so Continue works after leaving
+// ------------------------------------------------------------
+function saveBoard() {
+  if (!B.started || B.over || !B.st) return;
+  const mines = [];
+  for (let c = 0; c < B.n; c++) if (B.mine[c]) mines.push(c);
+  let st = '';
+  for (let c = 0; c < B.n; c++) st += B.st[c];
+  save(KEY + 'board', JSON.stringify({ v: 1, size: B.size.id, mode: B.mode, start: B.start, mines, st, hints: B.hints, time: Math.floor(B.time), cur: B.cur }));
+  saveInfo = { size: B.size, mode: B.mode, opened: B.opened, safe: B.safe };
+}
+function clearSave() { drop(KEY + 'board'); saveInfo = null; }
+// Reads and checks the saved board; anything odd means "no save".
+function readSave() {
+  let d;
+  try { d = JSON.parse(load(KEY + 'board', 'null')); } catch (e) { return null; }
+  if (!d || typeof d !== 'object' || d.v !== 1 || !MODES.includes(d.mode)) return null;
+  const S = SIZES.find(s => s.id === d.size);
+  if (!S) return null;
+  const n = S.cols * S.rows;
+  if (!Array.isArray(d.mines) || d.mines.length !== S.mines || typeof d.st !== 'string' || d.st.length !== n || !/^[0-3]+$/.test(d.st)) return null;
+  const mine = new Uint8Array(n);
+  for (const c of d.mines) { if (!Number.isInteger(c) || c < 0 || c >= n || mine[c]) return null; mine[c] = 1; }
+  if (!Number.isInteger(d.start) || d.start < 0 || d.start >= n || mine[d.start] || d.st[d.start] !== '1') return null;
+  let opened = 0, flags = 0, fizz = 0;
+  for (let c = 0; c < n; c++) {
+    const s = +d.st[c];
+    if (s === OPEN) { if (mine[c]) return null; opened++; }
+    else if (s === FIZZ) { if (!mine[c]) return null; fizz++; }
+    else if (s === FLAG) flags++;
+  }
+  if (opened >= n - S.mines || (d.mode === 'classic' && fizz)) return null;
+  const cur = Number.isInteger(d.cur) && d.cur >= 0 && d.cur < n ? d.cur : 0;
+  return { S, mode: d.mode, mine, st: d.st, start: d.start, opened, flags, fizz, hints: Math.max(0, Number(d.hints) | 0), time: Math.max(0, Number(d.time) || 0), cur };
+}
+function continueSaved() {
+  const d = readSave();
+  if (!d) { clearSave(); showToast('That board could not be loaded'); return; }
+  clearFx();
+  setupBoard(d.S, d.mode);
+  B.mine.set(d.mine); countNumbers(B.g, B.mine, B.num);
+  for (let c = 0; c < B.n; c++) B.st[c] = +d.st[c];
+  B.started = true; B.start = d.start; B.opened = d.opened; B.flags = d.flags; B.fizzles = d.fizz;
+  B.hints = d.hints; B.time = d.time; B.cur = d.cur;
+  setState('play');
+}
+
+// ============================================================
+// Effects: sparks, puffs and little floating words
+// ============================================================
+const parts = new Pool(LOW_RES ? 140 : 260, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 300 }));
+const floaters = [];
+function sparks(x, y, n, cols) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(70, 260);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, life: rand(0.35, 0.8), max: 0.8, color: cols[i % cols.length], size: rand(2, 4), g: 420 });
+  }
+}
+function puff(x, y) { // a soft, slow cloud for a fizzled mine
+  for (let i = 0; i < 14; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(15, 55);
+    Object.assign(p, { x: x + Math.cos(a) * 6, y: y + Math.sin(a) * 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: rand(0.6, 1.1), max: 1.1, color: i % 3 ? '#b9a6ef' : '#ffd0ff', size: rand(3, 6), g: -20 });
+  }
+}
+function floater(x, y, text, color) { if (floaters.length < 6) floaters.push({ x, y, text, color, t: 0 }); }
+function clearFx() { parts.clear(); floaters.length = 0; }
+function updateFx(dt) {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 0.8; p.vy *= 1 - dt * 0.8;
+  }
+  for (let i = floaters.length - 1; i >= 0; i--) if ((floaters[i].t += dt) > 1.2) floaters.splice(i, 1);
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Soft pops and chimes on or off.' }; }
+function titleItems() {
+  const S = SIZES[sizeIdx], items = [];
+  if (saveInfo) items.push({ id: 'continue', label: 'Continue', hint: `${saveInfo.size.name}, ${MODE[saveInfo.mode].label}: ${saveInfo.opened} of ${saveInfo.safe} tiles cleared.` });
+  const sure = armed === 'new';
+  items.push({ id: 'new', label: sure ? 'New board: sure?' : 'New board', warn: sure,
+    hint: sure ? 'Press again to replace your saved board.' : `A fresh ${S.label.toLowerCase()} board in ${MODE[mode].label} mode.` });
+  items.push({ id: 'size', label: 'Size', value: S.label, cycle: d => cycleSize(d),
+    hint: `${S.name}: ${S.cols} × ${S.rows} tiles, ${S.mines} mines.${cleared[S.id] ? `  Cleared ${cleared[S.id]}.` : ''}${showTimer && bestTime[S.id] ? `  Best ${fmtTime(bestTime[S.id])}.` : ''}` });
+  items.push({ id: 'mode', label: 'Mode', value: MODE[mode].label, cycle: () => cycleMode(), hint: MODE[mode].sub });
+  items.push({ id: 'timer', label: 'Timer', value: showTimer ? 'On' : 'Off', cycle: () => toggleTimer(), hint: showTimer ? 'A quiet clock shows while you play.' : 'No clock: take all the time you like.' });
+  items.push({ id: 'howto', label: 'How to Play', hint: 'Controls, numbers and tips.' });
+  items.push(soundItem());
+  items.push({ id: 'games', label: 'All Games', hint: 'Back to the game picker.' });
+  return items;
+}
+function pauseItems() {
+  const items = [{ id: 'resume', label: 'Resume', hint: 'Back to the board.' }];
+  if (B.started) {
+    const sure = armed === 'over';
+    items.push({ id: 'over', label: sure ? 'Start over: sure?' : 'Start this board over', warn: sure,
+      hint: sure ? 'Press again: the same mines, from the beginning.' : 'The same mines, with only the first area open.' });
+  }
+  const sure = armed === 'new';
+  items.push({ id: 'new', label: sure ? 'New board: sure?' : 'New board', warn: sure,
+    hint: sure ? 'Press again to leave this board for a fresh one.' : `A fresh ${B.size.label.toLowerCase()} board in ${MODE[B.mode].label} mode.` });
+  items.push(soundItem());
+  items.push({ id: 'quit', label: 'Quit to menu', hint: B.started ? 'Your board is saved. Pick Continue to come back to it.' : 'Back to the main menu.' });
+  return items;
+}
+function resultItems() {
+  if (resultInfo.won) return [{ id: 'new', label: 'New board' }, { id: 'menu', label: 'Main menu' }];
+  return [{ id: 'retry', label: 'Try this board again' }, { id: 'new', label: 'New board' }, { id: 'menu', label: 'Main menu' }];
+}
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n) menuSel = 0;
+  const before = menuSel;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  if (menuSel !== before) armed = '';
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  switch (state) {
+    case 'title': {
+      const id = menuInput(titleItems());
+      if (id === 'continue') continueSaved();
+      else if (id === 'new') { if (saveInfo && armed !== 'new') armed = 'new'; else newBoard(SIZES[sizeIdx], mode); }
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'howto'); Sfx.blip(); }
+      break;
+    case 'play':
+      if (Input.pause) { pauseGame(); break; }
+      updatePlay(dt);
+      break;
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 6))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 6))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'over') { if (armed !== 'over') armed = 'over'; else retryBoard(); }
+      else if (id === 'new') { if (B.started && armed !== 'new') armed = 'new'; else newBoard(B.size, B.mode); }
+      else if (id === 'quit') toTitle();
+      break;
+    }
+    case 'result':
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'retry') retryBoard();
+        else if (id === 'new') newBoard(B.size, B.mode);
+        else if (id === 'menu' || Input.back) toTitle();
+      }
+      break;
+  }
+}
+
+function toggleFlagMode() {
+  B.flagMode = !B.flagMode;
+  Sfx.tick();
+  showToast(B.flagMode ? 'Flag mode: a tap places a flag' : 'Flag mode off: a tap opens a tile');
+}
+// Touch: a tap opens, a hold flags (the other way round in flag mode). A tap on a number opens around it.
+function touchAct(c, long) {
+  if (B.st[c] === OPEN) { if (!long) actReveal(c); return; }
+  if (long !== B.flagMode && B.started) actFlag(c); else actReveal(c);
+}
+const mineDelay = c => 0.35 + gridDist(c, B.boom) * 0.07;
+
+function updatePlay(dt) {
+  const I = Input;
+  B.introT += dt;
+  if (B.wobT > 0) B.wobT -= dt;
+  if (B.hint) B.hint.t += dt;
+  if (B.started && !B.over) B.time += dt;
+  // Buttons first, then presses on the board
+  for (const t of I.taps) {
+    const f = t.f || null;
+    if (inRect(t, padRect(PAUSE_BTN, 6))) { if (f) f.ui = true; pauseGame(); return; }
+    if (inRect(t, padRect(SOUND_BTN, 6))) { if (f) f.ui = true; toggleSound(); continue; }
+    if (t.touch ? onCircle(t, TOUCH_HINT) : inRect(t, HINT_BTN)) { if (f) f.ui = true; askHint(); continue; }
+    if (t.touch && onCircle(t, TOUCH_FLAG)) { if (f) f.ui = true; toggleFlagMode(); continue; }
+    if (B.over) { if (f) f.ui = true; if (B.overT > 0.6) { showResult(); return; } continue; }
+    const c = cellAt(t.x, t.y, t.touch ? 12 : 0);
+    if (c < 0) { if (f) f.ui = true; continue; }
+    B.cur = c;
+    if (t.touch) { if (f) f.tile = c; continue; }  // touch acts when the finger lifts, or after a hold
+    if (t.alt) actFlag(c); else actReveal(c);
+  }
+  // Touch: hold to flag, lift to open
+  for (const f of I.fingers.values()) {
+    if (f.ui || f.tile < 0 || f.fired || f.moved || B.over) continue;
+    f.hold += dt;
+    if (f.hold >= LONG_PRESS) { f.fired = true; touchAct(f.tile, true); }
+  }
+  for (const u of I.ups) {
+    const f = u.f;
+    if (!f.ui && f.tile >= 0 && !f.fired && !f.moved && !B.over) touchAct(f.tile, false);
+  }
+  // The mouse points at a tile
+  if (I.device === 'mouse' && I.mouse.moved) { const c = cellAt(I.mouse.x, I.mouse.y); if (c >= 0) B.cur = c; }
+  // Keyboard and controller: move the cursor, open, flag, hint
+  if (!B.over) {
+    const cols = Geo.cols, x = B.cur % cols, y = (B.cur / cols) | 0;
+    const nx = clamp(x + (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0), 0, cols - 1);
+    const ny = clamp(y + (I.navDown ? 1 : 0) - (I.navUp ? 1 : 0), 0, Geo.rows - 1);
+    if (nx !== x || ny !== y) { B.cur = ny * cols + nx; Sfx.move(); }
+    if (I.reveal) actReveal(B.cur);
+    if (I.flag) actFlag(B.cur);
+    if (I.hint) askHint();
+  } else if ((I.reveal || I.select || I.hint) && B.overT > 0.6) { showResult(); return; }
+  // The end of a round: a wave of light, or the mines appearing one by one
+  if (B.over) {
+    const was = B.overT;
+    B.overT += dt;
+    if (B.won && B.overT > 0) {
+      if (was <= 0) Sfx.win();
+      const front = B.overT * WAVE_SPEED;
+      for (let k = 0; k < 3; k++) {
+        const c = (Math.random() * B.n) | 0;
+        if (Math.abs(gridDist(c, B.from) - front) < 0.7) {
+          sparks(tileX(c) + Geo.T / 2, tileY(c) + Geo.T / 2, 4, [WAVE_COLS[k], '#ffffff']);
+          Sfx.sparkle();
+        }
+      }
+    }
+    if (B.lost) {
+      let shown = 0;
+      for (let c = 0; c < B.n; c++) if (B.mine[c] && c !== B.boom && B.st[c] !== FLAG && B.overT >= mineDelay(c)) shown++;
+      if (shown > B.shown) { B.shown = shown; Sfx.orb(); }
+    }
+    if (B.overT >= B.waveEnd) showResult();
+  }
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the busy backdrop
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.95)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? 'rgba(255,64,255,0.16)' : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+// Fits a line of text into maxW by shrinking it, down to 11px
+function fitFont(s, weight, size, maxW) {
+  ctx.font = `${weight} ${size}px ${SANS}`;
+  const w = ctx.measureText(s).width;
+  if (w <= maxW) return size;
+  return Math.max(11, Math.floor(size * maxW / w));
+}
+
+// ============================================================
+// Rendering: the board
+// ============================================================
+function drawTiles() {
+  const T = Geo.T, cols = Geo.cols, sheet = art.tiles, lost = B.lost;
+  for (let c = 0; c < B.n; c++) {
+    let x = Geo.bx + (c % cols) * T, k = 1;
+    const y = Geo.by + ((c / cols) | 0) * T, alt = ((c % cols) + ((c / cols) | 0)) & 1, s = B.st[c];
+    let i = SP.HID + alt;
+    if (s === OPEN) {
+      const age = time - B.revAt[c];
+      if (age >= 0) { i = SP.OPEN + B.num[c]; if (age < 0.18) k = 0.6 + 0.4 * ease(age / 0.18); }
+    } else if (s === FLAG) {
+      const age = time - B.popAt[c];
+      if (age >= 0) { i = SP.FLAG + alt; if (age < 0.22) k = 1 + 0.22 * Math.sin((age / 0.22) * Math.PI); }
+      if (lost && !B.mine[c] && B.overT > 0.5) { i = SP.WRONG; k = 1; }
+    } else if (s === FIZZ) {
+      i = SP.FIZZ;
+      const age = time - B.popAt[c];
+      if (age < 0.3) k = 0.5 + 0.5 * ease(Math.max(0, age) / 0.3);
+    } else if (s === BOOM) {
+      i = SP.BOOM;
+      const age = time - B.popAt[c];
+      if (age < 0.25) k = 1.3 - 0.3 * ease(Math.max(0, age) / 0.25);
+    } else if (lost && B.mine[c]) {
+      const age = B.overT - mineDelay(c);
+      if (age >= 0) { i = SP.MINE; if (age < 0.22) k = 0.5 + 0.5 * ease(age / 0.22); }
+    }
+    if (c === B.wobble && B.wobT > 0) x += Math.sin(B.wobT * 50) * 3 * (B.wobT / 0.35);
+    if (k < 1) { ctx.globalAlpha = k; blit(ctx, sheet, i, x, y, T, k); ctx.globalAlpha = 1; }
+    else blit(ctx, sheet, i, x, y, T, k);
+  }
+}
+// The winning wave of light, rolling out from the last tile you opened
+function drawWave() {
+  if (!B.won || B.overT <= 0) return;
+  const front = B.overT * WAVE_SPEED, T = Geo.T;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let c = 0; c < B.n; c++) {
+    const d = gridDist(c, B.from), k = 1 - Math.abs(d - front) / 2;
+    if (k <= 0) continue;
+    const col = WAVE_COLS[Math.floor(d / 1.5) % WAVE_COLS.length], x = tileX(c), y = tileY(c);
+    ctx.globalAlpha = k * k * 0.4;
+    ctx.fillStyle = col; ctx.fillRect(x + 3, y + 3, T - 6, T - 6);
+    ctx.globalAlpha = k;
+    rrPath(x + 2, y + 2, T - 4, T - 4, T * 0.18); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+// A hint: the tile glows (green: safe, pink: a mine) and the numbers that prove it are outlined
+function drawHintMarks() {
+  const h = B.hint;
+  if (!h || B.over) return;
+  const T = Geo.T, C = CFG.color, pulse = 0.5 + 0.5 * Math.sin(time * 5);
+  for (const s of [h.a, h.b]) {
+    if (s < 0) continue;
+    rrPath(tileX(s) + 1.5, tileY(s) + 1.5, T - 3, T - 3, T * 0.18);
+    ctx.globalAlpha = 0.9; glowStroke(C.warn, 2); ctx.globalAlpha = 1;
+  }
+  const col = h.mine ? C.mine : C.good, cx = tileX(h.c) + T / 2, cy = tileY(h.c) + T / 2;
+  const grow = h.t < 0.3 ? 1 + (1 - ease(h.t / 0.3)) * 0.8 : 1;
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(grow, grow);
+  rrPath(-T / 2 + 1, -T / 2 + 1, T - 2, T - 2, T * 0.2);
+  ctx.fillStyle = hexA(col, 0.12 + 0.14 * pulse); ctx.fill();
+  glowStroke(col, 2 + pulse * 1.2);
+  ctx.restore();
+  if (B.st[h.c] === OPEN) return;
+  ctx.globalAlpha = 0.75 + 0.25 * pulse;
+  if (h.mine) { ctx.globalAlpha = 0.45 + 0.3 * pulse; blit(ctx, art.deco, DECO.ORB, cx - T * 0.45, cy - T * 0.45, T * 0.9); } // a mine hides here
+  else {
+    ctx.beginPath(); ctx.moveTo(cx - T * 0.17, cy + T * 0.01); ctx.lineTo(cx - T * 0.04, cy + T * 0.14); ctx.lineTo(cx + T * 0.2, cy - T * 0.14);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; glowStroke(col, Math.max(2.5, T * 0.08)); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  }
+  ctx.globalAlpha = 1;
+}
+function drawCursor() {
+  const dev = Input.device;
+  if (B.over || dev === 'touch' || B.cur < 0) return;
+  if (dev === 'mouse' && cellAt(Input.mouse.x, Input.mouse.y) !== B.cur) return;
+  const T = Geo.T, x = tileX(B.cur), y = tileY(B.cur), mouse = dev === 'mouse';
+  rrPath(x + 1, y + 1, T - 2, T - 2, T * 0.2);
+  if (mouse) { ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill(); }
+  ctx.globalAlpha = mouse ? 0.55 : 0.8 + 0.2 * Math.sin(time * 6);
+  glowStroke('#ffffff', mouse ? 1.5 : 2.4);
+  ctx.globalAlpha = 1;
+}
+// Touch: a ring fills while a finger holds a tile; when it's full, the tile gets its flag
+function drawHoldRings() {
+  for (const f of Input.fingers.values()) {
+    if (f.ui || f.tile < 0 || f.fired || f.moved || f.hold < 0.08 || B.over || B.st[f.tile] === OPEN) continue;
+    const k = clamp((f.hold - 0.08) / (LONG_PRESS - 0.08), 0, 1), T = Geo.T;
+    const cx = tileX(f.tile) + T / 2, cy = tileY(f.tile) + T / 2, r = Math.max(T * 0.78, 30);
+    const col = !B.flagMode && B.started ? CFG.color.flag : CFG.color.accent;
+    ctx.globalAlpha = 0.22 * k; ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, TAU); ctx.fillStyle = col; ctx.fill();
+    ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + k * TAU);
+    ctx.lineCap = 'round'; glowStroke(col, 3.5); ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ============================================================
+// Rendering: HUD, touch controls and messages
+// ============================================================
+function controlHint() {
+  const N = padNames();
+  switch (Input.device) {
+    case 'pad': return `${N.a}: open   ·   ${N.x} or ${N.y}: flag   ·   ${N.b}: hint   ·   ${N.a} on a number: open around it`;
+    case 'mouse': return 'Click: open   ·   right-click: flag   ·   click a number to open around it';
+    case 'touch': return 'Tap: open   ·   hold: flag   ·   tap a number to open around it';
+    default: return 'Space: open   ·   F: flag   ·   H: hint   ·   Space on a number: open around it';
+  }
+}
+function drawHUD() {
+  const C = CFG.color;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  blit(ctx, art.deco, DECO.ORB, 10, 9, 40);
+  const left = B.total - B.flags - B.fizzles - (B.boom >= 0 ? 1 : 0), ls = String(left);
+  text(ls, 54, 31, `800 26px ${MONO}`, left < 0 ? C.warn : C.text);
+  let x = 54 + ctx.measureText(ls).width + 7;
+  text('left', x, 34, `600 13px ${SANS}`, C.dim);
+  x += ctx.measureText('left').width + 18;
+  if (B.mode === 'gentle' && B.fizzles) {
+    blit(ctx, art.deco, DECO.SLEEPY, x - 6, 13, 32);
+    const s = plural(B.fizzles, 'fizzle');
+    text(s, x + 26, 32, `600 14px ${SANS}`, '#c9b6ff');
+    x += 26 + ctx.measureText(s).width + 16;
+  }
+  if (showTimer) {
+    ctx.beginPath(); ctx.arc(x + 8, 31, 7, 0, TAU); ctx.moveTo(x + 8, 31); ctx.lineTo(x + 8, 26.5); ctx.moveTo(x + 8, 31); ctx.lineTo(x + 11.5, 31);
+    ctx.strokeStyle = C.dim; ctx.lineWidth = 1.6; ctx.stroke();
+    const s = fmtTime(B.time);
+    text(s, x + 21, 32, `700 17px ${MONO}`, C.dim);
+    x += 21 + ctx.measureText(s).width + 16;
+  }
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+  const touch = usingTouch();
+  if (!touch) drawHintButton();
+  // The middle of the bar: the hint's reason, how to start, the controls, or the board's name
+  let msg, col = C.dim, weight = 600;
+  if (B.hint && !B.over) { msg = B.hint.text; col = B.hint.mine ? C.mine : C.good; weight = 700; }
+  else if (B.won) msg = '';   // the leaderboard's note may show up here; the wave says the rest
+  else if (B.lost) { msg = 'Oops, a mine!'; col = C.mine; weight = 800; }
+  else if (!B.started) { msg = 'Open any tile to start: the first one is always safe.'; col = C.text; }
+  else if (B.introT < 7) msg = controlHint();
+  else msg = `${B.size.name}   ·   ${MODE[B.mode].label}`;
+  const lx = x, rx = (touch ? SOUND_BTN.x : HINT_BTN.x) - 14, size = fitFont(msg, weight, 15, rx - lx);
+  const w = ctx.measureText(msg).width * (size / 15);
+  ctx.textAlign = 'center';
+  text(msg, clamp(W / 2, lx + w / 2, rx - w / 2), 31, `${weight} ${size}px ${SANS}`, col);
+}
+function drawHintButton() {
+  const r = HINT_BTN, C = CFG.color, hover = Input.device === 'mouse' && inRect(Input.mouse, r), live = !B.over;
+  rrPath(r.x, r.y, r.w, r.h, r.h / 2);
+  ctx.fillStyle = hover ? hexA(C.good, 0.16) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = !live ? 0.3 : hover || B.hint ? 1 : 0.6; glowStroke(C.good, 1.3);
+  const key = usingPad() ? padNames().b : Input.device === 'kb' ? 'H' : '';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (key) {
+    rrPath(r.x + 10, r.y + 9, 26, 22, 7); ctx.fillStyle = hexA(C.good, 0.18); ctx.fill();
+    text(key, r.x + 23, r.y + 20.5, `800 13px ${SANS}`, C.good);
+    text('Hint', r.x + 70, r.y + 20.5, `700 16px ${SANS}`, C.text);
+  } else text('Hint', r.x + r.w / 2, r.y + 20.5, `700 16px ${SANS}`, C.text);
+  ctx.globalAlpha = 1;
+}
+function roundButton(b, col, on, label) {
+  ctx.globalAlpha = on ? 0.3 : 0.12;
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fillStyle = col; ctx.fill();
+  ctx.globalAlpha = on ? 1 : 0.7; glowStroke(col, on ? 2.6 : 1.6);
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(label, b.x, b.y + b.r * 0.5, `800 11px ${SANS}`, on ? CFG.color.text : CFG.color.dim);
+}
+function drawTouchControls() {
+  if (!usingTouch() || state !== 'play' || B.over) return;
+  const C = CFG.color, h = TOUCH_HINT, f = TOUCH_FLAG;
+  roundButton(h, C.good, !!B.hint, 'HINT');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('?', h.x, h.y - 6, `800 28px ${SANS}`, C.good);
+  roundButton(f, C.flag, B.flagMode, B.flagMode ? 'FLAG ON' : 'FLAG');
+  blit(ctx, art.deco, DECO.PENNANT, f.x - 22, f.y - 30, 44);
+}
+function drawFloaters() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters) {
+    ctx.globalAlpha = clamp((1.2 - f.t) * 2.5, 0, 1);
+    shadowText(f.text, f.x, f.y - f.t * 30, `800 16px ${SANS}`, f.color);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParts() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+function renderPlay() {
+  ctx.drawImage(art.board, 0, 0, W, H);
+  drawTiles();
+  drawWave();
+  drawHintMarks();
+  drawCursor();
+  drawHoldRings();
+  drawHUD();
+  drawTouchControls();
+  drawFloaters();
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 52) {
+  menuRects.length = 0;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = 360, h = 36, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = 'rgba(255,64,255,0.12)'; ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = it.warn ? C.warn : sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      text(it.label, W / 2 - 74, y, `700 19px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, W / 2 + 84, y, `700 15px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// A few friendly orbs drift around the menu
+const TITLE_ORBS = [[92, 176, 50, 0], [872, 140, 40, 1], [126, 430, 36, 2], [846, 404, 54, 3], [212, 66, 26, 4], [760, 486, 28, 5]];
+function drawTitleOrbs() {
+  for (const [x, y, s, i] of TITLE_ORBS) {
+    ctx.save();
+    ctx.translate(x + Math.sin(time * 0.5 + i * 1.7) * 8, y + Math.sin(time * 0.8 + i) * 7);
+    ctx.rotate(Math.sin(time * 0.4 + i) * 0.25);
+    ctx.globalAlpha = 0.5;
+    blit(ctx, art.deco, i === 4 ? DECO.SLEEPY : DECO.ORB, -s, -s, s * 2);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawTitle() {
+  ctx.drawImage(art.title, 0, 0, W, H);
+  drawTitleOrbs();
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('NEON MINES', W / 2, 56, `800 60px ${SANS}`, C.title);
+  text('a calm logic puzzle: every board can be solved without guessing', W / 2, 96, `500 15px ${SANS}`, C.dim);
+  const items = titleItems(), gap = items.length > 7 ? 35 : 38, y0 = 140;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, pad = Input.pad;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Boards cleared ${totalCleared()}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  ctx.drawImage(art.title, 0, 0, W, H);
+  overlay(0.72);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 38, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Move the cursor', 'Stick or D-pad', 'Arrows or WASD', 'Point', '—'],
+    ['Open a tile', N.a, 'Space or Enter', 'Left click', 'Tap'],
+    ['Flag a tile', `${N.x} or ${N.y}`, 'F', 'Right click', 'Hold, or FLAG mode'],
+    ['Open around a number', `${N.a} on the number`, 'Space on it', 'Click the number', 'Tap the number'],
+    ['Hint', N.b, 'H', 'Hint button', 'HINT button'],
+    ['Pause', N.start, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+  ];
+  const cx = [196, 214, 372, 524, 692], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 66, (cx[active + 2] || 860) - cx[active + 1] - 4, 28 + rows.length * 22 + 6, 12);
+  ctx.fillStyle = 'rgba(255,64,255,0.08)'; ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 80, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 104 + i * 22;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 278, W - 120, 1);
+  const col = (title, x, lines) => {
+    text(title, x, 302, `800 11px ${SANS}`, C.faint);
+    lines.forEach((s, i) => text(s, x, 326 + i * 21, `500 13px ${SANS}`, C.text));
+  };
+  col('THE NUMBERS', 60, ['A number shows how many mines', 'touch its tile, corners too.', 'Open every tile without a mine', 'to clear the board.']);
+  col('FLAGS', 362, ['Flag the tiles you know hide', 'a mine. Once a number has all', 'its flags, press it to open the', 'other tiles around it.']);
+  col('NO GUESSING', 664, ['Every board can be solved with', 'logic alone, and the first tile', 'you open is always safe.', 'Stuck? Ask for a hint.']);
+  // a few example tiles
+  const T = 40, ex = W / 2 - (T * 7) / 2, ey = 424;
+  const sheet = buildHowSheet();
+  [SP.OPEN + 1, SP.OPEN + 2, SP.FLAG, SP.HID, SP.OPEN + 3, SP.FIZZ, SP.MINE].forEach((i, k) => blit(ctx, sheet, i, ex + k * T, ey, T));
+  ctx.textAlign = 'center';
+  text(mode === 'gentle' ? 'Gentle mode: a mine just fizzles out, and you carry on.' : 'Classic mode: a mine ends the round, and you can try the same board again.',
+    W / 2, 486, `600 13px ${SANS}`, C.warn);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+let howSheet = null;
+function buildHowSheet() {
+  if (!howSheet || howSheet.rs !== rs) howSheet = buildSheet(SP, 40);
+  return howSheet;
+}
+
+function drawPause() {
+  overlay(0.55);
+  card(W / 2 - 250, 56, 500, 440);
+  const C = CFG.color, items = pauseItems();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 104, `800 44px ${SANS}`, C.text);
+  text(B.started ? `${B.size.name}   ·   ${MODE[B.mode].label}   ·   ${B.opened} of ${B.safe} tiles cleared` : `${B.size.name}   ·   ${MODE[B.mode].label}`,
+    W / 2, 144, `500 14px ${SANS}`, C.dim);
+  const y0 = 194, gap = 46;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  if (it.hint) text(it.hint, W / 2, y0 + items.length * gap + 2, `500 13px ${SANS}`, C.dim);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 470, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawResult() {
+  overlay(Math.min(0.62, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems();
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  const rowsY = 178, menuY = rowsY + r.rows.length * 30 + 34, top = 52, bottom = menuY + (items.length - 1) * 46 + 34;
+  card(W / 2 - 240, top, 480, bottom - top, r.color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(r.title, W / 2, 102, `800 40px ${SANS}`, r.color);
+  text(r.sub, W / 2, 140, `600 15px ${SANS}`, C.text);
+  r.rows.forEach((row, i) => {
+    const y = rowsY + i * 30;
+    ctx.textAlign = 'left'; text(row[0], W / 2 - 160, y, `600 15px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(row[1], W / 2 + 160, y, `800 17px ${MONO}`, C.text);
+  });
+  drawMenu(items, menuY, stateT > 0.8, 46);
+  ctx.globalAlpha = 1;
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? H - 46 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
+  ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
+  ctx.globalAlpha *= 0.5; glowStroke(CFG.color.tile, 1); ctx.globalAlpha = Math.min(1, toast.t * 3);
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else {
+    renderPlay();
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawParts();
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 6, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+  if (document.hidden) saveBoard();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+{
+  const d = readSave();
+  saveInfo = d ? { size: d.S, mode: d.mode, opened: d.opened, safe: d.S.cols * d.S.rows - d.S.mines } : null;
+}
+setupBoard(SIZES[sizeIdx], mode);
+resize();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-mines', title: 'Neon Mines', label: 'Boards cleared', kind: 'total', color: '#ff40ff' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

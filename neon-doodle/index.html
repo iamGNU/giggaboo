@@ -1,0 +1,2195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Doodle</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the toy feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2, CX = W / 2, CY = H / 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-doodle-';                  // prefix for everything saved in the browser
+
+const PS = LOW_RES ? 1 : 1.5;   // paint layers: pixels per world pixel (a saved picture is 1440 × 810)
+const INK_MIN = 600;            // a picture counts as made with this much drawing: pixels of line, 60 per stamp
+const GENS = 4, GEN_T = 3;      // Fade: new ink goes into one of 4 layers for 3 s, then melts away over 9 s
+const STEP = 2;                 // pointer moves shorter than this (in pixels) are skipped
+const HUE_RATE = 0.45;          // Rainbow: degrees of hue per pixel drawn
+const CHIME_GAP = 46;           // pixels of line between chimes
+const WIPE_T = 0.9;             // New picture: how long the old one takes to swirl away (s)
+const UNDO_KEEP = 16;           // Undo goes back this many strokes; older ones are baked into the layer
+
+const CFG = {
+  color: { text: '#e8f0ff', dim: '#8390bd', faint: '#56608a', title: '#ff5a3c', accent: '#5ee7ff', good: '#7dffc0', warn: '#ffd88a', ui: '#8f9cff', bg: '#05060d' },
+};
+const COLORS = [
+  { name: 'Pink', hex: '#ff5fd0' }, { name: 'Red', hex: '#ff4d5e' }, { name: 'Orange', hex: '#ff9a3c' }, { name: 'Yellow', hex: '#ffe84a' },
+  { name: 'Green', hex: '#55ff7f' }, { name: 'Cyan', hex: '#3ee8ff' }, { name: 'Blue', hex: '#5d86ff' }, { name: 'Violet', hex: '#b66dff' },
+];
+const BRUSHES = [
+  { id: 'neon', name: 'Neon', toast: 'Neon brush' },
+  { id: 'rainbow', name: 'Rainbow', toast: 'Rainbow brush' },
+  { id: 'sparkle', name: 'Sparkle', toast: 'Sparkle brush' },
+  { id: 'star', name: 'Stars', toast: 'Star stamps', stamp: true },
+  { id: 'heart', name: 'Hearts', toast: 'Heart stamps', stamp: true },
+  { id: 'flower', name: 'Flowers', toast: 'Flower stamps', stamp: true },
+];
+const SIZES = [   // line: brush width; stamp: stamp radius; spark: sparkle size (all in pixels)
+  { name: 'Small', line: 3, stamp: 13, spark: 3.6 },
+  { name: 'Medium', line: 6, stamp: 22, spark: 5.6 },
+  { name: 'Large', line: 11, stamp: 34, spark: 8.5 },
+];
+const SYMS = [    // n copies of every stroke around the middle of the canvas
+  { n: 1, label: 'Off', short: 'Mirror off' },
+  { n: 2, label: 'Mirror', short: 'Mirror' },
+  { n: 4, label: '4-way', short: '4-way' },
+  { n: 6, label: '6-way', short: '6-way' },
+  { n: 8, label: '8-way', short: '8-way' },
+];
+const TOOLS = ['brush', 'color', 'size', 'sym', 'fade', 'undo', 'new', 'save', 'idea'];
+// Something to draw, when nothing comes to mind. Only ideas: nothing is checked or scored.
+const IDEAS = [
+  'a spiral galaxy', 'fireworks in the night sky', 'a flower garden', 'a jellyfish that glows', 'a rocket on its way to the moon',
+  'a snowflake with 6-way symmetry', 'a butterfly with Mirror on', 'a kaleidoscope with 8-way symmetry', 'a smiling sun', 'a rainbow bridge',
+  'a sleepy cat', 'a kite with a long tail', 'an underwater castle', 'a friendly robot', 'a treehouse',
+  'a starry night', 'a hot air balloon', 'your favourite food', 'a very friendly monster', 'a magic wand',
+  'a comet with a sparkly tail', 'a heart made of tiny hearts', 'a city of tall towers', 'a turtle going for a swim', 'a lighthouse',
+  'a dragonfly', 'a bowl of noodles', 'a planet with rings', 'a snail with a spiral shell', 'a giant birthday cake',
+  'waves on the sea', 'a tree full of fruit', 'a mandala with 8-way symmetry', 'a bunch of balloons', 'an owl at night',
+  'a rocket for Aryan', 'a garden for Shubu', 'a castle for Tuktuk', 'your name in neon lights', 'a dancing robot',
+];
+const PENTA = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // C major pentatonic
+
+// Glow rings, widest first: [width × the brush width, brightness, whiteness]. Ink is drawn with the
+// 'lighten' blend (each colour channel keeps the brighter value), so overlapping pieces of a line
+// never build up into beads and glows don't pile up into white. Rainbow lines paint their bright
+// middle over what's below instead, so mirrored copies of different colours don't mix into white.
+const NEON_RINGS = [[4.6, 0.07, 0], [3.0, 0.16, 0], [1.9, 0.38, 0], [1, 1, 0], [0.4, 1, 0.75]];
+const TRAIL_RINGS = [[3.4, 0.07, 0], [1.8, 0.17, 0], [0.5, 0.85, 0.4]];
+const STAMP_RINGS = [[0.46, 0.08, 0], [0.24, 0.22, 0], [0.11, 1, 0], [0.045, 1, 0.75]];   // widths × the stamp radius
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function rgbOf(hex) { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function hslRGB(h, s, l) {
+  const a = s * Math.min(l, 1 - l), k = n => (n + h / 30) % 12;
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+function mulberry32(seed) {
+  return function () {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// A colour for one glow ring: rgb scaled by k (as if see-through over black), then mixed toward white.
+// Kept on the colour itself so each string is made once.
+function ringCol(rgb, k, white) {
+  const cache = rgb.cache || (rgb.cache = {}), key = k * 1000 + white;
+  let s = cache[key];
+  if (!s) {
+    const f = c => Math.round(c * k + (255 - c * k) * white);
+    s = cache[key] = `rgb(${f(rgb[0])},${f(rgb[1])},${f(rgb[2])})`;
+  }
+  return s;
+}
+for (const c of COLORS) c.rgb = rgbOf(c.hex);
+const HUES = [];                                  // Rainbow: 90 steps around the colour wheel
+for (let h = 0; h < 360; h += 4) HUES.push(hslRGB(h, 1, 0.62));
+const hueRGB = h => HUES[Math.floor((((h % 360) + 360) % 360) / 4) % HUES.length];
+const T = { x: 0, y: 0 };                         // a scratch point
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// Canvas, layers and the background
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { bg: null };
+
+// An offscreen canvas in world coordinates (s pixels per world pixel)
+function layer(w, h, s) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * s); c.height = Math.ceil(h * s);
+  const g = c.getContext('2d');
+  g.setTransform(s, 0, 0, s, 0, 0);
+  return { c, g, s, empty: true, born: -1e9, base: null, baseSid: 0 };
+}
+function clearLayer(L) {
+  const g = L.g;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.clearRect(0, 0, L.c.width, L.c.height);
+  L.empty = true;
+}
+function resetLayer(L) { clearLayer(L); if (L.base) clearLayer(L.base); L.baseSid = 0; }
+// The dark paper, used on screen (cached) and under saved pictures
+function paintBg(g) {
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.fillStyle = CFG.color.bg; g.fillRect(0, 0, W, H);
+  const gr = g.createRadialGradient(CX, CY * 0.92, 30, CX, CY, 620);
+  gr.addColorStop(0, 'rgba(36,30,78,0.55)'); gr.addColorStop(0.55, 'rgba(16,16,44,0.4)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const r = mulberry32(11);
+  g.fillStyle = '#b8c4ff';
+  for (let i = 0; i < 170; i++) { g.globalAlpha = 0.03 + r() * 0.09; g.fillRect(r() * W, r() * H, 1.3, 1.3); }
+  g.globalAlpha = 1;
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.bg = layer(W, H, rs);
+  paintBg(art.bg.g);
+}
+
+// ============================================================
+// Sound: soft chimes, no audio files
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, bus: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, lastNote: -1, lastNoteT: 0,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const c = this.ctx = new AC();
+        this.master = c.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.36;
+        this.master.connect(c.destination);
+        this.bus = c.createGain();
+        this.bus.connect(this.master);
+        // A soft echo, like chimes over water
+        const d = c.createDelay(1), fb = c.createGain(), wet = c.createGain();
+        d.delayTime.value = 0.31; fb.gain.value = 0.3; wet.gain.value = 0.3;
+        this.bus.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(this.master);
+        const len = Math.floor(c.sampleRate * 0.6);
+        this.noiseBuf = c.createBuffer(1, len, c.sampleRate);
+        const data = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: the toy still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.bus);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  // Higher on the screen is higher in pitch
+  noteAt(y) { return clamp(Math.round((1 - clamp(y / H, 0, 1)) * (PENTA.length - 1)), 0, PENTA.length - 1); },
+  chime(y, brush) {
+    if (!this.ok('chime', 0.09)) return;
+    const i = this.noteAt(y), now = this.ctx.currentTime;
+    if (i === this.lastNote && now - this.lastNoteT < 0.22) return;
+    this.lastNote = i; this.lastNoteT = now;
+    const f = PENTA[i];
+    if (brush === 'sparkle') { this.tone(f * 2, f * 2, 0.42, 'triangle', 0.02); this.tone(f * 3, f * 3, 0.24, 'sine', 0.01, 0.03); }
+    else if (brush === 'rainbow') { this.tone(f, f, 1.05, 'sine', 0.04); this.tone(f * 1.5, f * 1.5, 0.7, 'sine', 0.014, 0.025); }
+    else { this.tone(f, f, 1.1, 'sine', 0.042); this.tone(f * 2, f * 2, 0.45, 'sine', 0.01); }
+  },
+  stamp(y) {
+    if (!this.ok('stamp', 0.06)) return;
+    const f = PENTA[this.noteAt(y)];
+    this.tone(f * 0.7, f, 0.08, 'sine', 0.05, 0, 0.004);
+    this.tone(f, f, 0.8, 'sine', 0.034, 0.03);
+    this.tone(f * 2, f * 2, 0.3, 'sine', 0.009, 0.03);
+  },
+  whoosh() {
+    if (!this.ok('whoosh', 0.3)) return;
+    const c = this.ctx, t = c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(320, t);
+    f.frequency.exponentialRampToValueAtTime(2600, t + 0.5);
+    f.frequency.exponentialRampToValueAtTime(800, t + 0.95);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.11, t + 0.26);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+    s.connect(f); f.connect(g); g.connect(this.bus);
+    s.start(t); s.stop(t + 1);
+    [1046.5, 783.99, 659.25, 523.25].forEach((fr, i) => this.tone(fr, fr, 0.8, 'sine', 0.022, 0.38 + i * 0.08));
+  },
+  saved()  { if (this.ok('saved', 0.3)) [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => { this.tone(f, f, 0.9, 'sine', 0.035, i * 0.07); this.tone(f * 2, f * 2, 0.3, 'sine', 0.007, i * 0.07); }); },
+  idea()   { if (this.ok('idea', 0.2)) { this.tone(783.99, 783.99, 0.6, 'sine', 0.035); this.tone(1174.66, 1174.66, 0.8, 'sine', 0.03, 0.1); } },
+  undo()   { if (this.ok('undo', 0.08)) this.tone(700, 470, 0.16, 'sine', 0.04); },
+  tick()   { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select() { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()   { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.36;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: gamepad + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+// Keys that change a tool while drawing (S is part of W A S D, so symmetry is on X, like the controller)
+const KEY_ACTS = {
+  KeyQ: 'brush-', KeyE: 'brush+', KeyX: 'sym', KeyF: 'fade', KeyZ: 'undo', Backspace: 'undo', KeyN: 'new', Delete: 'new',
+  Minus: 'size-', NumpadSubtract: 'size-', BracketLeft: 'size-', Equal: 'size+', NumpadAdd: 'size+', BracketRight: 'size+',
+  KeyI: 'idea', KeyH: 'bar', KeyC: 'col+',
+};
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  acts: new Set(),         // tool actions this frame: 'col+', 'brush-', 'sym', 'undo', 'c3' (pick colour 4) ...
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false, over: false },
+  taps: [],                // presses on the screen this frame (menus and the pause screen's buttons)
+  ptrs: new Map(),         // the mouse ('m') and every finger: { x0, y0, q (points since last frame), up, mode, rec }
+  pad: null, padIndex: null, prev: [], guard: [], stickDir: 0, stickHold: 0, wheel: 0,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 },
+  moveX: 0, moveY: 0, fineX: 0, fineY: 0, slow: false, drawHeld: false, drawPress: false,
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      this.device = 'kb';
+      Sfx.init();
+      if (e.ctrlKey || e.metaKey) { // Ctrl+S saves the picture, Ctrl+Z undoes
+        if (e.code === 'KeyS' || e.code === 'KeyZ') { e.preventDefault(); this.acts.add(e.code === 'KeyS' ? 'save' : 'undo'); }
+        return;
+      }
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.liftAll(); });
+    // Mouse, on the canvas: the left button draws (or presses a tool)
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse') return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.mouse.moved = true; this.mouse.over = true;
+      this.device = 'mouse';
+      Sfx.init();
+      if (e.button !== 0) return;
+      this.mouse.clicked = true;
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y });
+      this.lift('m');
+      this.ptrs.set('m', this.ptr(this.mouse.x, this.mouse.y, false));
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      this.mouse.over = this.mouse.x >= 0 && this.mouse.x <= W && this.mouse.y >= 0 && this.mouse.y <= H;
+      if (this.device !== 'pad') this.device = 'mouse';
+      const p = this.ptrs.get('m');
+      if (p && !p.up) this.queue(p, e);
+    });
+    canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this.mouse.over = false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('wheel', e => { // the wheel changes the brush size
+      this.wheel += e.deltaY;
+      if (Math.abs(this.wheel) >= 60) { this.acts.add(this.wheel < 0 ? 'size+' : 'size-'); this.wheel = 0; }
+    }, { passive: true });
+    // Touch and pen, on the whole window. Every finger draws its own line.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary) for (const [id, f] of this.ptrs) if (id !== 'm') f.up = true; // lost pointerups
+      this.ptrs.set(e.pointerId, this.ptr(p.x, p.y, true));
+      this.taps.push({ x: p.x, y: p.y });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true; this.mouse.moved = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.ptrs.get(e.pointerId);
+      if (f && !f.up) this.queue(f, e);
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') { if (e.button === 0 || e.type === 'pointercancel') this.lift('m', e); return; }
+      this.lift(e.pointerId, e);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  ptr(x, y, touch) { return { x0: x, y0: y, q: [], isNew: true, up: false, mode: null, rec: null, touch, chimeD: 0 }; },
+  // Every point the pointer passed through since the last event, so fast lines stay smooth
+  queue(p, e) {
+    const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    const evs = list && list.length ? list : [e];
+    for (const c of evs) if (this.toWorld(c, T)) p.q.push(T.x, T.y);
+  },
+  lift(id, e) {
+    const p = this.ptrs.get(id);
+    if (!p || p.up) return;
+    if (e && this.toWorld(e, T)) p.q.push(T.x, T.y);
+    p.up = true;
+  },
+  liftAll() { for (const p of this.ptrs.values()) p.up = true; },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys, k = this.keys, acts = this.acts;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+    let mx = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
+    let my = (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0) - (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0);
+    let fx = 0, fy = 0;
+    let drawHeld = k.has('Space') || k.has('Enter'), drawPress = P.has('Space') || P.has('Enter');
+    for (const code of P) {
+      if (KEY_ACTS[code]) acts.add(KEY_ACTS[code]);
+      const m = /^(?:Digit|Numpad)([1-8])$/.exec(code);
+      if (m) acts.add('c' + (Number(m[1]) - 1));
+    }
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, guard = this.guard, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses,
+      // and a held A doesn't draw until it has been let go.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) { prev[i] = on(i); guard[i] = prev[i]; }
+      for (let i = 0; i < btns.length; i++) if (!on(i)) guard[i] = false;
+      const tap = i => on(i) && !prev[i];
+      const held = i => on(i) && !guard[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.16, this.ls);
+      radial(pad.axes[2] || 0, pad.axes[3] || 0, 0.2, this.rsk);
+      if (tap(0)) { select = true; drawPress = true; }   // A: draw, choose
+      if (tap(7)) drawPress = true;                      // RT: draw too
+      if (held(0) || held(7)) drawHeld = true;
+      if (tap(1)) { back = true; acts.add('new'); }      // B: back, or a new picture (asks first)
+      if (tap(8)) acts.add('new');                       // Back / Create: a new picture (asks first)
+      if (tap(2)) acts.add('sym');                       // X: symmetry
+      if (tap(3)) acts.add('brush+');                    // Y: brush
+      if (tap(4)) acts.add('col-');                      // LB / RB: colour
+      if (tap(5)) acts.add('col+');
+      if (tap(6) || tap(14)) acts.add('undo');           // LT or D-pad left: undo
+      if (tap(15)) acts.add('fade');                     // D-pad right: fade
+      if (tap(12)) acts.add('size+');                    // D-pad up / down: brush size
+      if (tap(13)) acts.add('size-');
+      if (tap(11)) acts.add('idea');                     // right stick click: an idea
+      if (tap(9)) { pause = true; select = true; }       // Start: menu
+      if (this.ls.m > 0) { mx = this.ls.x; my = this.ls.y; }
+      fx = this.rsk.x; fy = this.rsk.y;
+      // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || this.ls.m > 0 || this.rsk.m > 0) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.moveX = mx; this.moveY = my; this.fineX = fx; this.fineY = fy;
+    this.slow = k.has('ShiftLeft') || k.has('ShiftRight');
+    this.drawHeld = drawHeld; this.drawPress = drawPress;
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.acts.clear(); this.taps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  const p = Input.pad;
+  if (!p || !p.vibrationActuator || Input.device !== 'pad') return;
+  try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+}
+
+// ============================================================
+// The picture: paint layers, strokes and how ink is drawn
+// ============================================================
+// Ink is drawn once, into offscreen paint layers, and the layers are copied to the screen each frame.
+// With Fade off everything goes into one layer. With Fade on, new ink goes into the newest of 4 layers
+// for 3 seconds, then that layer slowly turns transparent and is cleared and reused: no ink ever
+// lingers as a faint ghost, and the canvas never fills up.
+// Every stroke is also kept as a list of points, so Undo can redraw a layer without its last stroke.
+const pic = {
+  L: [],          // paint layers; L[head] takes new ink
+  head: 0,
+  clock: 0,       // Fade's clock: runs only while Fade is on and you're drawing
+  recs: [],       // the strokes still on the picture
+  sid: 0,         // stroke number: Undo removes the newest
+  counted: false, // already sent to the leaderboard
+  saved: false,
+};
+function ensureLayers(n) { for (let k = 0; k < n; k++) if (!pic.L[k]) pic.L[k] = layer(W, H, PS); }
+function layerAlpha(k) {
+  if (k === pic.head) return 1;
+  const age = pic.clock - pic.L[k].born;
+  return clamp(1 - (age - GEN_T) / ((GENS - 1) * GEN_T), 0, 1);
+}
+function hasPicture() {
+  for (let k = 0; k < pic.L.length; k++) if (pic.L[k] && !pic.L[k].empty && layerAlpha(k) > 0.02) return true;
+  return false;
+}
+function picInk() { let s = 0; for (const r of pic.recs) s += r.ink; return s; }
+
+// Symmetry: each mode is a list of canvas transforms that copy a point around the middle.
+// Mirror flips left to right; 4, 6 and 8-way are kaleidoscopes: n/2 turns, each one also mirrored.
+function symMats(n) {
+  if (n === 1) return [[1, 0, 0, 1, 0, 0]];
+  const out = [], m = n / 2;
+  for (let k = 0; k < m; k++) {
+    const t = TAU * k / m, c = Math.cos(t), s = Math.sin(t);
+    for (const f of [1, -1]) {
+      const a = c * f, b = s * f, cc = -s, d = c;
+      out.push([a, b, cc, d, CX - a * CX - cc * CY, CY - b * CX - d * CY]);
+    }
+  }
+  return out;
+}
+const MATS = SYMS.map(s => symMats(s.n));
+function mapPt(m, x, y, out) { out.x = m[0] * x + m[2] * y + m[4]; out.y = m[1] * x + m[3] * y + m[5]; return out; }
+function useMat(L, m) { const s = L.s; L.g.setTransform(s * m[0], s * m[1], s * m[2], s * m[3], s * m[4], s * m[5]); }
+function prep(L) {
+  const g = L.g;
+  g.globalCompositeOperation = 'lighten'; g.globalAlpha = 1; g.lineCap = 'round'; g.lineJoin = 'round';
+  return g;
+}
+
+// Stamps, drawn around (0, 0) with radius 1
+const SHAPES = {};
+function shapePath(id) {
+  let p = SHAPES[id];
+  if (p) return p;
+  p = new Path2D();
+  if (id === 'star') { // five soft points
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.48 : 1;
+      if (i) p.lineTo(Math.cos(a) * r, Math.sin(a) * r); else p.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    p.closePath();
+  } else if (id === 'heart') {
+    p.moveTo(0, 0.92);
+    p.bezierCurveTo(-0.5, 0.55, -1.02, 0.12, -0.98, -0.34);
+    p.bezierCurveTo(-0.94, -0.82, -0.3, -1.0, 0, -0.48);
+    p.bezierCurveTo(0.3, -1.0, 0.94, -0.82, 0.98, -0.34);
+    p.bezierCurveTo(1.02, 0.12, 0.5, 0.55, 0, 0.92);
+    p.closePath();
+  } else if (id === 'flower') { // five petals
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * TAU / 5, x = Math.cos(a) * 0.52, y = Math.sin(a) * 0.52;
+      p.moveTo(x + Math.cos(a) * 0.48, y + Math.sin(a) * 0.48);
+      p.ellipse(x, y, 0.48, 0.3, a, 0, TAU);
+    }
+  } else p.arc(0, 0, 0.27, 0, TAU); // the flower's middle
+  return (SHAPES[id] = p);
+}
+
+// A stroke: the tool settings it was drawn with and its points (flat x, y list) with the distance
+// along the line at each point. seed makes sparkles and stamps land in the same places when redrawn.
+const isStamp = rec => rec.brush === 'star' || rec.brush === 'heart' || rec.brush === 'flower';
+function makeRec(x, y, o) {
+  const seed = (Math.random() * 4294967296) >>> 0;
+  return {
+    sid: o.sid, gen: o.gen, demo: !!o.demo, cont: !!o.cont,
+    brush: o.brush, ci: o.ci, size: o.size, sym: o.sym, hue0: o.hue0 || 0,
+    pts: [x, y], cum: [0], seed, acc0: o.acc || 0, ink: 0, done: false,
+    live: { rng: mulberry32(seed), acc: o.acc || 0 },
+  };
+}
+function layerOf(rec) { return rec.demo ? demo.L : pic.L[rec.gen]; }
+function recRGB(rec, d) { return rec.brush === 'rainbow' ? hueRGB(rec.hue0 + d * HUE_RATE) : COLORS[rec.ci].rgb; }
+function lineW(rec) { return SIZES[rec.size].line * (rec.brush === 'sparkle' ? 0.55 : 1); }
+function ringsOf(rec) { return rec.brush === 'sparkle' ? TRAIL_RINGS : NEON_RINGS; }
+
+function strokeRings(L, path, rgb, rings, w, mats, over) {
+  const g = L.g;
+  for (let i = 0; i < rings.length; i++) {
+    const R = rings[i];
+    if (over && R[1] === 1) g.globalCompositeOperation = 'source-over';
+    g.strokeStyle = ringCol(rgb, R[1], R[2]);
+    g.lineWidth = Math.max(1, w * R[0]);
+    for (let k = 0; k < mats.length; k++) { useMat(L, mats[k]); g.stroke(path); }
+  }
+  g.globalCompositeOperation = 'lighten';
+}
+function dotRings(L, x, y, rgb, rings, w, mats, over) {
+  const g = L.g;
+  for (const R of rings) {
+    if (over && R[1] === 1) g.globalCompositeOperation = 'source-over';
+    g.fillStyle = ringCol(rgb, R[1], R[2]);
+    const r = Math.max(0.5, w * R[0] / 2);
+    for (const m of mats) { useMat(L, m); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+  }
+  g.globalCompositeOperation = 'lighten';
+}
+// Lines are smoothed: piece j is a curve between the midpoints around point j - 1.
+function segPath(p, P, j) {
+  const ax = P[2 * j - 2], ay = P[2 * j - 1], mx = (ax + P[2 * j]) / 2, my = (ay + P[2 * j + 1]) / 2;
+  if (j === 1) { p.moveTo(ax, ay); p.lineTo(mx, my); return; }
+  p.moveTo((P[2 * j - 4] + ax) / 2, (P[2 * j - 3] + ay) / 2);
+  p.quadraticCurveTo(ax, ay, mx, my);
+}
+function tailPath(p, P, n) { // from the last midpoint to the last point, when the line ends
+  const bx = P[2 * n - 2], by = P[2 * n - 1];
+  p.moveTo((P[2 * n - 4] + bx) / 2, (P[2 * n - 3] + by) / 2);
+  p.lineTo(bx, by);
+}
+// Pieces j0..j1 (and the tail), one path per colour, every glow ring, every symmetry copy
+function drawLine(L, rec, j0, j1, tail) {
+  const P = rec.pts, n = P.length / 2, mats = MATS[rec.sym], rings = ringsOf(rec), w = lineW(rec);
+  const over = rec.brush === 'rainbow';
+  let path = null, rgb = null, first = 0;
+  const flush = () => {
+    if (!path) return;
+    strokeRings(L, path, rgb, rings, w, mats, over);
+    if (over) hotBack(L, rec, first, w, mats);
+  };
+  const use = (c, j) => {
+    if (c === rgb) return;
+    flush();
+    path = new Path2D(); rgb = c; first = j;
+  };
+  for (let j = Math.max(1, j0); j <= j1 && j < n; j++) { use(recRGB(rec, rec.cum[j]), j); segPath(path, P, j); }
+  if (tail && n >= 2) { use(recRGB(rec, rec.cum[n - 1]), n); tailPath(path, P, n); }
+  flush();
+}
+// Rainbow: the round end of a new piece's middle reaches back over the white centre line of the
+// pieces just before it, so that bit of white is drawn again on top.
+function hotBack(L, rec, j, w, mats) {
+  const P = rec.pts, R = NEON_RINGS[NEON_RINGS.length - 1], g = L.g;
+  let path = null, rgb = null;
+  const flush = () => {
+    if (!path) return;
+    g.strokeStyle = ringCol(rgb, R[1], R[2]);
+    for (const m of mats) { useMat(L, m); g.stroke(path); }
+  };
+  g.globalCompositeOperation = 'source-over';
+  g.lineWidth = Math.max(1, w * R[0]);
+  for (let k = j - 1; k >= 1 && rec.cum[j - 1] - rec.cum[k] <= w + 1; k--) {
+    const c = recRGB(rec, rec.cum[k]);
+    if (c !== rgb) { flush(); path = new Path2D(); rgb = c; }
+    segPath(path, P, k);
+  }
+  flush();
+  g.globalCompositeOperation = 'lighten';
+}
+// Calls fn at every gap pixels along piece j (st.acc: the distance since the last one)
+function along(rec, st, j, gap, fn) {
+  const P = rec.pts, ax = P[2 * j - 2], ay = P[2 * j - 1], bx = P[2 * j], by = P[2 * j + 1];
+  const len = rec.cum[j] - rec.cum[j - 1];
+  let d = gap - st.acc;
+  while (d <= len) { const f = len > 0 ? d / len : 1; fn(ax + (bx - ax) * f, ay + (by - ay) * f); d += gap; }
+  st.acc = len - (d - gap);
+}
+// One sparkle: a soft halo, a bright middle, and on some a four-point twinkle
+function sparkleAt(L, rec, st, x, y, live) {
+  const r = st.rng, z = SIZES[rec.size].spark, mats = MATS[rec.sym], g = L.g, rgb = COLORS[rec.ci].rgb;
+  const a = r() * TAU, d = Math.sqrt(r()) * z * 2.6;
+  const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, s = z * (0.3 + r() * 0.7), star = r() < 0.45, wh = r() < 0.35 ? 0.85 : 0.3;
+  for (const m of mats) {
+    useMat(L, m);
+    g.fillStyle = ringCol(rgb, 0.12, 0); g.beginPath(); g.arc(px, py, s * 2.3, 0, TAU); g.fill();
+    g.fillStyle = ringCol(rgb, 0.45, 0); g.beginPath(); g.arc(px, py, s * 1.05, 0, TAU); g.fill();
+    g.fillStyle = ringCol(rgb, 1, wh); g.beginPath(); g.arc(px, py, s * 0.5, 0, TAU); g.fill();
+    if (star) {
+      const q = s * 2.6;
+      g.strokeStyle = ringCol(rgb, 1, 0.6); g.lineWidth = Math.max(0.8, s * 0.2);
+      g.beginPath(); g.moveTo(px - q, py); g.lineTo(px + q, py); g.moveTo(px, py - q); g.lineTo(px, py + q); g.stroke();
+    }
+  }
+  if (live) for (const m of mats) { mapPt(m, px, py, T); twinkle(T.x, T.y, rgb, s); }
+}
+// One stamp, tilted a little and a little bigger or smaller each time
+function stampAt(L, rec, st, x, y, live) {
+  const r = st.rng, R = SIZES[rec.size].stamp * (0.85 + r() * 0.3), rot = (r() - 0.5) * 0.8, rgb = COLORS[rec.ci].rgb;
+  const shape = shapePath(rec.brush), g = L.g, s = L.s, c = Math.cos(rot) * R, sn = Math.sin(rot) * R;
+  for (const m of MATS[rec.sym]) {
+    g.setTransform(s * (m[0] * c + m[2] * sn), s * (m[1] * c + m[3] * sn), s * (m[2] * c - m[0] * sn), s * (m[3] * c - m[1] * sn),
+      s * (m[0] * x + m[2] * y + m[4]), s * (m[1] * x + m[3] * y + m[5]));
+    g.fillStyle = ringCol(rgb, 0.24, 0); g.fill(shape);
+    for (const Rg of STAMP_RINGS) { g.strokeStyle = ringCol(rgb, Rg[1], Rg[2]); g.lineWidth = Math.max(1 / R, Rg[0]); g.stroke(shape); }
+    if (rec.brush === 'flower') {
+      const mid = shapePath('middle');
+      g.fillStyle = ringCol(rgb, 1, 0.65); g.fill(mid);
+      g.strokeStyle = ringCol(rgb, 0.4, 0); g.lineWidth = 0.08; g.stroke(mid);
+    }
+  }
+  if (live) {
+    rec.ink += 60;
+    for (let i = 0; i < 7; i++) twinkle(x, y, rgb, 4, 60);
+    Sfx.stamp(y);
+    rumble(0, 0.12, 30);
+  }
+}
+function recStart(L, rec, st, live) {
+  prep(L);
+  const x = rec.pts[0], y = rec.pts[1];
+  if (isStamp(rec)) { if (!rec.cont) stampAt(L, rec, st, x, y, live); return; }
+  dotRings(L, x, y, recRGB(rec, 0), ringsOf(rec), lineW(rec), MATS[rec.sym], rec.brush === 'rainbow');
+  if (rec.brush === 'sparkle' && !rec.cont) sparkleAt(L, rec, st, x, y, live);
+}
+function recSegs(L, rec, st, j0, j1, live) {
+  prep(L);
+  if (isStamp(rec)) {
+    const gap = SIZES[rec.size].stamp * 2.1;
+    for (let j = j0; j <= j1; j++) along(rec, st, j, gap, (x, y) => stampAt(L, rec, st, x, y, live));
+    return;
+  }
+  drawLine(L, rec, j0, j1, false);
+  if (rec.brush === 'sparkle') {
+    const gap = SIZES[rec.size].spark * 1.3;
+    for (let j = j0; j <= j1; j++) along(rec, st, j, gap, (x, y) => sparkleAt(L, rec, st, x, y, live));
+  }
+}
+function recTail(L, rec) { if (!isStamp(rec) && rec.pts.length >= 4) { prep(L); drawLine(L, rec, 1, 0, true); } }
+// Draws a whole stroke again (Undo): the same pieces, sparkles and stamps as when it was drawn
+function renderRec(L, rec) {
+  const st = { rng: mulberry32(rec.seed), acc: rec.acc0 };
+  recStart(L, rec, st, false);
+  const n = rec.pts.length / 2;
+  if (n > 1) recSegs(L, rec, st, 1, n - 1, false);
+  if (rec.done) recTail(L, rec);
+}
+// Adds a point to a stroke and draws the new piece. Returns how far it moved (0 if too little).
+function addPoint(rec, x, y) {
+  const P = rec.pts, n = P.length / 2, d = Math.hypot(x - P[2 * n - 2], y - P[2 * n - 1]);
+  if (d < STEP) return 0;
+  P.push(x, y); rec.cum.push(rec.cum[n - 1] + d);
+  const L = layerOf(rec);
+  recSegs(L, rec, rec.live, n, n, !rec.demo);
+  L.empty = false;
+  if (!isStamp(rec)) rec.ink += d;
+  return d;
+}
+function finishRec(rec) { if (!rec.done) { rec.done = true; recTail(layerOf(rec), rec); } }
+
+// ============================================================
+// Drawing: strokes from the mouse, fingers and the controller cursor
+// ============================================================
+// A "holder" is anything that draws: a finger, the mouse, or the cursor. holder.rec is its stroke.
+const cur = { x: CX, y: CY, vx: 0, vy: 0, hold: 0, rec: null, shown: false, chimeD: 0 };
+let rainbowHue = Math.random() * 360;
+
+function beginStroke(h, x, y) {
+  const b = BRUSHES[tool.brush];
+  const rec = makeRec(x, y, { sid: ++pic.sid, gen: pic.head, brush: b.id, ci: tool.ci, size: tool.size, sym: tool.sym, hue0: rainbowHue });
+  pic.recs.push(rec);
+  const L = pic.L[pic.head];
+  recStart(L, rec, rec.live, true);
+  L.empty = false;
+  if (!b.stamp) { rec.ink = 10; Sfx.chime(y, b.id); }
+  h.rec = rec; h.chimeD = 0;
+  pic.saved = false;
+  ui.drew = true; ui.fresh = false;
+}
+function extendStroke(h, x, y) {
+  const rec = h.rec, d = addPoint(rec, x, y);
+  if (!d) return;
+  if (rec.brush === 'rainbow') rainbowHue = rec.hue0 + rec.cum[rec.cum.length - 1] * HUE_RATE;
+  h.chimeD += d;
+  if (!isStamp(rec) && h.chimeD >= CHIME_GAP) { h.chimeD = 0; Sfx.chime(y, rec.brush); }
+}
+function endStroke(h) { if (h.rec) { finishRec(h.rec); bake(h.rec.gen); h.rec = null; } }
+// Strokes older than the last UNDO_KEEP are drawn into the layer's base picture and their points let go,
+// so Undo only ever redraws a few strokes, however big the picture gets.
+function bake(k) {
+  const L = pic.L[k];
+  let open = Infinity;
+  for (const h of holders()) if (h.rec.gen === k) open = Math.min(open, h.rec.sid);
+  const mine = pic.recs.filter(r => r.gen === k && r.sid > L.baseSid);
+  const sids = [...new Set(mine.map(r => r.sid))].sort((a, b) => a - b);
+  if (sids.length <= UNDO_KEEP) return;
+  const upTo = Math.min(sids[sids.length - UNDO_KEEP - 1], open - 1);
+  if (upTo <= L.baseSid) return;
+  if (!L.base) L.base = layer(W, H, PS);
+  for (const r of mine) {
+    if (r.sid > upTo) continue;
+    renderRec(L.base, r);
+    L.base.empty = false;
+    r.pts = r.cum = null; r.baked = true;
+  }
+  L.baseSid = upTo;
+}
+function holders() {
+  const a = [];
+  for (const p of Input.ptrs.values()) if (p.rec) a.push(p);
+  if (cur.rec) a.push(cur);
+  return a;
+}
+function endAllStrokes() {
+  for (const h of holders()) endStroke(h);
+  for (const p of Input.ptrs.values()) if (p.mode === 'draw') p.mode = 'skip';
+}
+// After a tool change, lines being drawn carry on with the new colour, brush or symmetry
+function restartStrokes() {
+  for (const h of holders()) {
+    const P = h.rec.pts, n = P.length / 2, x = P[2 * n - 2], y = P[2 * n - 1];
+    endStroke(h);
+    beginStroke(h, x, y);
+  }
+}
+// Fade: the newest layer has had its 3 seconds. The oldest one has melted away completely,
+// so it's cleared and takes new ink; strokes being drawn carry on in it.
+function rotateLayers() {
+  ensureLayers(GENS);
+  const next = (pic.head + 1) % GENS, Ln = pic.L[next];
+  resetLayer(Ln);
+  pic.recs = pic.recs.filter(r => r.gen !== next);
+  Ln.born = pic.clock;
+  const active = holders();
+  pic.head = next;
+  for (const h of active) {
+    const r = h.rec, P = r.pts, n = P.length / 2;
+    finishRec(r);
+    const c = makeRec(P[2 * n - 2], P[2 * n - 1], { sid: r.sid, gen: next, cont: true, brush: r.brush, ci: r.ci, size: r.size, sym: r.sym,
+      hue0: r.hue0 + r.cum[n - 1] * HUE_RATE, acc: r.live.acc });
+    pic.recs.push(c);
+    recStart(Ln, c, c.live, true);
+    Ln.empty = false;
+    h.rec = c;
+  }
+}
+function redrawLayer(k) {
+  const L = pic.L[k];
+  clearLayer(L);
+  if (L.base && !L.base.empty) { L.g.drawImage(L.base.c, 0, 0); L.empty = false; }
+  for (const r of pic.recs) if (r.gen === k && !r.baked) { renderRec(L, r); L.empty = false; }
+}
+function undo() {
+  endAllStrokes();
+  if (!pic.recs.length) { Sfx.blip(); showToast(hasPicture() ? 'Those lines can\'t be undone' : 'Nothing to undo'); return; }
+  let sid = 0;
+  for (const r of pic.recs) if (r.sid > sid) sid = r.sid;
+  if (pic.recs.some(r => r.sid === sid && r.baked)) { Sfx.blip(); showToast('That\'s as far back as Undo goes'); return; }
+  const gens = new Set();
+  pic.recs = pic.recs.filter(r => { if (r.sid !== sid) return true; gens.add(r.gen); return false; });
+  for (const k of gens) redrawLayer(k);
+  pic.saved = false;
+  Sfx.undo();
+}
+
+// A finished picture with real drawing in it counts once on the leaderboard: when you save it or
+// start a new one, whichever comes first. Empty or nearly empty canvases never count.
+let made = Math.max(0, Number(load(KEY + 'made', 0)) | 0);   // pictures made on this device
+function recordPicture() {
+  if (pic.counted || picInk() < INK_MIN) return false;
+  pic.counted = true;
+  made++; save(KEY + 'made', made);
+  zuzuScore(1);
+  return true;
+}
+function newPicture() {
+  const counted = recordPicture();
+  endAllStrokes();
+  if (hasPicture()) { // the old picture swirls away
+    if (!ui.wipeL) ui.wipeL = layer(W, H, 1);
+    const g = ui.wipeL.g;
+    clearLayer(ui.wipeL);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighten';
+    for (let k = 0; k < pic.L.length; k++) {
+      const L = pic.L[k];
+      if (!L || L.empty) continue;
+      g.globalAlpha = layerAlpha(k); g.drawImage(L.c, 0, 0, W, H);
+    }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    ui.wipe = WIPE_T;
+    for (let i = 0; i < 70; i++) {
+      const a = rand(0, TAU), d = rand(30, 330);
+      swirl(CX + Math.cos(a) * d, CY + Math.sin(a) * d * 0.7, COLORS[i % COLORS.length].rgb);
+    }
+  }
+  for (const L of pic.L) if (L) { resetLayer(L); L.born = -1e9; }
+  pic.recs = []; pic.head = 0; pic.L[0].born = pic.clock;
+  pic.counted = false; pic.saved = false;
+  ui.fresh = true; ui.freshA = 0;
+  Sfx.whoosh();
+  rumble(0.1, 0.3, 160);
+  if (counted) showToast(`Lovely! That was picture ${made}.`);
+}
+function askNew() {
+  endAllStrokes();
+  tool.fly = null;
+  if (!hasPicture() || picInk() < 40) { newPicture(); if (state !== 'title') goPlay(); return; }
+  confirmFrom = state;
+  setState('confirm');
+  Sfx.blip();
+}
+// The whole picture on its dark paper, at full size
+let exportL = null;
+function composePicture() {
+  if (!exportL) exportL = layer(W, H, PS);
+  const g = exportL.g;
+  g.setTransform(PS, 0, 0, PS, 0, 0);
+  paintBg(g);
+  g.globalCompositeOperation = 'lighten';
+  for (let k = 0; k < pic.L.length; k++) {
+    const L = pic.L[k], a = L ? layerAlpha(k) : 0;
+    if (!L || L.empty || a <= 0) continue;
+    g.globalAlpha = a; g.drawImage(L.c, 0, 0, W, H);
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  return exportL.c;
+}
+function fileName() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `neon-doodle-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+}
+// Saving makes a PNG on this device (a download): nothing is sent anywhere.
+function download(href, name, revoke) {
+  const a = document.createElement('a');
+  a.href = href; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  if (a.parentNode) a.parentNode.removeChild(a);
+  if (revoke && typeof setTimeout !== 'undefined') setTimeout(() => { try { URL.revokeObjectURL(href); } catch (e) { /* gone already */ } }, 20000);
+}
+function savePicture() {
+  endAllStrokes();
+  if (!hasPicture()) { Sfx.blip(); showToast('Draw something first, then save it'); return; }
+  const c = composePicture(), name = fileName();
+  try {
+    if (c.toBlob) {
+      c.toBlob(b => {
+        try { if (b) download(URL.createObjectURL(b), name, true); else download(c.toDataURL('image/png'), name, false); }
+        catch (e) { showToast('This browser won\'t save pictures'); }
+      }, 'image/png');
+    } else download(c.toDataURL('image/png'), name, false);
+  } catch (e) { showToast('This browser won\'t save pictures'); return; }
+  recordPicture();
+  pic.saved = true;
+  ui.flash = 0.35;
+  Sfx.saved();
+  showToast('Saved! Look for it in your downloads');
+}
+
+// ============================================================
+// Effects: twinkles
+// ============================================================
+const parts = new Pool(420, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, col: '#fff', size: 2, spin: 0 }));
+function twinkle(x, y, rgb, s, speed = 26) {
+  const p = parts.get();
+  if (!p) return;
+  const a = rand(0, TAU), v = rand(0.3, 1) * speed;
+  p.x = x; p.y = y; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v - 10;
+  p.life = p.max = rand(0.45, 1.1); p.col = ringCol(rgb, 1, 0.55); p.size = rand(1.4, 2.6) * (s > 6 ? 1.3 : 1); p.spin = 0;
+}
+function swirl(x, y, rgb) { // New picture: sparks circle out from the middle
+  const p = parts.get();
+  if (!p) return;
+  const dx = x - CX, dy = y - CY, d = Math.hypot(dx, dy) || 1, v = rand(90, 220);
+  p.x = x; p.y = y; p.vx = (-dy / d) * v + (dx / d) * 60; p.vy = (dx / d) * v + (dy / d) * 60;
+  p.life = p.max = rand(0.6, 1.1); p.col = ringCol(rgb, 1, 0.4); p.size = rand(2, 3.4); p.spin = 1;
+}
+function updateFx(dt) {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    if (p.spin) { const dx = p.x - CX, dy = p.y - CY, d = Math.hypot(dx, dy) || 1; p.vx += (-dy / d) * 160 * dt; p.vy += (dx / d) * 160 * dt; }
+    p.vx *= 1 - dt * 1.5; p.vy *= 1 - dt * 1.5;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+}
+function drawParts() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    const a = Math.min(1, (p.life / p.max) * 1.6), s = p.size * (0.6 + 0.4 * a);
+    ctx.globalAlpha = a; ctx.fillStyle = p.col;
+    ctx.fillRect(p.x - s * 1.6, p.y - 0.6, s * 3.2, 1.2);
+    ctx.fillRect(p.x - 0.6, p.y - s * 1.6, 1.2, s * 3.2);
+    ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+// ============================================================
+// The title screen's own little kaleidoscope, drawing itself
+// ============================================================
+const demo = { L: null, rec: null, u: 0, p: null };
+function updateDemo(dt) {
+  if (!demo.L) demo.L = layer(W, H, 1);
+  const g = demo.L.g;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1;
+  g.fillStyle = `rgba(0,0,0,${clamp(dt * 0.75, 0, 0.05)})`; g.fillRect(0, 0, W, H);
+  if (!demo.rec) {
+    const k = [2, 3, 5, 1.5, 2.5, 4][Math.floor(Math.random() * 6)];
+    demo.p = { k, A: rand(130, 230), rot: rand(0, TAU), sp: rand(0.5, 0.75), end: k % 1 ? TAU * 2 : TAU };
+    demo.u = 0;
+    const brush = ['rainbow', 'neon', 'sparkle', 'rainbow'][Math.floor(Math.random() * 4)];
+    demo.rec = makeRec(CX + demo.p.A * Math.cos(demo.p.rot), CY + demo.p.A * Math.sin(demo.p.rot),
+      { demo: true, brush, ci: Math.floor(Math.random() * COLORS.length), size: brush === 'sparkle' ? 2 : 1, sym: [2, 3, 4][Math.floor(Math.random() * 3)], hue0: rand(0, 360) });
+    recStart(demo.L, demo.rec, demo.rec.live, false);
+    demo.L.empty = false;
+  }
+  const p = demo.p;
+  for (let i = 0; i < 3; i++) { // a rose curve, a few small steps a frame so it stays smooth
+    demo.u += dt * p.sp / 3;
+    const r = p.A * Math.cos(p.k * demo.u);
+    addPoint(demo.rec, CX + r * Math.cos(demo.u + p.rot), CY + r * Math.sin(demo.u + p.rot));
+  }
+  if (demo.u >= p.end) { finishRec(demo.rec); demo.rec = null; }
+}
+
+// ============================================================
+// Tools, the toolbar and Ideas
+// ============================================================
+const idx = (k, n, def) => { const v = Number(load(KEY + k, def)) | 0; return v >= 0 && v < n ? v : def; };
+const tool = {
+  brush: idx('brush', BRUSHES.length, 0), ci: idx('color', COLORS.length, 0), size: idx('size', SIZES.length, 1), sym: idx('sym', SYMS.length, 0),
+  fade: load(KEY + 'fade', '0') === '1', bar: load(KEY + 'bar', '1') !== '0', fly: null,
+};
+const ui = { barA: tool.bar ? 0 : 1, hintT: 0, hintDev: '', guide: 0, flash: 0, wipe: 0, wipeL: null, drew: false, fresh: true, freshA: 0, idea: { text: '', t: 0, r: null } };
+let hoverUI = null;
+
+function setColor(i) {
+  tool.ci = (i + COLORS.length) % COLORS.length; save(KEY + 'color', tool.ci);
+  if (BRUSHES[tool.brush].id === 'rainbow') { tool.brush = 0; save(KEY + 'brush', 0); showToast(`${COLORS[tool.ci].name} neon`); }
+  Sfx.tick();
+  restartStrokes();
+}
+function setBrush(i) {
+  tool.brush = (i + BRUSHES.length) % BRUSHES.length; save(KEY + 'brush', tool.brush);
+  showToast(BRUSHES[tool.brush].toast);
+  Sfx.tick();
+  restartStrokes();
+}
+function setSize(i) {
+  const s = clamp(i, 0, SIZES.length - 1);
+  if (s !== tool.size) { tool.size = s; save(KEY + 'size', s); restartStrokes(); }
+  showToast(`Size: ${SIZES[tool.size].name}`);
+  Sfx.tick();
+}
+function cycleSym(d) {
+  tool.sym = (tool.sym + d + SYMS.length) % SYMS.length; save(KEY + 'sym', tool.sym);
+  ui.guide = 1;
+  showToast(tool.sym ? `Symmetry: ${SYMS[tool.sym].label}` : 'Symmetry off');
+  Sfx.tick();
+  restartStrokes();
+}
+function toggleFade() {
+  tool.fade = !tool.fade; save(KEY + 'fade', tool.fade ? '1' : '0');
+  if (tool.fade) { ensureLayers(GENS); pic.L[pic.head].born = pic.clock; }
+  showToast(tool.fade ? 'Fade on: lines melt away slowly' : 'Fade off: lines stay');
+  Sfx.tick();
+}
+function toggleBar() { tool.bar = !tool.bar; save(KEY + 'bar', tool.bar ? '1' : '0'); tool.fly = null; Sfx.tick(); }
+const ideaOrder = IDEAS.map((_, i) => i);
+for (let i = ideaOrder.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ideaOrder[i], ideaOrder[j]] = [ideaOrder[j], ideaOrder[i]]; }
+let ideaPos = 0;
+function nextIdea() { ui.idea.text = IDEAS[ideaOrder[ideaPos++ % IDEAS.length]]; ui.idea.t = 12; Sfx.idea(); }
+
+function doAction(a) {
+  if (/^c\d$/.test(a)) { setColor(Number(a[1])); return; }
+  switch (a) {
+    case 'col-': setColor(tool.ci - 1); break;
+    case 'col+': setColor(tool.ci + 1); break;
+    case 'brush-': setBrush(tool.brush - 1); break;
+    case 'brush+': setBrush(tool.brush + 1); break;
+    case 'size-': setSize(tool.size - 1); break;
+    case 'size+': setSize(tool.size + 1); break;
+    case 'sym': cycleSym(1); break;
+    case 'fade': toggleFade(); break;
+    case 'undo': undo(); break;
+    case 'new': askNew(); break;
+    case 'save': savePicture(); break;
+    case 'idea': nextIdea(); break;
+    case 'bar': toggleBar(); break;
+  }
+}
+
+// The toolbar: a slim column on the left that slides away (ui.barA: 0 shown .. 1 hidden)
+function barOff() { return -84 * ease(ui.barA); }
+function toolRect(i) { return { x: 6 + barOff(), y: 8 + i * 55, w: 64, h: 50 }; }
+function hideRect() { return { x: 6 + barOff(), y: 503, w: 64, h: 30 }; }
+function showRect() { return { x: -48 + 48 * ease(ui.barA), y: H - 66, w: 42, h: 58 }; }
+function flyRects() {
+  const t = tool.fly, b = toolRect(TOOLS.indexOf(t)), n = t === 'brush' ? BRUSHES.length : COLORS.length, iw = t === 'brush' ? 62 : 52;
+  const panel = { x: b.x + b.w + 10, y: b.y - 6, w: n * iw + 12, h: 62 };
+  const items = [];
+  for (let i = 0; i < n; i++) items.push({ x: panel.x + 6 + i * iw, y: panel.y + 5, w: iw - 4, h: 52 });
+  return { panel, items };
+}
+// What's under a point: a tool, a flyout choice, a button... or null for the canvas
+function uiAt(x, y) {
+  const P = { x, y };
+  if (inRect(P, padRect(PAUSE_BTN, 6))) return { id: 'pause' };
+  if (inRect(P, padRect(SOUND_BTN, 6))) return { id: 'sound' };
+  if (tool.fly && ui.barA < 0.5) {
+    const F = flyRects();
+    for (let i = 0; i < F.items.length; i++) if (inRect(P, F.items[i])) return { id: 'fly', i };
+    if (inRect(P, F.panel)) return { id: 'none' };
+  }
+  if (ui.idea.t > 0.3 && ui.idea.r && inRect(P, ui.idea.r)) return { id: 'ideabox' };
+  if (ui.barA < 0.5) {
+    for (let i = 0; i < TOOLS.length; i++) {
+      const r = toolRect(i);
+      if (inRect(P, { x: r.x - 6, y: r.y - 3, w: r.w + 12, h: r.h + 5 })) return { id: 'tool', t: TOOLS[i] };
+    }
+    if (inRect(P, padRect(hideRect(), 3))) return { id: 'bar' };
+    if (x < 78) return { id: 'none' };   // between the buttons: no stray marks
+  } else if (inRect(P, padRect(showRect(), 10))) return { id: 'bar' };
+  return null;
+}
+function uiPress(u) {
+  switch (u.id) {
+    case 'pause': pauseGame(); break;
+    case 'sound': toggleSound(); break;
+    case 'bar': toggleBar(); break;
+    case 'ideabox': ui.idea.t = Math.min(ui.idea.t, 0.3); Sfx.tick(); break;
+    case 'none': if (tool.fly) { tool.fly = null; Sfx.tick(); } break;
+    case 'fly':
+      if (tool.fly === 'brush') setBrush(u.i); else setColor(u.i);
+      tool.fly = null;
+      break;
+    case 'tool':
+      if (u.t === 'brush' || u.t === 'color') { tool.fly = tool.fly === u.t ? null : u.t; Sfx.tick(); break; }
+      tool.fly = null;
+      if (u.t === 'size') setSize((tool.size + 1) % SIZES.length);
+      else if (u.t === 'sym') cycleSym(1);
+      else doAction(u.t);
+      break;
+  }
+}
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let confirmFrom = 'play', howtoFrom = 'title';
+const toast = { text: '', t: 0 };
+function showToast(text) { toast.text = text; toast.t = 2.2; }
+
+let menuSel = 0;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; hoverUI = null; }
+function goPlay() {
+  const first = state === 'title' || state === 'confirm';
+  setState('play');
+  tool.fly = null;
+  if (first) { ui.hintT = 7; ui.hintDev = Input.device; ui.drew = false; }
+}
+function pauseGame() { if (state !== 'play') return; endAllStrokes(); tool.fly = null; setState('paused'); Sfx.blip(); }
+function resumeGame() { setState('play'); Sfx.blip(); }
+function toTitle() { endAllStrokes(); setState('title'); }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+function selectId(items, id) { const i = items.findIndex(it => it.id === id); menuSel = i < 0 ? 0 : i; }
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Chimes while you draw, on or off.' }; }
+function fadeItem() { return { id: 'fade', label: 'Fade', value: tool.fade ? 'On' : 'Off', cycle: () => toggleFade(), hint: tool.fade ? 'Lines melt away slowly, like drawing on water.' : 'Lines stay until you start a new picture.' }; }
+function titleItems() {
+  const has = hasPicture();
+  return [
+    { id: 'draw', label: has ? 'Keep drawing' : 'Start drawing', hint: has ? 'Back to your picture.' : 'Glowing paint on a dark canvas. Nothing to win, nothing to lose.' },
+    has ? { id: 'new', label: 'New picture', hint: 'A clean canvas. The old picture swirls away.' } : null,
+    fadeItem(),
+    { id: 'howto', label: 'How to Play', hint: 'Controls, brushes and tips.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ].filter(Boolean);
+}
+function pauseItems() {
+  return [
+    { id: 'resume', label: 'Keep drawing' },
+    { id: 'save', label: 'Save picture' },
+    { id: 'new', label: 'New picture' },
+    { id: 'idea', label: 'Give me an idea' },
+    fadeItem(),
+    { id: 'sym', label: 'Symmetry', value: SYMS[tool.sym].label, cycle: d => cycleSym(d) },
+    soundItem(),
+    { id: 'howto', label: 'How to Play' },
+    { id: 'quit', label: 'Quit to menu' },
+  ];
+}
+function confirmItems() {
+  return [
+    { id: 'keep', label: 'Keep drawing' },
+    pic.saved ? null : { id: 'savenew', label: 'Save it, then start new' },
+    { id: 'new', label: 'Start a new picture' },
+  ].filter(Boolean);
+}
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  ui.barA = clamp(ui.barA + clamp((tool.bar ? 0 : 1) - ui.barA, -dt * 6, dt * 6), 0, 1);
+  if (ui.flash > 0) ui.flash = Math.max(0, ui.flash - dt);
+  if (ui.wipe > 0) ui.wipe = Math.max(0, ui.wipe - dt);
+  if (Input.mouse.moved && Input.device === 'mouse') { cur.shown = false; cur.x = clamp(Input.mouse.x, 0, W); cur.y = clamp(Input.mouse.y, 0, H); }
+  if (state !== 'play') { // presses outside the canvas game never draw, even once you're back
+    for (const [id, p] of Input.ptrs) { if (p.isNew) { p.isNew = false; p.mode = 'skip'; } p.q.length = 0; if (p.up) Input.ptrs.delete(id); }
+    if (cur.rec) endStroke(cur);
+  }
+  setCursor(state === 'play' && Input.device === 'mouse' && !hoverUI ? 'crosshair' : '');
+  switch (state) {
+    case 'title': {
+      if (!hasPicture()) updateDemo(dt);
+      const items = titleItems(), id = menuInput(items);
+      if (id === 'draw') goPlay();
+      else if (id === 'new') askNew();
+      else if (id === 'howto') { howtoFrom = 'title'; setState('howto'); }
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (howtoFrom === 'title' && !hasPicture()) updateDemo(dt);
+      if (stateT > 0.15 && (Input.back || Input.select || Input.mouse.clicked || Input.pause)) {
+        Sfx.blip();
+        if (howtoFrom === 'paused') { setState('paused'); selectId(pauseItems(), 'howto'); }
+        else { setState('title'); selectId(titleItems(), 'howto'); }
+      }
+      break;
+    case 'play':
+      if (Input.pause) { pauseGame(); break; }
+      updatePlay(dt);
+      break;
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 6))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 6))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'save') { resumeGame(); savePicture(); }
+      else if (id === 'new') askNew();
+      else if (id === 'idea') { resumeGame(); nextIdea(); }
+      else if (id === 'howto') { howtoFrom = 'paused'; setState('howto'); }
+      else if (id === 'quit') toTitle();
+      break;
+    }
+    case 'confirm': {
+      const back = () => {
+        if (confirmFrom === 'title') { setState('title'); selectId(titleItems(), 'new'); }
+        else if (confirmFrom === 'paused') { setState('paused'); selectId(pauseItems(), 'new'); }
+        else setState('play');
+        Sfx.blip();
+      };
+      if (Input.back || Input.pause) { back(); break; }
+      const id = menuInput(confirmItems());
+      if (id === 'keep') back();
+      else if (id === 'new') { newPicture(); goPlay(); }
+      else if (id === 'savenew') { savePicture(); newPicture(); goPlay(); }
+      break;
+    }
+  }
+}
+let lastCursor = '';
+function setCursor(v) { if (v !== lastCursor) { lastCursor = v; canvas.style.cursor = v; } }
+
+function updatePlay(dt) {
+  const I = Input;
+  if (I.device !== ui.hintDev) { ui.hintDev = I.device; ui.hintT = Math.max(ui.hintT, 5); }
+  for (const a of I.acts) { doAction(a); if (state !== 'play') return; }
+  if (tool.fade) {
+    pic.clock += dt;
+    if (pic.clock - pic.L[pic.head].born >= GEN_T) rotateLayers();
+  }
+  // The mouse and every finger: a press on a tool presses it, anywhere else starts a line
+  for (const [id, p] of I.ptrs) {
+    if (p.isNew) {
+      p.isNew = false;
+      const u = state === 'play' ? uiAt(p.x0, p.y0) : { id: 'skip' };
+      if (state !== 'play') p.mode = 'skip';
+      else if (u) { p.mode = 'ui'; uiPress(u); }
+      else if (tool.fly) { tool.fly = null; p.mode = 'skip'; Sfx.tick(); }
+      else { p.mode = 'draw'; beginStroke(p, p.x0, p.y0); cur.shown = false; cur.x = p.x0; cur.y = p.y0; }
+    }
+    if (p.rec) { const q = p.q; for (let i = 0; i < q.length; i += 2) extendStroke(p, q[i], q[i + 1]); }
+    p.q.length = 0;
+    if (p.up) { endStroke(p); I.ptrs.delete(id); }
+  }
+  if (state !== 'play') return;
+  updateCursor(dt);
+  hoverUI = I.device === 'mouse' && I.mouse.over ? uiAt(I.mouse.x, I.mouse.y) : cur.shown ? uiAt(cur.x, cur.y) : null;
+  if (ui.hintT > 0) ui.hintT -= dt * (ui.drew ? 2.5 : 1);
+  if (ui.idea.t > 0) ui.idea.t -= dt;
+  if (ui.guide > 0) ui.guide = Math.max(0, ui.guide - dt * 0.8);
+  const fresh = ui.fresh && ui.wipe <= 0 && !hasPicture();
+  ui.freshA = clamp(ui.freshA + (fresh ? dt * 1.5 : -dt * 4), 0, 1);
+}
+// The controller / keyboard cursor: speeds up the longer the stick is held right over,
+// slows down gently, and Shift or the right stick move it slowly for fine work.
+function updateCursor(dt) {
+  const I = Input;
+  let mx = I.moveX, my = I.moveY, tx = 0, ty = 0;
+  const raw = Math.hypot(mx, my);
+  if (raw > 1) { mx /= raw; my /= raw; }
+  const m = Math.min(1, raw);
+  if (m > 0.02) {
+    cur.hold = m > 0.85 ? Math.min(1.2, cur.hold + dt) : Math.max(0, cur.hold - dt * 3);
+    const top = I.slow ? 80 : 150 + 430 * ease(clamp(cur.hold / 1.1, 0, 1)), sp = top * Math.pow(m, 1.6);
+    tx = (mx / m) * sp; ty = (my / m) * sp;
+    cur.shown = true;
+  } else cur.hold = 0;
+  if (I.fineX || I.fineY) { tx += I.fineX * 70; ty += I.fineY * 70; cur.shown = true; }
+  const k = 1 - Math.exp(-dt * 16);
+  cur.vx += (tx - cur.vx) * k; cur.vy += (ty - cur.vy) * k;
+  if (!tx && Math.abs(cur.vx) < 1) cur.vx = 0;
+  if (!ty && Math.abs(cur.vy) < 1) cur.vy = 0;
+  cur.x = clamp(cur.x + cur.vx * dt, 0, W); cur.y = clamp(cur.y + cur.vy * dt, 0, H);
+  if (cur.rec) {
+    if (!I.drawHeld) endStroke(cur);
+    else extendStroke(cur, cur.x, cur.y);
+  } else if (I.drawPress) {
+    cur.shown = true;
+    const u = uiAt(cur.x, cur.y);
+    if (u) uiPress(u);
+    else if (tool.fly) { tool.fly = null; Sfx.tick(); }
+    else beginStroke(cur, cur.x, cur.y);
+  }
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  if (g.roundRect) { g.roundRect(x, y, w, h, r); return; }
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over bright ink
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = hoverUI && hoverUI.id === icon;
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function curRGB() { return BRUSHES[tool.brush].id === 'rainbow' ? hueRGB(rainbowHue) : COLORS[tool.ci].rgb; }
+function brushRadius() {
+  const b = BRUSHES[tool.brush], z = SIZES[tool.size];
+  return b.stamp ? z.stamp : b.id === 'sparkle' ? z.spark * 2.6 : z.line * 0.9 + 3;
+}
+
+// ============================================================
+// Rendering: the picture
+// ============================================================
+function drawPicture() {
+  ctx.drawImage(art.bg.c, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighten';
+  for (let k = 0; k < pic.L.length; k++) {
+    const L = pic.L[k];
+    if (!L || L.empty) continue;
+    const a = layerAlpha(k);
+    if (a <= 0.004) continue;
+    ctx.globalAlpha = a; ctx.drawImage(L.c, 0, 0, W, H);
+  }
+  if (ui.wipe > 0 && ui.wipeL) { // the old picture swirls away
+    const e = ease(1 - ui.wipe / WIPE_T);
+    ctx.save();
+    ctx.translate(CX, CY); ctx.rotate(e * 0.5); ctx.scale(1 + e * 0.18, 1 + e * 0.18); ctx.translate(-CX, -CY);
+    ctx.globalAlpha = 1 - e; ctx.drawImage(ui.wipeL.c, 0, 0, W, H);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function drawBackdrop() {
+  if (hasPicture() || !demo.L) { drawPicture(); return; }
+  ctx.drawImage(art.bg.c, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighten';
+  ctx.drawImage(demo.L.c, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+}
+// Faint lines through the middle that show where the mirrors are
+function drawGuides() {
+  const n = SYMS[tool.sym].n;
+  if (n < 2) return;
+  const m = n / 2;
+  ctx.globalAlpha = 0.13 + ui.guide * 0.45;
+  ctx.strokeStyle = '#a9b6ff'; ctx.lineWidth = 1;
+  if (ctx.setLineDash) ctx.setLineDash([5, 9]);
+  ctx.beginPath();
+  for (let k = 0; k < m; k++) {
+    const t = Math.PI / 2 + k * Math.PI / m, c = Math.cos(t) * 700, s = Math.sin(t) * 700;
+    ctx.moveTo(CX - c, CY - s); ctx.lineTo(CX + c, CY + s);
+  }
+  ctx.stroke();
+  if (ctx.setLineDash) ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(CX, CY, 3, 0, TAU); ctx.fillStyle = '#a9b6ff'; ctx.fill();
+  ctx.globalAlpha = 1;
+}
+// A bright spark at the tip of every line being drawn
+function drawTips() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const h of holders()) {
+    const P = h.rec.pts, n = P.length / 2, x = P[2 * n - 2], y = P[2 * n - 1], rgb = recRGB(h.rec, h.rec.cum[n - 1]);
+    const r = isStamp(h.rec) ? 6 : lineW(h.rec) * 1.2 + 3;
+    ctx.globalAlpha = 0.25 + 0.1 * Math.sin(time * 20);
+    ctx.fillStyle = ringCol(rgb, 1, 0.3); ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.7; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, r * 0.4), 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+// ============================================================
+// Rendering: the toolbar and its icons
+// ============================================================
+function twinklePath(x, y, r) {
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+}
+function brushIcon(id, cx, cy, col) {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (id === 'neon') {
+    ctx.beginPath(); ctx.moveTo(cx - 13, cy + 6); ctx.bezierCurveTo(cx - 5, cy - 15, cx + 4, cy + 15, cx + 13, cy - 6);
+    glowStroke(col, 3.2); ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+  } else if (id === 'rainbow') {
+    ['#ff4d5e', '#ffe84a', '#55ff7f', '#5d86ff'].forEach((c, i) => {
+      ctx.beginPath(); ctx.arc(cx, cy + 8, 14 - i * 3.4, Math.PI, TAU); ctx.strokeStyle = c; ctx.lineWidth = 2.6; ctx.stroke();
+    });
+  } else if (id === 'sparkle') {
+    ctx.fillStyle = col; ctx.beginPath();
+    twinklePath(cx + 5, cy - 4, 8); twinklePath(cx - 8, cy + 5, 5.5); twinklePath(cx + 10, cy + 9, 3.5);
+    ctx.fill();
+    ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.arc(cx + 5, cy - 4, 6, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+  } else {
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(11.5, 11.5);
+    const p = shapePath(id);
+    ctx.fillStyle = hexA(col, 0.3); ctx.fill(p);
+    ctx.strokeStyle = col; ctx.lineWidth = 2 / 11.5; ctx.stroke(p);
+    if (id === 'flower') { ctx.fillStyle = '#fff4c8'; ctx.fill(shapePath('middle')); }
+    ctx.restore();
+  }
+}
+function symIcon(si, cx, cy, col) {
+  const n = SYMS[si].n;
+  ctx.beginPath(); ctx.arc(cx, cy, 13, 0, TAU); ctx.strokeStyle = 'rgba(169,182,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+  if (n > 1) {
+    ctx.beginPath();
+    for (let k = 0; k < n / 2; k++) { const t = Math.PI / 2 + k * Math.PI / (n / 2), c = Math.cos(t) * 13, s = Math.sin(t) * 13; ctx.moveTo(cx - c, cy - s); ctx.lineTo(cx + c, cy + s); }
+    ctx.strokeStyle = 'rgba(169,182,255,0.55)'; ctx.stroke();
+  }
+  ctx.fillStyle = col;
+  for (const m of MATS[si]) { // where one dot is copied to
+    const u = 7, v = -3.5;
+    ctx.beginPath(); ctx.arc(cx + m[0] * u + m[2] * v, cy + m[1] * u + m[3] * v, 2.4, 0, TAU); ctx.fill();
+  }
+}
+function drawIcon(t, cx, cy) {
+  const C = CFG.color, col = COLORS[tool.ci].hex, rainbow = BRUSHES[tool.brush].id === 'rainbow';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  switch (t) {
+    case 'brush': brushIcon(BRUSHES[tool.brush].id, cx, cy, col); break;
+    case 'color':
+      ctx.globalAlpha = rainbow ? 0.45 : 1;
+      ctx.beginPath(); ctx.arc(cx, cy, 11, 0, TAU); ctx.fillStyle = hexA(col, 0.4); ctx.fill(); glowStroke(col, 2.4);
+      ctx.beginPath(); ctx.arc(cx - 3.5, cy - 3.5, 3, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+      ctx.globalAlpha = 1;
+      break;
+    case 'size':
+      [[-17, 2.5], [-6, 4.5], [10, 7.5]].forEach(([dx, r], i) => {
+        ctx.beginPath(); ctx.arc(cx + dx, cy, r, 0, TAU); ctx.fillStyle = i === tool.size ? col : 'rgba(169,182,255,0.32)'; ctx.fill();
+      });
+      break;
+    case 'sym': symIcon(tool.sym, cx, cy, col); break;
+    case 'fade':
+      for (let i = 0; i < 3; i++) {
+        const y = cy - 7 + i * 7;
+        ctx.globalAlpha = [1, 0.55, 0.22][i];
+        ctx.beginPath(); ctx.moveTo(cx - 13, y); ctx.quadraticCurveTo(cx - 6.5, y - 5, cx, y); ctx.quadraticCurveTo(cx + 6.5, y + 5, cx + 13, y);
+        ctx.strokeStyle = tool.fade ? C.accent : '#b8c2ee'; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      break;
+    case 'undo': {
+      ctx.globalAlpha = pic.recs.length ? 1 : 0.4;
+      ctx.beginPath(); ctx.arc(cx + 1, cy + 1, 9, Math.PI * 1.15, Math.PI * 0.62); ctx.strokeStyle = C.text; ctx.lineWidth = 2.4; ctx.stroke();
+      const ax = cx + 1 + Math.cos(Math.PI * 1.15) * 9, ay = cy + 1 + Math.sin(Math.PI * 1.15) * 9;
+      ctx.beginPath(); ctx.moveTo(ax - 1, ay - 7); ctx.lineTo(ax, ay); ctx.lineTo(ax + 7, ay - 1); ctx.stroke();
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'new':
+      ctx.beginPath(); ctx.moveTo(cx - 9, cy - 11); ctx.lineTo(cx + 3, cy - 11); ctx.lineTo(cx + 9, cy - 5); ctx.lineTo(cx + 9, cy + 11); ctx.lineTo(cx - 9, cy + 11); ctx.closePath();
+      ctx.fillStyle = 'rgba(232,240,255,0.08)'; ctx.fill(); ctx.strokeStyle = C.text; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = C.warn; ctx.beginPath(); twinklePath(cx + 10, cy - 10, 6); ctx.fill();
+      break;
+    case 'save':
+      ctx.strokeStyle = C.text; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 3); ctx.moveTo(cx - 6, cy - 3); ctx.lineTo(cx, cy + 3); ctx.lineTo(cx + 6, cy - 3);
+      ctx.moveTo(cx - 12, cy + 3); ctx.lineTo(cx - 12, cy + 10); ctx.lineTo(cx + 12, cy + 10); ctx.lineTo(cx + 12, cy + 3); ctx.stroke();
+      break;
+    case 'idea': {
+      const lit = ui.idea.t > 0;
+      if (lit) { ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy - 3, 13, 0, TAU); ctx.fillStyle = C.warn; ctx.fill(); ctx.globalAlpha = 1; }
+      ctx.beginPath(); ctx.arc(cx, cy - 3, 8, Math.PI * 0.78, Math.PI * 0.22); ctx.lineTo(cx + 3.5, cy + 8); ctx.lineTo(cx - 3.5, cy + 8); ctx.closePath();
+      ctx.fillStyle = lit ? hexA(C.warn, 0.5) : 'rgba(255,216,138,0.12)'; ctx.fill(); ctx.strokeStyle = C.warn; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 3, cy + 11.5); ctx.lineTo(cx + 3, cy + 11.5); ctx.stroke();
+      break;
+    }
+  }
+}
+function toolLabel(t) {
+  switch (t) {
+    case 'brush': return BRUSHES[tool.brush].name;
+    case 'color': return COLORS[tool.ci].name;
+    case 'size': return SIZES[tool.size].name;
+    case 'sym': return SYMS[tool.sym].short;
+    case 'fade': return tool.fade ? 'Fade on' : 'Fade off';
+    case 'undo': return 'Undo';
+    case 'new': return 'New';
+    case 'save': return 'Save';
+    default: return 'Ideas';
+  }
+}
+function toolBadge(t) { // the key or button for each tool, for keyboard and controller players
+  if (usingPad()) {
+    const N = padNames();
+    return { brush: N.y, color: `${N.lb} ${N.rb}`, size: '↑ ↓', sym: N.x, fade: '→', undo: N.lt, new: N.b, idea: 'R3' }[t] || '';
+  }
+  if (Input.device === 'kb') return { brush: 'Q E', color: '1-8', size: '- =', sym: 'X', fade: 'F', undo: 'Z', new: 'N', idea: 'I' }[t] || '';
+  return '';
+}
+function toolOn(t) { return (t === 'fade' && tool.fade) || (t === 'sym' && tool.sym > 0) || tool.fly === t; }
+function drawToolbar() {
+  const C = CFG.color;
+  if (ui.barA < 0.999) {
+    for (let i = 0; i < TOOLS.length; i++) {
+      const t = TOOLS[i], r = toolRect(i), on = toolOn(t), hot = hoverUI && hoverUI.id === 'tool' && hoverUI.t === t;
+      rrPath(r.x, r.y, r.w, r.h, 12);
+      ctx.fillStyle = on ? hexA(C.title, 0.16) : hot ? 'rgba(36,40,78,0.85)' : 'rgba(8,10,26,0.72)'; ctx.fill();
+      ctx.globalAlpha = on || hot ? 0.95 : 0.32; glowStroke(on ? C.title : C.ui, 1); ctx.globalAlpha = 1;
+      drawIcon(t, r.x + r.w / 2, r.y + 20);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      text(toolLabel(t), r.x + r.w / 2, r.y + 42, `700 11px ${SANS}`, on ? C.text : C.dim);
+      const b = toolBadge(t);
+      if (b) { ctx.textAlign = 'right'; text(b, r.x + r.w - 4, r.y + 8, `700 8px ${SANS}`, C.faint); }
+    }
+    const h = hideRect(), hot = hoverUI && hoverUI.id === 'bar';
+    rrPath(h.x, h.y, h.w, h.h, 10);
+    ctx.fillStyle = hot ? 'rgba(36,40,78,0.85)' : 'rgba(8,10,26,0.6)'; ctx.fill();
+    ctx.globalAlpha = 0.3; glowStroke(C.ui, 1); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    text(Input.device === 'kb' ? '‹ hide  H' : '‹ hide', h.x + h.w / 2, h.y + h.h / 2, `600 11px ${SANS}`, C.dim);
+  }
+  if (ui.barA > 0.001) {
+    const r = showRect(), hot = hoverUI && hoverUI.id === 'bar';
+    rrPath(r.x, r.y, r.w + 12, r.h, 12);
+    ctx.fillStyle = hot ? 'rgba(36,40,78,0.9)' : 'rgba(8,10,26,0.78)'; ctx.fill();
+    ctx.globalAlpha = 0.5; glowStroke(C.ui, 1); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(r.x + r.w / 2 + 4, r.y + 18, 7, 0, TAU); ctx.fillStyle = ringCol(curRGB(), 1, 0); ctx.fill();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    text('›', r.x + r.w / 2 + 4, r.y + 41, `700 22px ${SANS}`, C.text);
+  }
+  if (tool.fly && ui.barA < 0.5) drawFly();
+}
+function drawFly() {
+  const C = CFG.color, F = flyRects(), brush = tool.fly === 'brush';
+  rrPath(F.panel.x, F.panel.y, F.panel.w, F.panel.h, 14);
+  ctx.fillStyle = 'rgba(8,10,26,0.94)'; ctx.fill();
+  ctx.globalAlpha = 0.6; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  F.items.forEach((r, i) => {
+    const sel = brush ? i === tool.brush : i === tool.ci, hot = hoverUI && hoverUI.id === 'fly' && hoverUI.i === i;
+    if (sel || hot) {
+      rrPath(r.x, r.y, r.w, r.h, 10); ctx.fillStyle = hexA(C.title, sel ? 0.18 : 0.08); ctx.fill();
+      if (sel) glowStroke(C.title, 1.2);
+    }
+    const cx = r.x + r.w / 2;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (brush) {
+      brushIcon(BRUSHES[i].id, cx, r.y + 20, COLORS[tool.ci].hex);
+      text(BRUSHES[i].name, cx, r.y + 43, `700 11px ${SANS}`, sel ? C.text : C.dim);
+    } else {
+      const col = COLORS[i].hex;
+      ctx.beginPath(); ctx.arc(cx, r.y + 22, 13, 0, TAU); ctx.fillStyle = hexA(col, 0.45); ctx.fill(); glowStroke(col, 2.4);
+      text(Input.device === 'kb' ? String(i + 1) : COLORS[i].name, cx, r.y + 45, `700 10px ${SANS}`, sel ? C.text : C.dim);
+    }
+  });
+}
+function drawIdea() {
+  const I = ui.idea;
+  if (I.t <= 0) { I.r = null; return; }
+  const C = CFG.color, a = clamp(Math.min(I.t * 2, (12 - I.t) * 5), 0, 1), msg = `Try drawing ${I.text}`;
+  ctx.font = `700 17px ${SANS}`;
+  const w = Math.min(600, ctx.measureText(msg).width + 74), r = { x: W / 2 + 30 - w / 2, y: 14, w, h: 46 };
+  I.r = r;
+  ctx.globalAlpha = a;
+  rrPath(r.x, r.y, r.w, r.h, 23); ctx.fillStyle = 'rgba(8,10,26,0.9)'; ctx.fill();
+  ctx.globalAlpha = a * 0.7; glowStroke(C.warn, 1.2); ctx.globalAlpha = a;
+  drawIcon('idea', r.x + 26, r.y + 24);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  text(msg, r.x + 46, r.y + 24, `700 17px ${SANS}`, C.text);
+  ctx.globalAlpha = 1;
+}
+function playHint() {
+  const N = padNames();
+  switch (Input.device) {
+    case 'pad': return `Stick: move   ·   hold ${N.a}: draw   ·   ${N.lb} ${N.rb}: colour   ·   ${N.y}: brush   ·   ${N.x}: symmetry   ·   ${N.start}: menu`;
+    case 'mouse': return 'Hold the left button to draw   ·   tools on the left   ·   wheel: size   ·   Esc: menu';
+    case 'touch': return 'Draw with a finger, or with several at once   ·   tools on the left';
+    default: return 'Arrows: move   ·   hold Space: draw   ·   1-8: colour   ·   Q E: brush   ·   X: symmetry   ·   Esc: menu';
+  }
+}
+function drawHint() {
+  if (ui.hintT <= 0 || state !== 'play') return;
+  ctx.globalAlpha = Math.min(1, ui.hintT);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  shadowText(playHint(), W / 2 + (tool.bar ? 36 : 0), H - 18, `600 13px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+// The controller / keyboard cursor, and for the mouse a ring that shows the brush size.
+// Faint dots show where the symmetry copies will go.
+function drawCursor() {
+  if (state !== 'play') return;
+  const mouse = Input.device === 'mouse';
+  if (mouse ? !Input.mouse.over || Input.ptrs.has('m') : !cur.shown || usingTouch()) return;
+  const x = mouse ? Input.mouse.x : cur.x, y = mouse ? Input.mouse.y : cur.y;
+  if (mouse && (hoverUI || tool.fly)) return;
+  const col = ringCol(curRGB(), 1, 0), overUI = !mouse && hoverUI, r = brushRadius();
+  if (!overUI) {
+    ctx.globalAlpha = 0.45; ctx.fillStyle = col;
+    const mats = MATS[tool.sym];
+    for (let i = 1; i < mats.length; i++) { mapPt(mats[i], x, y, T); ctx.beginPath(); ctx.arc(T.x, T.y, 3, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  if (mouse) { ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1; return; }
+  const rr2 = overUI ? 8 : r + 4, pulse = cur.rec ? 1 + 0.08 * Math.sin(time * 14) : 1;
+  ctx.beginPath(); ctx.arc(x, y, rr2 * pulse, 0, TAU);
+  glowStroke(overUI ? '#ffffff' : col, cur.rec ? 2.2 : 1.6);
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
+    ctx.moveTo(x + c * (rr2 + 4), y + s * (rr2 + 4)); ctx.lineTo(x + c * (rr2 + 10), y + s * (rr2 + 10));
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, 2, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+}
+// A clean canvas says where to start
+function drawFresh() {
+  if (ui.freshA <= 0) return;
+  const N = padNames(), C = CFG.color, x = W / 2 + (tool.bar ? 36 : 0);
+  const how = usingPad() ? `Hold ${N.a} and move the stick` : Input.device === 'touch' ? 'With one finger, or several at once'
+    : Input.device === 'mouse' ? 'Hold the left button and move the mouse' : 'Hold Space and press the arrow keys';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = ui.freshA * (0.55 + 0.1 * Math.sin(time * 2));
+  glowText('Draw anywhere', x, H / 2 - 16, `800 34px ${SANS}`, '#c9d2ff');
+  ctx.globalAlpha = ui.freshA * 0.6;
+  text(how, x, H / 2 + 22, `600 15px ${SANS}`, C.dim);
+  text('Stuck? Ideas has something to draw.', x, H / 2 + 46, `500 13px ${SANS}`, C.faint);
+  ctx.globalAlpha = 1;
+}
+function renderPlay() {
+  drawPicture();
+  drawGuides();
+  drawFresh();
+  drawTips();
+  drawParts();
+  drawToolbar();
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+  drawIdea();
+  drawHint();
+  drawCursor();
+  if (ui.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${(ui.flash / 0.35) * 0.22})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 52, h = 36) {
+  menuRects.length = 0;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = 360;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(CFG.color.title, 0.12); ctx.fill();
+      glowStroke(CFG.color.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? CFG.color.text : CFG.color.dim;
+    if (it.value !== undefined) {
+      text(it.label, W / 2 - 74, y, `700 19px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, W / 2 + 84, y, `700 15px ${SANS}`, sel ? CFG.color.warn : CFG.color.faint);
+    } else {
+      text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+// NEON DOODLE in rainbow letters that bob gently
+function drawLogo(y, size) {
+  const s = 'NEON DOODLE', font = `800 ${size}px ${SANS}`;
+  ctx.font = font;
+  const ws = [...s].map(ch => ctx.measureText(ch).width + (ch === ' ' ? 8 : 3));
+  let x = W / 2 - ws.reduce((a, b) => a + b, 0) / 2, k = 0;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== ' ') { glowText(s[i], x, y + Math.sin(time * 1.6 - i * 0.55) * 3, font, COLORS[k % COLORS.length].hex); k++; }
+    x += ws[i];
+  }
+  ctx.textAlign = 'center';
+}
+function drawTitle() {
+  drawBackdrop();
+  const shade = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 520);
+  const busy = hasPicture();
+  shade.addColorStop(0, busy ? 'rgba(4,5,14,0.88)' : 'rgba(4,5,14,0.8)'); shade.addColorStop(1, busy ? 'rgba(4,5,14,0.5)' : 'rgba(4,5,14,0.32)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+  const C = CFG.color;
+  drawLogo(64, 58);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text('a glowing paint toy: draw, swirl and relax', W / 2, 106, `500 15px ${SANS}`, C.dim);
+  const items = titleItems(), y0 = 156, gap = 40;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, pad = Input.pad;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Pictures made  ${made}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  drawBackdrop();
+  overlay(0.88);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 34, `800 28px ${SANS}`, C.title);
+  const rows = [
+    ['Draw', `Hold ${N.a} (or ${N.rt})`, 'Hold Space', 'Hold the left button', 'One finger or several'],
+    ['Move the cursor', 'Left stick', 'Arrows or W A S D', 'Move the mouse', 'Just draw!'],
+    ['Colour', `${N.lb} / ${N.rb}`, '1 to 8, or C', 'Colour button', 'Colour button'],
+    ['Brush', N.y, 'Q / E', 'Brush button', 'Brush button'],
+    ['Brush size', 'D-pad ↑ ↓', '- / =', 'Size button or wheel', 'Size button'],
+    ['Symmetry', N.x, 'X', 'Mirror button', 'Mirror button'],
+    ['Fade', 'D-pad →', 'F', 'Fade button', 'Fade button'],
+    ['Undo', `${N.lt} or D-pad ←`, 'Z', 'Undo button', 'Undo button'],
+    ['New picture', `${N.b} or ${N.select}`, 'N', 'New button', 'New button'],
+    ['Save picture', `${N.start}, then Save`, 'Ctrl + S', 'Save button', 'Save button'],
+    ['Menu', N.start, 'Esc or P', '‖ button', '‖ button'],
+  ];
+  const cx = [168, 186, 356, 520, 712], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 912) - cx[active + 1] - 4, 274, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 72, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 95 + i * 21.5;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 344, W - 120, 1);
+  const col = (title, x, lines) => {
+    text(title, x, 364, `800 11px ${SANS}`, C.faint);
+    lines.forEach((s, i) => text(s, x, 386 + i * 20, `500 13px ${SANS}`, C.text));
+  };
+  ctx.textAlign = 'left';
+  col('BRUSHES', 60, ['Neon and Rainbow draw glowing lines.', 'Sparkle leaves a trail of twinkles.', 'Stars, Hearts and Flowers are stamps.']);
+  col('SYMMETRY', 362, ['Mirror copies your drawing across', 'the middle. 4, 6 and 8-way make', 'kaleidoscope patterns. Try them all!']);
+  col('CALM', 664, ['Fade lets lines melt away slowly,', 'like drawing on water. Nothing to', 'win, nothing to lose. Just doodle.']);
+  ctx.textAlign = 'center';
+  text('Stuck? Ideas suggests something to draw. Save puts a picture of your doodle in your downloads.', W / 2, 466, `600 13px ${SANS}`, C.warn);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+
+function drawPause() {
+  overlay(0.55);
+  card(W / 2 - 230, 30, 460, 480);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 74, `800 40px ${SANS}`, C.text);
+  text('Your picture waits right here.', W / 2, 110, `500 14px ${SANS}`, C.dim);
+  drawMenu(pauseItems(), 152, true, 37, 33);
+  const N = padNames();
+  text(usingPad() ? `${N.start} or ${N.b}: keep drawing` : usingTouch() ? 'Tap an option' : 'Esc: keep drawing   ·   M: sound', W / 2, 484, `500 12px ${SANS}`, C.faint);
+  if (usingTouch() || Input.device === 'mouse') { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+function drawConfirm() {
+  overlay(0.6);
+  const C = CFG.color, items = confirmItems(), h = 168 + items.length * 48, top = H / 2 - h / 2;
+  card(W / 2 - 250, top, 500, h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('A NEW PICTURE?', W / 2, top + 48, `800 32px ${SANS}`, C.title);
+  text(pic.saved ? 'This one is saved in your downloads.' : 'This picture will swirl away.', W / 2, top + 86, `500 15px ${SANS}`, C.dim);
+  drawMenu(items, top + 130, true, 48);
+  text(menuKeysHint(items[menuSel]), W / 2, top + h - 22, `500 12px ${SANS}`, C.faint);
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? H - 50 : H - 64, w = ctx.measureText(toast.text).width + 32, x = W / 2 + (state === 'play' && tool.bar ? 36 : 0);
+  rrPath(x - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
+  text(toast.text, x, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else {
+    renderPlay();
+    if (state === 'paused') drawPause();
+    else if (state === 'confirm') drawConfirm();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 6, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+ensureLayers(1);
+pic.L[0].born = 0;
+if (tool.fade) ensureLayers(GENS);
+Input.init();
+resize();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-doodle', title: 'Neon Doodle', label: 'Pictures made', kind: 'total', color: '#ff5a3c' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

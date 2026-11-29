@@ -1,0 +1,2129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Ludo</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-ludo-';                    // prefix for everything saved in the browser
+
+// The board: a 15 × 15 grid of squares in the middle of the screen. The side space holds the player panels.
+const CELL = 34;                             // one square, in world pixels
+const BX = 225, BY = 15, BS = CELL * 15;     // the board's top-left corner and size
+const TOKEN_R = 12;
+const LAST = 56;                             // steps from a seat's start square to the centre: 51 round the track, 5 up its lane
+const LANE0 = 51;                            // the first square of a seat's own lane
+const TRACK_N = 52;
+
+const CFG = {
+  roll: 0.55,        // the die tumbles this long (seconds)
+  hop: 0.13,         // each square of a move
+  leave: 0.3,        // the hop out of a base
+  cpuRoll: 0.38,     // a CPU waits this long before it rolls ...
+  cpuPick: 0.4,      // ... and this long before it moves
+  auto: 0.5,         // only one move: it goes by itself after this beat (when Auto-move is on)
+  noMove: 1.0,       // "no move" shows this long before the turn passes (a CPU's a little shorter)
+  three: 1.3,        // "three 6s" shows this long
+  fly: 0.6,          // a token sent home flies back to its base in this long
+  banner: 1.4,       // "Player 2's turn" in pass-and-play
+  overBeat: 1.8,     // the celebration before the result card
+  demoSpeed: 1.7,    // the CPU game behind the menus runs this much faster
+  color: {
+    text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#40ffa8', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd166', rail: '#6f82ff', pip: '#f4f7ff',
+  },
+};
+
+// The four seats, clockwise from the bottom left. start: the track square (0-51) where its tokens come out;
+// base: its corner (column, row); lane: its own five squares to the centre; tri: the outer edge of its triangle there.
+const SEATS = [
+  { name: 'Blue',  corner: 'bottom left',  color: '#4fb8ff', start: 39, base: [0, 9],
+    lane: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]], tri: [[6, 9], [9, 9]] },
+  { name: 'Pink',  corner: 'top left',     color: '#ff5bd6', start: 0,  base: [0, 0],
+    lane: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]], tri: [[6, 6], [6, 9]] },
+  { name: 'Green', corner: 'top right',    color: '#40ffa8', start: 13, base: [9, 0],
+    lane: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]], tri: [[6, 6], [9, 6]] },
+  { name: 'Gold',  corner: 'bottom right', color: '#ffd166', start: 26, base: [9, 9],
+    lane: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], tri: [[9, 6], [9, 9]] },
+];
+const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);   // the four start squares and the four star squares
+const STARS = [8, 21, 34, 47];
+const CPU_NAMES = ['Shubu', 'Tuktuk', 'Aryan', 'Comet'];
+const TYPES = ['human', 'cpu', 'off'];
+const TYPE_LABEL = { human: 'Player', cpu: 'CPU', off: 'Off' };
+
+// The side panels: one per seat, beside its corner of the board
+const PANEL = [
+  { x: 12, y: 318, w: 200, h: 208 },
+  { x: 12, y: 66, w: 200, h: 208 },
+  { x: 748, y: 66, w: 200, h: 208 },
+  { x: 748, y: 318, w: 200, h: 208 },
+];
+
+// The 52 squares of the track, clockwise, starting at the top-left seat's start square
+const TRACK = (() => {
+  const t = [];
+  const run = (c, r, dc, dr, n) => { for (let i = 0; i < n; i++) t.push([c + dc * i, r + dr * i]); };
+  run(1, 6, 1, 0, 5); run(6, 5, 0, -1, 6); run(7, 0, 1, 0, 2);
+  run(8, 1, 0, 1, 5); run(9, 6, 1, 0, 6); run(14, 7, 0, 1, 2);
+  run(13, 8, -1, 0, 5); run(8, 9, 0, 1, 6); run(7, 14, -1, 0, 2);
+  run(6, 13, 0, -1, 5); run(5, 8, -1, 0, 6); run(0, 7, 0, -1, 2);
+  return t;
+})();
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const ordinal = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// Options (remembered)
+// ============================================================
+const pick = (v, list, def) => (list.includes(v) ? v : def);
+const opt = {
+  easy: load(KEY + 'easy', '1') === '1',     // a 1 also brings a token out
+  exact: load(KEY + 'exact', '0') === '1',   // the exact roll is needed to reach the centre
+  quick: load(KEY + 'quick', '0') === '1',   // 2 tokens each instead of 4
+  cpu: pick(load(KEY + 'cpu', 'gentle'), ['gentle', 'clever'], 'gentle'),
+  auto: load(KEY + 'auto', '1') === '1',     // a single possible move goes by itself
+};
+function setOpt(k, v) {
+  opt[k] = v;
+  save(KEY + k, typeof v === 'boolean' ? (v ? '1' : '0') : v);
+}
+function parseSeats(s) {
+  const t = String(s || '').split(',').map(x => pick(x, TYPES, 'cpu'));
+  if (t.length !== 4 || t.filter(x => x !== 'off').length < 2) return ['human', 'cpu', 'cpu', 'cpu'];
+  return t;
+}
+let seatTypes = parseSeats(load(KEY + 'seats', 'human,cpu,cpu,cpu'));
+let wins = Math.max(0, Number(load(KEY + 'wins', 0)) | 0);   // games won against the CPUs on this device
+let seen = load(KEY + 'seen', '0') === '1';                   // the first-game tips have been shown
+
+// Who sits where: the first player seat takes the name picked on the game list, the CPUs take the
+// collection's names (skipping one that is already a player's, so no two seats share a name).
+function seatNames(types) {
+  const me = zuzuPlayer(), mine = me && me !== 'Guest' && types.includes('human') ? me : '';
+  const pool = CPU_NAMES.filter(n => n.toLowerCase() !== mine.toLowerCase());
+  let h = 0, c = 0;
+  return types.map(t => {
+    if (t === 'human') { h++; return h === 1 && mine ? mine : `Player ${h}`; }
+    if (t === 'cpu') return pool[c++] || 'CPU';
+    return '';
+  });
+}
+function cycleSeat(s, d) {
+  let t = seatTypes[s];
+  for (let k = 0; k < 3; k++) {
+    t = TYPES[(TYPES.indexOf(t) + d + 3) % 3];
+    const trial = seatTypes.slice(); trial[s] = t;
+    if (trial.filter(x => x !== 'off').length >= 2) break;
+  }
+  seatTypes[s] = t;
+  save(KEY + 'seats', seatTypes.join());
+}
+
+// ============================================================
+// 2. The rules
+// ============================================================
+// A token's place is its step count p: -1 in its base, 0-50 on the track (0 is its start square),
+// 51-55 up its own lane and 56 home in the centre.
+let G = null;   // the game being played (or the CPU game behind the menus)
+
+const trackAt = (s, p) => (SEATS[s].start + p) % TRACK_N;
+const canLeave = roll => roll === 6 || (opt.easy && roll === 1);
+const isActive = (g, s) => g.types[s] !== 'off';
+const isDone = (g, s) => g.tok[s].length > 0 && g.tok[s].every(p => p === LAST);
+const humanCount = g => g.types.filter(t => t === 'human').length;
+const cpuCount = g => g.types.filter(t => t === 'cpu').length;
+
+// The tokens a move would send home: every other colour's token on the square it lands on, unless it is safe
+function capturesAt(g, s, to) {
+  const caps = [];
+  if (to < 0 || to > 50) return caps;
+  const a = trackAt(s, to);
+  if (SAFE.has(a)) return caps;
+  for (let o = 0; o < 4; o++) {
+    if (o === s) continue;
+    const ot = g.tok[o];
+    for (let j = 0; j < ot.length; j++) if (ot[j] >= 0 && ot[j] <= 50 && trackAt(o, ot[j]) === a) caps.push([o, j]);
+  }
+  return caps;
+}
+// Every legal move for seat s with this roll. Tokens that can't move aren't listed, so illegal moves can't happen.
+function movesFor(g, s, roll) {
+  const out = [], toks = g.tok[s];
+  for (let i = 0; i < toks.length; i++) {
+    const p = toks[i];
+    if (p >= LAST) continue;
+    let to;
+    if (p < 0) { if (!canLeave(roll)) continue; to = 0; }
+    else {
+      to = p + roll;
+      if (to > LAST) { if (opt.exact) continue; to = LAST; }
+    }
+    out.push({ s, i, from: p, to, caps: capturesAt(g, s, to), leave: p < 0, home: to === LAST });
+  }
+  return out;
+}
+// Tokens on the same place make the same move: keep one of each for choosing (and for auto-move)
+function distinctMoves(list) {
+  const out = [];
+  for (const m of list) if (!out.some(o => o.from === m.from)) out.push(m);
+  return out;
+}
+function applyMove(g, m) {
+  const caps = capturesAt(g, m.s, m.to);
+  g.tok[m.s][m.i] = m.to;
+  for (const [o, j] of caps) g.tok[o][j] = -1;
+  return caps;
+}
+// How many other tokens could land on track square a with their next roll
+function threatAt(g, s, a) {
+  let n = 0;
+  for (let o = 0; o < 4; o++) {
+    if (o === s) continue;
+    for (const q of g.tok[o]) {
+      if (q < 0 || q > 50) continue;
+      const d = (a - trackAt(o, q) + TRACK_N) % TRACK_N;
+      if (d >= 1 && d <= 6 && q + d <= 50) n++;
+    }
+  }
+  return n;
+}
+// How good a move looks. clever: plans ahead and loves sending others home; gentle: friendly, and
+// would rather not send a player's token home.
+function moveScore(g, m, clever) {
+  let sc = m.to * 0.35;
+  if (m.home) sc += 100;
+  if (m.leave) sc += 60;
+  if (m.caps.length) {
+    if (clever) sc += 90 + m.caps.reduce((t, [o, j]) => t + g.tok[o][j], 0);
+    else sc += m.caps.some(([o]) => g.types[o] === 'human') ? -15 : 40;
+  }
+  if (m.from <= 50 && m.to > 50 && !m.home) sc += 35;   // into its own lane, where nobody can catch it
+  if (m.to <= 50) {
+    const a = trackAt(m.s, m.to);
+    if (SAFE.has(a)) sc += 20; else sc -= (clever ? 45 : 25) * threatAt(g, m.s, a);
+  }
+  if (m.from >= 0 && m.from <= 50) {
+    const a0 = trackAt(m.s, m.from);
+    if (!SAFE.has(a0)) sc += (clever ? 30 : 20) * Math.min(2, threatAt(g, m.s, a0));
+  }
+  return sc;
+}
+function bestMove(g, list, clever, noise) {
+  let best = list[0], bs = -Infinity;
+  for (const m of list) { const v = moveScore(g, m, clever) + Math.random() * noise; if (v > bs) { bs = v; best = m; } }
+  return best;
+}
+function aiPick(g) {
+  const list = g.choices;
+  if (list.length === 1) return list[0];
+  const clever = !g.demo && opt.cpu === 'clever';
+  if (!clever && Math.random() < 0.15) return list[(Math.random() * list.length) | 0];
+  return bestMove(g, list, clever, clever ? 4 : 16);
+}
+
+// ============================================================
+// Canvas and the cached pictures (the board and the tokens are drawn once, then copied)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { board: null, boardKey: '', tokens: new Map(), title: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.board = null; art.boardKey = ''; art.tokens.clear(); art.title = null; // redrawn at the new size when next needed
+}
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function starPath(g, x, y, ro, ri) {
+  g.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? ri : ro;
+    if (k) g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); else g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  g.closePath();
+}
+const gx = c => BX + c * CELL, gy = r => BY + r * CELL;   // grid lines to world pixels
+
+// The whole board: backdrop, track, lanes, bases with their token spots, the safe stars and the centre.
+function buildBoard(n) {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const bg = g.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 640);
+  bg.addColorStop(0, '#0d1236'); bg.addColorStop(1, '#03040b');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // The slab
+  rr(g, BX - 9, BY - 9, BS + 18, BS + 18, 18); g.fillStyle = '#070a1d'; g.fill();
+  g.save(); g.shadowColor = C.rail; g.shadowBlur = 16; g.strokeStyle = hexA(C.rail, 0.45); g.lineWidth = 2; g.stroke(); g.restore();
+  const box = (c, r, fill, stroke, glow) => {
+    rr(g, gx(c) + 1.5, gy(r) + 1.5, CELL - 3, CELL - 3, 6);
+    g.fillStyle = fill; g.fill();
+    g.save(); if (glow) { g.shadowColor = glow; g.shadowBlur = 8; }
+    g.strokeStyle = stroke; g.lineWidth = 1.3; g.stroke(); g.restore();
+  };
+  // The track
+  for (const [c, r] of TRACK) box(c, r, 'rgba(120,140,255,0.07)', 'rgba(160,180,255,0.32)');
+  // Each seat: its lane, its start square, the arrow into its lane, its base and its triangle in the centre
+  for (const S of SEATS) {
+    const col = S.color;
+    for (const [c, r] of S.lane) box(c, r, hexA(col, 0.22), hexA(col, 0.8), col);
+    const [sc, sr] = TRACK[S.start];
+    box(sc, sr, hexA(col, 0.42), col, col);
+    // the arrow on the square where its tokens turn into the lane
+    const [ec, er] = TRACK[(S.start + 50) % TRACK_N], [lc, lr] = S.lane[0];
+    const ax = gx(ec + 0.5), ay = gy(er + 0.5), dx = lc - ec, dy = lr - er;
+    g.save(); g.translate(ax, ay); g.rotate(Math.atan2(dy, dx));
+    g.beginPath(); g.moveTo(-7, -7); g.lineTo(5, 0); g.lineTo(-7, 7);
+    g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = 3;
+    g.shadowColor = col; g.shadowBlur = 8; g.stroke(); g.restore();
+    // the base
+    const [c0, r0] = S.base, x = gx(c0), y = gy(r0), sz = 6 * CELL;
+    rr(g, x + 5, y + 5, sz - 10, sz - 10, 20);
+    g.fillStyle = hexA(col, 0.1); g.fill();
+    g.save(); g.shadowColor = col; g.shadowBlur = 14; g.strokeStyle = col; g.lineWidth = 2.5; g.stroke(); g.restore();
+    rr(g, x + CELL - 4, y + CELL - 4, 4 * CELL + 8, 4 * CELL + 8, 16);
+    g.fillStyle = '#060818'; g.fill(); g.strokeStyle = hexA(col, 0.45); g.lineWidth = 1.5; g.stroke();
+    for (let k = 0; k < 4; k++) {
+      if (n === 2 && k !== 0 && k !== 3) continue;
+      g.beginPath(); g.arc(gx(c0 + (k % 2 ? 4 : 2)), gy(r0 + (k < 2 ? 2 : 4)), 16, 0, TAU);
+      g.fillStyle = hexA(col, 0.1); g.fill(); g.strokeStyle = hexA(col, 0.6); g.lineWidth = 2; g.stroke();
+    }
+    // its triangle in the centre
+    const [a, b] = S.tri;
+    g.beginPath(); g.moveTo(gx(a[0]), gy(a[1])); g.lineTo(gx(b[0]), gy(b[1])); g.lineTo(gx(7.5), gy(7.5)); g.closePath();
+    g.fillStyle = hexA(col, 0.3); g.fill();
+    g.save(); g.lineJoin = 'round'; g.shadowColor = col; g.shadowBlur = 8; g.strokeStyle = col; g.lineWidth = 1.6; g.stroke(); g.restore();
+  }
+  // The safe squares: a star on each start square and on the four star squares
+  for (const k of SAFE) {
+    const [c, r] = TRACK[k], x = gx(c + 0.5), y = gy(r + 0.5), st = STARS.includes(k);
+    starPath(g, x, y, st ? 11 : 9, st ? 4.8 : 3.9);
+    g.fillStyle = st ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.1)'; g.fill();
+    g.save(); g.lineJoin = 'round'; if (st) { g.shadowColor = '#ffffff'; g.shadowBlur = 6; }
+    g.strokeStyle = st ? 'rgba(240,244,255,0.85)' : 'rgba(255,255,255,0.55)'; g.lineWidth = 1.4; g.stroke(); g.restore();
+  }
+  // The centre: a little glowing star where the four triangles meet
+  starPath(g, gx(7.5), gy(7.5), 9, 4);
+  g.save(); g.shadowColor = '#ffffff'; g.shadowBlur = 10; g.fillStyle = 'rgba(255,255,255,0.9)'; g.fill(); g.restore();
+  return L;
+}
+function boardArt() {
+  const key = String(G ? G.n : 4);
+  if (!art.board || art.boardKey !== key) { art.board = buildBoard(G ? G.n : 4); art.boardKey = key; }
+  return art.board;
+}
+// A token seen from above: a glowing rim, a dark dome and a bright cap
+function buildToken(col) {
+  const R = TOKEN_R, s = (R + 12) * 2, L = layer(s, s), g = L.g, c = s / 2;
+  g.save(); g.shadowColor = col; g.shadowBlur = 12;
+  g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fillStyle = hexA(col, 0.6); g.fill();
+  g.restore();
+  const body = g.createRadialGradient(c - 4, c - 5, 1, c, c, R);
+  body.addColorStop(0, '#2a3474'); body.addColorStop(1, '#0a0e26');
+  g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fillStyle = body; g.fill();
+  g.lineWidth = 3; g.strokeStyle = col; g.stroke();
+  const k = g.createRadialGradient(c - 2, c - 3, 0.5, c, c, R * 0.5);
+  k.addColorStop(0, '#ffffff'); k.addColorStop(0.45, col); k.addColorStop(1, hexA(col, 0.6));
+  g.beginPath(); g.arc(c, c, R * 0.48, 0, TAU); g.fillStyle = k; g.fill();
+  return { c: L.c, s };
+}
+function tokenArt(col) {
+  let a = art.tokens.get(col);
+  if (!a) { a = buildToken(col); art.tokens.set(col, a); }
+  return a;
+}
+
+// Where a token sits: in its base, on the track, up its lane, or home in its triangle
+function spotOf(s, i, p, out) {
+  out = out || { x: 0, y: 0 };
+  const S = SEATS[s];
+  if (p < 0) {
+    const k = G.n === 2 ? (i ? 3 : 0) : i;
+    out.x = gx(S.base[0] + (k % 2 ? 4 : 2)); out.y = gy(S.base[1] + (k < 2 ? 2 : 4));
+  } else if (p <= 50) {
+    const c = TRACK[trackAt(s, p)]; out.x = gx(c[0] + 0.5); out.y = gy(c[1] + 0.5);
+  } else if (p < LAST) {
+    const c = S.lane[p - LANE0]; out.x = gx(c[0] + 0.5); out.y = gy(c[1] + 0.5);
+  } else {
+    const [a, b] = S.tri, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const fx = 7.5 + (mx - 7.5) * 0.6, fy = 7.5 + (my - 7.5) * 0.6, ex = (b[0] - a[0]) / 3, ey = (b[1] - a[1]) / 3;
+    const off = (i - (G.n - 1) / 2) * 0.44;
+    out.x = gx(fx + ex * off); out.y = gy(fy + ey * off);
+  }
+  return out;
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {},
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 1);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // The die tumbling: a few soft wooden clicks
+  rattle() {
+    if (!this.ok('rattle', 0.2)) return;
+    for (let i = 0; i < 5; i++) {
+      const d = i * 0.09 + rand(0, 0.02);
+      this.noise(0.035, 0.07 - i * 0.008, 1800 + rand(-200, 700), d, 0.002);
+      this.tone(760 + rand(-80, 160), 600, 0.03, 'triangle', 0.025, d, 0.002);
+    }
+  },
+  // One square of a move: a soft tick that climbs a little with each hop
+  hop(k) {
+    if (!this.ok('hop', 0.04)) return;
+    const f = 540 + (k % 7) * 36;
+    this.tone(f, f * 1.06, 0.07, 'sine', 0.05, 0, 0.004);
+  },
+  land() { if (this.ok('land', 0.05)) { this.tone(430, 380, 0.11, 'sine', 0.06, 0, 0.004); this.tone(860, 860, 0.06, 'sine', 0.018); } },
+  out() { if (this.ok('out', 0.1)) { this.tone(330, 700, 0.17, 'sine', 0.06); this.bell(990, 0.024, 0.12, 0.3); } },
+  // A token sent home: a gentle cartoon "boing"
+  boing() {
+    if (!this.ok('boing', 0.12)) return;
+    try {
+      const c = this.ctx, t = c.currentTime;
+      const o = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(190, t);
+      o.frequency.exponentialRampToValueAtTime(520, t + 0.07);
+      o.frequency.exponentialRampToValueAtTime(230, t + 0.55);
+      lfo.type = 'sine'; lfo.frequency.setValueAtTime(15, t); lfo.frequency.linearRampToValueAtTime(7, t + 0.55);
+      lg.gain.setValueAtTime(38, t); lg.gain.linearRampToValueAtTime(6, t + 0.55);
+      lfo.connect(lg); lg.connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.085, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      o.connect(g); g.connect(this.master);
+      o.start(t); lfo.start(t); o.stop(t + 0.65); lfo.stop(t + 0.65);
+    } catch (e) { /* fine without it */ }
+  },
+  // A token reaches the centre
+  chime() { if (this.ok('chime', 0.15)) [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => this.bell(f, 0.045, i * 0.08, 0.8)); },
+  six() { if (this.ok('six', 0.1)) { this.bell(1318.5, 0.03, 0, 0.4); this.bell(1760, 0.026, 0.07, 0.5); } },
+  nomove() { if (this.ok('nomove', 0.3)) { this.tone(392, 349, 0.18, 'sine', 0.045); this.tone(330, 262, 0.24, 'sine', 0.04, 0.16); } },
+  turn() { if (this.ok('turn', 0.3)) { this.tone(523.25, 523.25, 0.12, 'sine', 0.04); this.tone(659.25, 659.25, 0.18, 'sine', 0.04, 0.09); } },
+  nope() { if (this.ok('nope', 0.15)) this.tone(240, 200, 0.12, 'triangle', 0.04); },
+  finish(win) {
+    if (!this.ok()) return;
+    const seq = win ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [392, 523.25, 659.25];
+    seq.forEach((f, i) => this.bell(f, 0.06, i * 0.12, 1.1));
+  },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function onButton(p) { return inRect(p, padRect(PAUSE_BTN, 8)) || inRect(p, padRect(SOUND_BTN, 8)); }
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
+  taps: [],                // presses on the screen this frame: { x, y, touch }
+  pads: [],                // connected controllers, by index
+  padState: new Map(),     // per controller index: { id, pad, prev, stickDir, stickHold }
+  pad: null, padIndex: null,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+  digit: 0,                // 1-4: a number key chose a token
+  prevTok: false, nextTok: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    // Mouse, on the canvas: clicks roll the die, move tokens and choose menu items.
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y, touch: false });
+      this.mouse.clicked = true; this.mouse.moved = true;
+      this.device = 'mouse';
+      Sfx.init();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      if (this.device !== 'pad') this.device = 'mouse';
+    });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Touch and pen, on the whole window so taps on the black bars beside the game still count.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      this.taps.push({ x: p.x, y: p.y, touch: true });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true;
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    const up = e => { if (e.pointerType !== 'mouse') Sfx.init(); }; // some browsers only unlock audio when the finger lifts
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      this.padState.delete(e.gamepad.index);
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  readPads() {
+    const out = this.pads;
+    out.length = 0;
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    if (!pads) return out;
+    for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) out.push(p); }
+    out.sort((a, b) => a.index - b.index);
+    return out;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space') || P.has('NumpadEnter');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+    let digit = 0, prevTok = false, nextTok = false;
+    for (let d = 1; d <= 4; d++) if (P.has('Digit' + d) || P.has('Numpad' + d)) digit = d;
+
+    const pads = this.readPads();
+    for (const pad of pads) {
+      let st = this.padState.get(pad.index);
+      if (!st || st.id !== pad.id) {
+        st = { id: pad.id, pad, prev: [], stickDir: 0, stickHold: 0 };
+        this.padState.set(pad.index, st);
+      }
+      st.pad = pad;
+      const prev = st.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      if (tap(0)) select = true;                    // A: roll, move, choose
+      if (tap(1)) back = true;                      // B: back
+      if (tap(9)) { pause = true; select = true; }  // Start: pause (and choose, in menus)
+      if (tap(8)) mute = true;                      // Back / Select: sound
+      if (tap(4)) prevTok = true;                   // LB / RB: the previous or next token
+      if (tap(5)) nextTok = true;
+      // D-pad or left stick moves one step per push, auto-repeat when held.
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { st.stickDir = dir; st.stickHold = 0; }
+      else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
+      else if (dir) { st.stickHold += dt; if (st.stickHold > 0.35) { st.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || step) { this.device = 'pad'; this.padIndex = pad.index; }
+      if (any) Sfx.init();
+    }
+    for (const k of [...this.padState.keys()]) if (!pads.some(p => p.index === k)) this.padState.delete(k);
+    this.pad = pads.find(p => p.index === this.padIndex) || pads[0] || null;
+
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+    this.digit = digit; this.prevTok = prevTok; this.nextTok = nextTok;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', start: 'Options', select: 'Create', lb: 'L1', rb: 'R1' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', start: 'Start', select: 'Back', lb: 'LB', rb: 'RB' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  if (!G || G.demo || Input.device !== 'pad') return;
+  const p = Input.pad;
+  if (!p || !p.vibrationActuator) return;
+  try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+}
+
+// ============================================================
+// App state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let menuSel = 0;
+const menuRects = [];
+let howtoFrom = 'title', optionsFrom = 'title';
+let confirmRestart = false;
+let savedGame = null;          // the saved game Continue would bring back (read when the title shows)
+let resultInfo = null;
+const toast = { text: '', t: 0 };
+function showToast(text) { toast.text = text; toast.t = 2; }
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; confirmRestart = false; }
+function pauseGame() { if (state !== 'play') return; setState('paused'); Sfx.blip(); }
+function resumeGame() {
+  state = 'play'; stateT = 0; Sfx.blip();
+  // the rules may have changed in Options: the moves on offer follow them
+  if (G && G.phase === 'choose') {
+    G.moves = movesFor(G, G.turn, G.roll); G.choices = distinctMoves(G.moves);
+    if (!G.choices.length) { G.phase = 'nomove'; G.t = 0; G.msg = G.roll === 6 ? 'No move, but roll again!' : 'No move this time'; }
+    else G.sel = Math.min(G.sel, G.choices.length - 1);
+  }
+}
+function toTitle(sel) {
+  savedGame = readSave();
+  clearFx(); startDemo(); setState('title');
+  if (sel) menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel));
+}
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+const humanTurn = () => !!G && !G.demo && G.types[G.turn] === 'human';
+
+// ============================================================
+// 3. The game: turns, rolls and moves
+// ============================================================
+function makeGame(types, demo, n) {
+  return {
+    demo, n, types: types.slice(), names: seatNames(types),
+    tok: types.map(t => (t === 'off' ? [] : new Array(n).fill(-1))),
+    turn: 0, phase: 'roll', t: 0, roll: 0, face: 1, faceT: 0, dieT: 9, sixes: 0, again: false,
+    moves: [], choices: [], sel: 0, anim: null, flyers: [], places: [],
+    caps: [0, 0, 0, 0], six: [0, 0, 0, 0], tc: [0, 0, 0, 0], lastRoll: [0, 0, 0, 0],
+    counted: false, asked: false, banner: null, msg: '', time: 0,
+    rig: [],                   // rolls to use next, for testing
+  };
+}
+function firstSeat(g) { for (let s = 0; s < 4; s++) if (isActive(g, s) && !isDone(g, s)) return s; return 0; }
+function startGame(types) {
+  clearFx();
+  G = makeGame(types, false, opt.quick ? 2 : 4);
+  setState('play');
+  beginTurn(firstSeat(G));
+}
+// The menus' backdrop: four CPUs playing quickly. It never saves or scores anything.
+function startDemo() {
+  G = makeGame(['cpu', 'cpu', 'cpu', 'cpu'], true, 4);
+  // start part-way through, so the board looks lively at once
+  for (let s = 0; s < 4; s++) for (let i = 0; i < 4; i++) if (Math.random() < 0.55) G.tok[s][i] = (Math.random() * 44) | 0;
+  for (let s = 0; s < 4; s++) for (let i = 0; i < 4; i++) for (let o = 0; o < s; o++) for (let j = 0; j < 4; j++) {
+    const p = G.tok[s][i], q = G.tok[o][j];
+    if (p >= 0 && q >= 0 && trackAt(s, p) === trackAt(o, q)) G.tok[s][i] = -1;
+  }
+  beginTurn((Math.random() * 4) | 0);
+}
+function beginTurn(s) {
+  const fresh = G.turn !== s || !G.tc[s];
+  G.turn = s; G.phase = 'roll'; G.t = 0; G.moves = []; G.choices = []; G.sel = 0; G.msg = '';
+  G.tc[s]++;
+  if (G.demo) return;
+  saveGame();
+  if (G.types[s] === 'human') {
+    if (humanCount(G) >= 2) G.banner = { s, t: 0 };
+    if (fresh) Sfx.turn();
+  }
+}
+function startRoll() {
+  if (G.phase !== 'roll') return;
+  G.roll = G.rig.length ? G.rig.shift() : 1 + ((Math.random() * 6) | 0);
+  G.phase = 'rolling'; G.t = 0; G.faceT = 0; G.msg = '';
+  if (!G.demo) Sfx.rattle();
+}
+function rolled() {
+  const s = G.turn, r = G.roll;
+  G.face = r; G.lastRoll[s] = r; G.dieT = 0;
+  if (r === 6) {
+    G.sixes++; G.six[s]++;
+    if (!G.demo) { Sfx.six(); const P = PANEL[s]; sparks(P.x + P.w / 2, P.y + 127, 12, [CFG.color.gold, '#ffffff', SEATS[s].color], 200); }
+  }
+  if (r === 6 && G.sixes >= 3) { G.phase = 'three'; G.t = 0; G.msg = 'Three 6s in a row: turn over'; if (!G.demo) Sfx.nomove(); return; }
+  G.moves = movesFor(G, s, r);
+  G.choices = distinctMoves(G.moves);
+  if (!G.choices.length) {
+    G.phase = 'nomove'; G.t = 0;
+    G.msg = r === 6 ? 'No move, but roll again!' : 'No move this time';
+    if (!G.demo) Sfx.nomove();
+    return;
+  }
+  G.phase = 'choose'; G.t = 0;
+  // A CPU decides now and shows its choice for a moment before it moves. For people, a sensible move
+  // is chosen to start with, so pressing A or Space straight away is always a fine move.
+  const cpu = G.demo || G.types[s] === 'cpu';
+  G.sel = Math.max(0, G.choices.indexOf(cpu ? aiPick(G) : bestMove(G, G.choices, true, 0)));
+}
+function doMove(m) {
+  if (G.phase !== 'choose' || !m) return;
+  const path = [];
+  if (m.leave) path.push(spotOf(m.s, m.i, -1), spotOf(m.s, m.i, 0));
+  else for (let p = m.from; p <= m.to; p++) path.push(spotOf(m.s, m.i, p));
+  G.anim = { m, path, i: 0, t: 0 };
+  G.phase = 'move'; G.t = 0;
+  if (!G.demo) {
+    if (m.leave) Sfx.out();
+    if (G.types[m.s] === 'human' && !seen) { seen = true; save(KEY + 'seen', '1'); }
+  }
+}
+function advanceAnim(dt) {
+  const a = G.anim;
+  a.t += dt;
+  for (;;) {
+    const dur = a.m.leave ? CFG.leave : CFG.hop;
+    if (a.t < dur) return;
+    a.t -= dur; a.i++;
+    if (a.i >= a.path.length - 1) { landed(); return; }
+    if (!G.demo) Sfx.hop(a.i);
+  }
+}
+function landed() {
+  const m = G.anim.m, at = G.anim.path[G.anim.path.length - 1];
+  G.anim = null;
+  const caps = applyMove(G, m), col = SEATS[m.s].color;
+  if (caps.length) {
+    G.caps[m.s] += caps.length;
+    for (const [o, j] of caps) G.flyers.push({ s: o, i: j, x: at.x, y: at.y, t: 0 });
+    if (!G.demo) {
+      Sfx.boing(); rumble(0.2, 0.5, 120);
+      ring(at.x, at.y, col, 10, 46, 0.5);
+      sparks(at.x, at.y, 14, [col, '#ffffff'], 220);
+      floater(caps.length > 1 ? 'Back to base, both!' : 'Back to base!', at.x, at.y - 30, CFG.color.text);
+    }
+  } else if (!G.demo) Sfx.land();
+  if (m.home) {
+    if (!G.demo) {
+      Sfx.chime(); rumble(0.1, 0.4, 90);
+      ring(gx(7.5), gy(7.5), col, 12, 70, 0.7);
+      sparks(at.x, at.y, 20, [col, '#ffffff', CFG.color.gold], 240);
+      floater('Home!', gx(7.5), gy(7.5) - 26, col);
+    }
+    if (isDone(G, m.s)) { seatFinished(m.s); if (G.phase === 'ask' || G.phase === 'over') return; }
+  }
+  endTurn(G.roll === 6);
+}
+function endTurn(again) {
+  if (again && !isDone(G, G.turn)) {
+    G.phase = 'roll'; G.t = 0; G.moves = []; G.choices = []; G.again = true;
+    G.msg = 'Roll again!';
+    if (!G.demo) saveGame();
+    return;
+  }
+  const next = nextSeat(G.turn);
+  if (next < 0) { gameOver(); return; }
+  G.sixes = 0; G.again = false;
+  beginTurn(next);
+}
+function nextSeat(s) {
+  for (let k = 1; k <= 4; k++) { const o = (s + k) % 4; if (isActive(G, o) && !isDone(G, o)) return o; }
+  return -1;
+}
+// How far along a seat is, for placing the seats still playing when the game ends
+function progress(g, s) { return g.tok[s].reduce((t, p) => t + (p === LAST ? 1000 : p + 1), 0); }
+function rankRest() {
+  const left = [0, 1, 2, 3].filter(o => isActive(G, o) && !G.places.includes(o));
+  left.sort((a, b) => progress(G, b) - progress(G, a) || a - b);
+  G.places.push(...left);
+}
+function seatFinished(s) {
+  if (G.places.includes(s)) return;
+  G.places.push(s);
+  const place = G.places.length;
+  if (!G.demo) {
+    const P = PANEL[s];
+    fireworks(P.x + P.w / 2, P.y + 90, 60, SEATS[s].color);
+    Sfx.finish(true);
+    // The leaderboard: one game won, when the only player beats CPU opponents. Once per game.
+    if (place === 1 && G.types[s] === 'human' && humanCount(G) === 1 && cpuCount(G) >= 1 && !G.counted) {
+      G.counted = true;
+      wins++; save(KEY + 'wins', wins);
+      zuzuScore(1);
+    }
+  }
+  const left = [0, 1, 2, 3].filter(o => isActive(G, o) && !isDone(G, o));
+  if (left.length <= 1 || !left.some(o => G.types[o] === 'human')) { rankRest(); gameOver(); return; }
+  if (place === 1 && !G.asked) { G.phase = 'ask'; G.t = 0; menuSel = 0; menuRects.length = 0; }
+}
+function gameOver() {
+  G.phase = 'over'; G.t = 0; G.moves = []; G.choices = [];
+  if (G.places.length) G.msg = '';
+  if (!G.demo) clearSave();
+}
+function playOn() {
+  G.asked = true;
+  G.phase = 'roll';
+  endTurn(false);
+}
+function endHere() {
+  G.asked = true;
+  rankRest();
+  gameOver();
+  G.t = CFG.overBeat * 0.6;
+}
+function showResult() {
+  const w = G.places[0];
+  const solo = humanCount(G) === 1 && cpuCount(G) >= 1;
+  let note = '';
+  if (solo) note = G.types[w] === 'human' ? `Games won against the CPUs: ${wins}` : 'Have another go?';
+  resultInfo = { title: `${G.names[w]} wins!`, color: SEATS[w].color, note, sub: `Home first in ${plural(G.tc[w], 'turn')}` };
+  if (!G.demo) Sfx.finish(G.types[w] === 'human' || !solo);
+  setState('result');
+}
+
+// One frame of the game: CPU turns, the die, hops and flights
+function stepGame(dt) {
+  if (!G) return;
+  G.time += dt; G.dieT += dt;
+  if (G.banner && (G.banner.t += dt) > CFG.banner) G.banner = null;
+  for (let k = G.flyers.length - 1; k >= 0; k--) {
+    const f = G.flyers[k];
+    if ((f.t += dt) >= CFG.fly) {
+      G.flyers.splice(k, 1);
+      if (!G.demo) { const b = spotOf(f.s, f.i, -1); ring(b.x, b.y, SEATS[f.s].color, 8, 30, 0.4); }
+    }
+  }
+  const cpu = G.types[G.turn] === 'cpu';
+  switch (G.phase) {
+    case 'roll':
+      if (cpu) { G.t += dt; if (G.t >= CFG.cpuRoll) startRoll(); }
+      break;
+    case 'rolling':
+      G.t += dt; G.faceT += dt;
+      if (G.faceT > 0.07) { G.faceT = 0; G.face = 1 + ((G.face + ((Math.random() * 5) | 0)) % 6); }
+      if (G.t >= CFG.roll) rolled();
+      break;
+    case 'choose':
+      G.t += dt;
+      if (cpu || G.demo) { if (G.t >= CFG.cpuPick) doMove(G.choices[G.sel]); }
+      else if (opt.auto && G.choices.length === 1 && G.t >= CFG.auto) doMove(G.choices[0]);
+      break;
+    case 'move': advanceAnim(dt); break;
+    case 'nomove': G.t += dt; if (G.t >= CFG.noMove * (cpu ? 0.75 : 1)) endTurn(G.roll === 6); break;
+    case 'three': G.t += dt; if (G.t >= CFG.three) { G.msg = ''; endTurn(false); } break;
+    case 'over':
+      G.t += dt;
+      if (G.t >= CFG.overBeat) { if (G.demo) startDemo(); else if (state === 'play') showResult(); }
+      break;
+  }
+}
+
+// ============================================================
+// Saving the game in progress (at the start of each roll), so Continue can bring it back
+// ============================================================
+function saveGame() {
+  if (!G || G.demo) return;
+  save(KEY + 'game', JSON.stringify({
+    v: 1, types: G.types, names: G.names, n: G.n, tok: G.tok, turn: G.turn, sixes: G.sixes, places: G.places,
+    caps: G.caps, six: G.six, tc: G.tc, counted: G.counted, asked: G.asked,
+  }));
+}
+function clearSave() { try { localStorage.removeItem(KEY + 'game'); } catch (e) { /* ignore */ } }
+function readSave() {
+  let d;
+  try { d = JSON.parse(load(KEY + 'game', '')); } catch (e) { return null; }
+  const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  const nums = a => Array.isArray(a) && a.length === 4 && a.every(v => int(v, 0, 1e6));
+  if (!d || d.v !== 1 || !Array.isArray(d.types) || d.types.length !== 4 || !d.types.every(t => TYPES.includes(t))) return null;
+  if (d.types.filter(t => t !== 'off').length < 2 || (d.n !== 2 && d.n !== 4)) return null;
+  if (!Array.isArray(d.names) || d.names.length !== 4 || !d.names.every(n => typeof n === 'string')) return null;
+  if (!Array.isArray(d.tok) || d.tok.length !== 4) return null;
+  for (let s = 0; s < 4; s++) {
+    const t = d.tok[s], want = d.types[s] === 'off' ? 0 : d.n;
+    if (!Array.isArray(t) || t.length !== want || !t.every(p => int(p, -1, LAST))) return null;
+  }
+  const g = { types: d.types, tok: d.tok };
+  if (!int(d.turn, 0, 3) || !isActive(g, d.turn) || isDone(g, d.turn) || !int(d.sixes, 0, 2)) return null;
+  if (!Array.isArray(d.places) || !d.places.every(s => int(s, 0, 3) && isDone(g, s)) || new Set(d.places).size !== d.places.length) return null;
+  if (!nums(d.caps) || !nums(d.six) || !nums(d.tc)) return null;
+  return d;
+}
+function continueGame() {
+  const d = readSave();
+  if (!d) { toTitle(); return; }
+  clearFx();
+  G = makeGame(d.types, false, d.n);
+  G.names = d.names.map(n => n.slice(0, 20));
+  G.tok = d.tok.map(t => t.slice());
+  G.places = d.places.slice(); G.caps = d.caps.slice(); G.six = d.six.slice(); G.tc = d.tc.slice();
+  G.counted = !!d.counted; G.asked = !!d.asked; G.sixes = d.sixes;
+  G.turn = d.turn; G.phase = 'roll'; G.t = 0;
+  if (G.sixes) G.msg = 'Roll again!';
+  if (G.types[G.turn] === 'human' && humanCount(G) >= 2) G.banner = { s: G.turn, t: 0 };
+  setState('play');
+}
+
+// ============================================================
+// Effects: sparks, rings, fireworks and floating words
+// ============================================================
+const parts = new Pool(LOW_RES ? 160 : 320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0 }));
+const rings = new Pool(12, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+const floaters = new Pool(5, () => ({ x: 0, y: 0, t: 0, text: '', color: '#fff' }));
+const shells = [];
+function sparks(x, y, n, cols, speed = 260) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.3, 0.6), max: 0.6, color: cols[i % cols.length], size: rand(2, 3.5), g: 0 });
+  }
+}
+function shell(x, y, color) {
+  for (let i = 0; i < 30; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = (i / 30) * TAU + rand(-0.08, 0.08), s = rand(90, 160);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.4), max: 1.4, color: i % 5 ? color : '#ffffff', size: rand(2, 3.2), g: 70 });
+  }
+}
+function fireworks(x, y, spread, col) {
+  const cols = [col, CFG.color.gold, '#ff7ad9', '#7cc4ff', '#c6f86b'];
+  for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 40, W - 40), y: clamp(y + rand(-60, 60), 40, H - 60), t: i * 0.26, c: cols[i % cols.length] });
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function floater(text, x, y, color) { const o = floaters.get(); if (o) Object.assign(o, { text, x: clamp(x, BX + 60, BX + BS - 60), y: clamp(y, BY + 20, BY + BS - 10), color, t: 0 }); }
+function clearFx() { parts.clear(); rings.clear(); floaters.clear(); shells.length = 0; }
+function updateFx(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    if ((s.t -= dt) <= 0) { shell(s.x, s.y, s.c); shells.splice(i, 1); }
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    if ((p.life -= dt) <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 1.2; p.vy *= 1 - dt * 1.2;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+  for (const f of floaters.items) if (f.active && (f.t += dt) >= 1.2) f.active = false;
+}
+
+// ============================================================
+// Where each token is drawn (tokens sharing a square sit side by side) and what a tap points at
+// ============================================================
+const LAYOUT = [[], [], [], []];
+function layoutTokens() {
+  const groups = new Map();
+  for (let s = 0; s < 4; s++) {
+    const toks = G.tok[s], Ls = LAYOUT[s];
+    Ls.length = toks.length;
+    for (let i = 0; i < toks.length; i++) {
+      const L = Ls[i] || (Ls[i] = { x: 0, y: 0, k: 1, show: true, s, i });
+      L.s = s; L.i = i;
+      const p = toks[i];
+      spotOf(s, i, p, L);
+      L.k = p >= LAST ? 0.6 : 1;
+      L.show = !(G.anim && G.anim.m.s === s && G.anim.m.i === i) && !G.flyers.some(f => f.s === s && f.i === i);
+      if (L.show && p >= 0 && p < LAST) {
+        const key = Math.round(L.x) * 1000 + Math.round(L.y);
+        let g = groups.get(key);
+        if (!g) groups.set(key, (g = []));
+        g.push(L);
+      }
+    }
+  }
+  for (const g of groups.values()) {
+    const n = g.length;
+    if (n < 2) continue;
+    g.forEach((L, j) => {
+      if (n === 2) { L.x += j ? 7 : -7; L.y += j ? 4 : -4; L.k = 0.8; }
+      else { const q = j % 4; L.x += q % 2 ? 7 : -7; L.y += q < 2 ? -7 : 7; L.k = 0.68; }
+    });
+  }
+}
+// The choice (index into G.choices) whose token, or whose landing square, is nearest a point
+function choiceAt(pt, r) {
+  layoutTokens();
+  let best = -1, bd = r * r;
+  const D = { x: 0, y: 0 };
+  for (const m of G.moves) {
+    const L = LAYOUT[m.s][m.i], ci = G.choices.findIndex(c => c.from === m.from);
+    let d = (L.x - pt.x) ** 2 + (L.y - pt.y) ** 2;
+    if (d < bd) { bd = d; best = ci; }
+    spotOf(m.s, m.i, m.to, D);
+    d = ((D.x - pt.x) ** 2 + (D.y - pt.y) ** 2) * 2.2;   // the landing square counts too, a little less
+    if (d < bd) { bd = d; best = ci; }
+  }
+  return best;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Dice, hops, chimes and boings on or off.' }; }
+function titleItems() {
+  const items = [];
+  if (savedGame) items.push({ id: 'continue', label: 'Continue', hint: `Back to your game: ${savedGame.names[savedGame.turn]}'s turn.` });
+  items.push({ id: 'play', label: savedGame ? 'New game' : 'Play', hint: 'Choose the seats: 2 to 4 players and CPUs on one device.' });
+  items.push({ id: 'howto', label: 'How to Play', hint: 'The rules and the controls.' });
+  items.push({ id: 'options', label: 'Options', hint: 'Easy start, exact finish, quick game, CPU skill and auto-move.' });
+  items.push(soundItem());
+  items.push({ id: 'games', label: 'All Games', hint: 'Back to the game picker.' });
+  return items;
+}
+function startHint() {
+  const h = seatTypes.filter(t => t === 'human').length, c = seatTypes.filter(t => t === 'cpu').length;
+  if (!h) return `Sit back and watch ${c} CPUs play.`;
+  if (h === 1) return `You against ${c === 1 ? 'a CPU' : c + ' CPUs'}. A win counts on the leaderboard.`;
+  return `${h} players${c ? ` and ${c === 1 ? 'a CPU' : c + ' CPUs'}` : ''} on one device, taking turns.`;
+}
+function setupItems() {
+  const names = seatNames(seatTypes), items = [{ id: 'start', label: 'Start!', hint: startHint() }];
+  for (let s = 0; s < 4; s++) {
+    const t = seatTypes[s];
+    items.push({ id: 'seat' + s, label: SEATS[s].name, icon: SEATS[s].color, value: t === 'off' ? 'Off' : `${TYPE_LABEL[t]} · ${names[s]}`,
+      cycle: d => cycleSeat(s, d), hint: `The ${SEATS[s].corner} corner: a Player, a CPU or Off. At least two seats play.` });
+  }
+  items.push({ id: 'options', label: 'Rules & options', hint: rulesLine() });
+  items.push({ id: 'back', label: 'Back', hint: 'Back to the main menu.' });
+  return items;
+}
+function rulesLines() {
+  return [`${opt.easy ? 'Easy start' : 'Out on a 6'}  ·  ${opt.exact ? 'Exact finish' : 'Any roll finishes'}`,
+    `${G && !G.demo ? G.n : opt.quick ? 2 : 4} tokens each  ·  ${opt.cpu === 'clever' ? 'Clever' : 'Gentle'} CPUs`];
+}
+function rulesLine() { return rulesLines().join('  ·  '); }
+function optionItems() {
+  const inGame = optionsFrom === 'paused';
+  return [
+    { id: 'easy', label: 'Easy start', value: opt.easy ? 'On' : 'Off', cycle: () => setOpt('easy', !opt.easy),
+      hint: opt.easy ? 'A 1 or a 6 brings a token out of its base.' : 'Only a 6 brings a token out of its base.' },
+    { id: 'exact', label: 'Exact finish', value: opt.exact ? 'Needed' : 'Not needed', cycle: () => setOpt('exact', !opt.exact),
+      hint: opt.exact ? 'A token needs the exact roll to reach the centre.' : 'Any roll that gets there brings a token home.' },
+    { id: 'quick', label: 'Quick game', value: opt.quick ? 'On · 2 tokens' : 'Off · 4 tokens', cycle: () => setOpt('quick', !opt.quick),
+      hint: (opt.quick ? 'Two tokens each, for a shorter game.' : 'Four tokens each: the full game.') + (inGame ? ' Starts with the next new game.' : '') },
+    { id: 'cpu', label: 'CPU skill', value: opt.cpu === 'clever' ? 'Clever' : 'Gentle', cycle: () => setOpt('cpu', opt.cpu === 'clever' ? 'gentle' : 'clever'),
+      hint: opt.cpu === 'clever' ? 'CPUs plan ahead, play safe and love sending you home.' : 'Friendly CPUs who would rather not send you home.' },
+    { id: 'auto', label: 'Auto-move', value: opt.auto ? 'On' : 'Off', cycle: () => setOpt('auto', !opt.auto),
+      hint: opt.auto ? 'When only one move is possible, it moves by itself after a moment.' : 'You always make every move yourself.' },
+    soundItem(),
+    { id: 'back', label: 'Back', hint: inGame ? 'Back to the pause menu.' : 'Back.' },
+  ];
+}
+function pauseItems() {
+  return [
+    { id: 'resume', label: 'Resume' },
+    { id: 'restart', label: confirmRestart ? 'Restart: sure? Choose again' : 'Restart' },
+    { id: 'options', label: 'Options' },
+    { id: 'howto', label: 'How to Play' },
+    { id: 'menu', label: 'Main menu' },
+    { id: 'games', label: 'All Games' },
+  ];
+}
+function askItems() {
+  return [{ id: 'on', label: `Play on for ${ordinal(G.places.length + 1)} place` }, { id: 'end', label: 'End the game here' }];
+}
+function resultItems() { return [{ id: 'again', label: 'Play again' }, { id: 'setup', label: 'Change players' }, { id: 'menu', label: 'Main menu' }]; }
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  switch (state) {
+    case 'title': {
+      stepGame(dt * CFG.demoSpeed);
+      const id = menuInput(titleItems());
+      if (id === 'continue') continueGame();
+      else if (id === 'play') setState('setup');
+      else if (id === 'howto') { howtoFrom = 'title'; setState('howto'); }
+      else if (id === 'options') { optionsFrom = 'title'; setState('options'); }
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (G.demo) stepGame(dt * CFG.demoSpeed);
+      if (Input.back || Input.select || Input.mouse.clicked) {
+        setState(howtoFrom);
+        menuSel = howtoFrom === 'paused' ? 3 : Math.max(0, titleItems().findIndex(i => i.id === 'howto'));
+        Sfx.blip();
+      }
+      break;
+    case 'options': {
+      if (G.demo) stepGame(dt * CFG.demoSpeed);
+      const items = optionItems();
+      const back = () => {
+        setState(optionsFrom);
+        menuSel = optionsFrom === 'paused' ? 2 : optionsFrom === 'setup' ? 5 : Math.max(0, titleItems().findIndex(i => i.id === 'options'));
+        Sfx.blip();
+      };
+      if (Input.back) { back(); break; }
+      if (menuInput(items) === 'back') back();
+      break;
+    }
+    case 'setup': {
+      stepGame(dt * CFG.demoSpeed);
+      if (Input.back) { toTitle('play'); Sfx.blip(); break; }
+      const id = menuInput(setupItems());
+      if (id === 'start') startGame(seatTypes);
+      else if (id === 'options') { optionsFrom = 'setup'; setState('options'); }
+      else if (id === 'back') toTitle('play');
+      break;
+    }
+    case 'play':
+      playInput();
+      if (state === 'play') stepGame(dt);
+      break;
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const items = pauseItems(), id = menuInput(items);
+      if (items[menuSel].id !== 'restart') confirmRestart = false;
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') {
+        if (confirmRestart) startGame(G.types);
+        else confirmRestart = true;
+      } else if (id === 'options') { optionsFrom = 'paused'; setState('options'); }
+      else if (id === 'howto') { howtoFrom = 'paused'; setState('howto'); }
+      else if (id === 'menu') toTitle(readSave() ? 'continue' : 'play');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'result':
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'again') startGame(G.types);
+        else if (id === 'setup') { toTitle(); setState('setup'); }
+        else if (id === 'menu' || Input.back) toTitle('play');
+      }
+      break;
+  }
+}
+
+// What the people playing can do on their turn
+function playInput() {
+  const I = Input;
+  let p = I.pause;
+  const taps = [];
+  for (const t of I.taps) {
+    if (inRect(t, padRect(PAUSE_BTN, 8))) p = true;
+    else if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+    else taps.push(t);
+  }
+  if (p) { pauseGame(); return; }
+  if (G.phase === 'ask') {
+    const id = menuInput(askItems());
+    if (id === 'on') playOn(); else if (id === 'end') endHere();
+    return;
+  }
+  if (!humanTurn()) return;
+  if (G.phase === 'roll') {
+    // A, Space or Enter, or a tap or click anywhere (the die is the big target)
+    if (I.select || taps.length) startRoll();
+  } else if (G.phase === 'choose') {
+    const n = G.choices.length;
+    const step = d => { G.sel = (G.sel + d + n) % n; Sfx.tick(); };
+    if (I.navLeft || I.navUp || I.prevTok) step(-1);
+    if (I.navRight || I.navDown || I.nextTok) step(1);
+    if (I.digit) {
+      const m = G.moves.find(q => q.i === I.digit - 1);
+      if (!m) { Sfx.nope(); G.msg = `Token ${I.digit} can't move`; }
+      else {
+        const ci = G.choices.findIndex(c => c.from === m.from);
+        if (ci === G.sel) { doMove(G.choices[ci]); return; }
+        G.sel = ci; G.msg = ''; Sfx.tick();
+      }
+    }
+    if (I.mouse.moved && I.device === 'mouse' && !I.mouse.clicked) {
+      const ci = choiceAt(I.mouse, 30);
+      if (ci >= 0 && ci !== G.sel) { G.sel = ci; Sfx.tick(); }
+    }
+    for (const t of taps) {
+      const ci = choiceAt(t, t.touch ? 50 : 32);
+      if (ci >= 0) { G.sel = ci; doMove(G.choices[ci]); return; }
+    }
+    if (I.select) doMove(G.choices[G.sel]);
+  }
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the board
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function bigText(s, x, y, size, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = `900 ${size}px ${SANS}`; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.85; ctx.strokeStyle = '#05070f'; ctx.lineWidth = size * 0.16; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.3; ctx.strokeStyle = color; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+// The largest font (up to size) that fits s into maxW
+function fitFont(s, maxW, size, weight) {
+  let f = size;
+  ctx.font = `${weight} ${f}px ${SANS}`;
+  while (f > 10 && ctx.measureText(s).width > maxW) { f--; ctx.font = `${weight} ${f}px ${SANS}`; }
+  return ctx.font;
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.95)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function drawSprite(a, x, y, k = 1) { const s = a.s * k; ctx.drawImage(a.c, x - s / 2, y - s / 2, s, s); }
+
+// A die: a dark rounded cube with a glowing edge in the player's colour. glow: 0..1 extra light (a 6 shines gold).
+const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+  5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+function drawDie(x, y, size, face, col, angle = 0, k = 1, alpha = 1) {
+  const C = CFG.color, s = size;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y); ctx.rotate(angle); ctx.scale(k, k);
+  ctx.globalAlpha = alpha * 0.4; rrPath(-s / 2 + 4, -s / 2 + 6, s, s, s * 0.22); ctx.fillStyle = '#000'; ctx.fill();
+  ctx.globalAlpha = alpha;
+  rrPath(-s / 2, -s / 2, s, s, s * 0.22);
+  ctx.fillStyle = '#101634'; ctx.fill();
+  glowStroke(face === 6 && alpha > 0.6 ? C.gold : col, 2.6);
+  rrPath(-s / 2 + 5, -s / 2 + 5, s - 10, s - 10, s * 0.17);
+  ctx.globalAlpha = alpha * 0.35; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = alpha;
+  const pr = s * 0.085, d = s * 0.25;
+  ctx.fillStyle = face === 6 ? C.gold : C.pip;
+  for (const [px, py] of PIPS[face] || PIPS[1]) { ctx.beginPath(); ctx.arc(px * d, py * d, pr, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+
+// ============================================================
+// Rendering: the board and the tokens
+// ============================================================
+const TMP = { x: 0, y: 0 }, TMP2 = { x: 0, y: 0 };
+function seatPulse() { return 0.5 + 0.5 * Math.sin(G.time * 4); }
+function drawBoard(menus) {
+  ctx.drawImage(boardArt().c, 0, 0, W, H);
+  const C = CFG.color;
+  // Seats that are off: their corner is dimmed
+  for (let s = 0; s < 4; s++) {
+    if (isActive(G, s)) continue;
+    const S = SEATS[s], [c0, r0] = S.base;
+    ctx.fillStyle = 'rgba(4,5,14,0.72)'; rrPath(gx(c0) + 3, gy(r0) + 3, 6 * CELL - 6, 6 * CELL - 6, 20); ctx.fill();
+    for (const [c, r] of S.lane) { rrPath(gx(c) + 1, gy(r) + 1, CELL - 2, CELL - 2, 6); ctx.fill(); }
+    if (!menus) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; text('OFF', gx(c0 + 3), gy(r0 + 3), `800 15px ${SANS}`, C.faint); }
+  }
+  // Whose turn: their base and the board's edge glow in their colour
+  if (G.phase !== 'over' && G.phase !== 'ask') {
+    const S = SEATS[G.turn], col = S.color, [c0, r0] = S.base, k = seatPulse();
+    ctx.globalAlpha = menus ? 0.35 : 0.5 + 0.5 * k;
+    rrPath(gx(c0) + 3, gy(r0) + 3, 6 * CELL - 6, 6 * CELL - 6, 21); glowStroke(col, 2.5);
+    ctx.globalAlpha = menus ? 0.25 : 0.45 + 0.25 * k;
+    rrPath(BX - 9, BY - 9, BS + 18, BS + 18, 18); glowStroke(col, 2);
+    ctx.globalAlpha = 1;
+  }
+  layoutTokens();
+  const mine = humanTurn() && G.phase === 'choose';
+  // The chosen move's path and landing square
+  if (mine) {
+    const m = G.choices[G.sel];
+    if (m) {
+      const col = SEATS[m.s].color;
+      ctx.fillStyle = hexA(col, 0.75);
+      for (let p = Math.max(m.from + 1, 0); p < m.to; p++) { spotOf(m.s, m.i, p, TMP); ctx.beginPath(); ctx.arc(TMP.x, TMP.y, 3, 0, TAU); ctx.fill(); }
+      spotOf(m.s, m.i, m.to, TMP);
+      const r = m.home ? 9 : 13 + Math.sin(G.time * 6) * 1.5;
+      ctx.globalAlpha = 0.85; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(TMP.x, TMP.y, r, 0, TAU); glowStroke(col, 2); ctx.setLineDash([]);
+      ctx.globalAlpha = 0.3; drawSprite(tokenArt(col), TMP.x, TMP.y, m.home ? 0.55 : 0.9); ctx.globalAlpha = 1;
+    }
+  }
+  // Movable tokens pulse
+  if (mine) {
+    const k = 0.5 + 0.5 * Math.sin(G.time * 7);
+    for (const m of G.moves) {
+      const L = LAYOUT[m.s][m.i];
+      ctx.globalAlpha = 0.45 + 0.45 * k;
+      ctx.beginPath(); ctx.arc(L.x, L.y, TOKEN_R * L.k + 5 + 3 * k, 0, TAU); glowStroke(SEATS[m.s].color, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // The tokens, lower ones in front
+  const list = [];
+  for (let s = 0; s < 4; s++) for (const L of LAYOUT[s]) if (L.show) list.push(L);
+  list.sort((a, b) => a.y - b.y);
+  for (const L of list) {
+    const col = SEATS[L.s].color;
+    ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(L.x + 2, L.y + 4, TOKEN_R * L.k - 1, 0, TAU); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1;
+    drawSprite(tokenArt(col), L.x, L.y, L.k);
+  }
+  // Numbers on your tokens when you play with the keyboard
+  if (mine && Input.device === 'kb') {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const L of LAYOUT[G.turn]) {
+      if (!L.show || G.tok[G.turn][L.i] >= LAST) continue;
+      const can = G.moves.some(m => m.i === L.i);
+      ctx.globalAlpha = can ? 1 : 0.5;
+      text(String(L.i + 1), L.x, L.y + 0.5, `900 ${Math.round(11 * L.k)}px ${SANS}`, '#05070f');
+    }
+    ctx.globalAlpha = 1;
+  }
+  // The chosen token: a bright ring and a bobbing arrow (a CPU's choice shows for a moment too)
+  if (mine || (!menus && G.phase === 'choose')) {
+    const m = G.choices[G.sel];
+    if (m) {
+      const L = LAYOUT[m.s][m.i], col = SEATS[m.s].color, b = Math.sin(G.time * 6) * 3;
+      ctx.beginPath(); ctx.arc(L.x, L.y, TOKEN_R * L.k + 4, 0, TAU); glowStroke('#ffffff', 2);
+      ctx.beginPath(); ctx.moveTo(L.x - 8, L.y - 30 + b); ctx.lineTo(L.x + 8, L.y - 30 + b); ctx.lineTo(L.x, L.y - 20 + b); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+  // A move that sends someone home says so on its landing square
+  if (mine) {
+    const m = G.choices[G.sel];
+    if (m && m.caps.length) {
+      spotOf(m.s, m.i, m.to, TMP);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      shadowText('boing!', TMP.x, TMP.y + (TMP.y < BY + 60 ? 24 : -24), `800 13px ${SANS}`, C.warn);
+    }
+  }
+  // The token on the move, hopping square by square
+  if (G.anim) {
+    const a = G.anim, m = a.m, col = SEATS[m.s].color, dur = m.leave ? CFG.leave : CFG.hop;
+    const k = clamp(a.t / dur, 0, 1), p0 = a.path[a.i], p1 = a.path[Math.min(a.i + 1, a.path.length - 1)];
+    const x = p0.x + (p1.x - p0.x) * ease(k), y = p0.y + (p1.y - p0.y) * ease(k), lift = Math.sin(Math.PI * k) * (m.leave ? 22 : 11);
+    const sc = (a.i + 1 >= a.path.length - 1 && m.home ? 1 - 0.45 * k : 1) * (1 + 0.12 * Math.sin(Math.PI * k));
+    ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(x + 2, y + 4, TOKEN_R * 0.9, 0, TAU); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1;
+    drawSprite(tokenArt(col), x, y - lift, sc);
+  }
+  // Tokens sent home, flying back to their bases
+  for (const f of G.flyers) {
+    const col = SEATS[f.s].color, k = clamp(f.t / CFG.fly, 0, 1), b = spotOf(f.s, f.i, -1, TMP2);
+    const x = f.x + (b.x - f.x) * ease(k), y = f.y + (b.y - f.y) * ease(k) - Math.sin(Math.PI * k) * 60;
+    drawSprite(tokenArt(col), x, y, 1 + 0.3 * Math.sin(Math.PI * k));
+  }
+}
+
+// ============================================================
+// Rendering: the side panels (one per seat) with the die
+// ============================================================
+function rollHint() {
+  const N = padNames();
+  if (usingPad()) return `Press ${N.a} to roll`;
+  if (usingTouch()) return 'Tap the die to roll';
+  if (Input.device === 'mouse') return 'Click the die to roll';
+  return 'Press Space to roll';
+}
+function moveHint() {
+  const N = padNames(), one = G.choices.length === 1;
+  if (usingPad()) return one ? `${N.a} moves it` : `← → choose  ·  ${N.a} move`;
+  if (usingTouch()) return one ? 'Tap the glowing token' : 'Tap a glowing token';
+  if (Input.device === 'mouse') return one ? 'Click the glowing token' : 'Click a glowing token';
+  return one ? 'Space moves it' : '← → or 1–4  ·  Space moves';
+}
+function statusLine(s) {
+  const human = G.types[s] === 'human';
+  if (G.phase === 'three' || G.phase === 'nomove') return G.msg;
+  if (G.phase === 'rolling') return 'Rolling…';
+  if (G.phase === 'roll') return human ? (G.msg ? `${G.msg}  ${rollHint()}` : rollHint()) : G.msg || 'Thinking…';
+  if (G.phase === 'choose') return human ? (G.msg || moveHint()) : 'Thinking…';
+  if (G.phase === 'move') return G.anim && G.anim.m.leave ? 'Out of the base!' : '';
+  return '';
+}
+function drawPanel(s) {
+  const P = PANEL[s], S = SEATS[s], col = S.color, C = CFG.color;
+  const done = G.places.includes(s) && isDone(G, s), place = G.places.indexOf(s) + 1;
+  const active = G.turn === s && !done && G.phase !== 'over' && G.phase !== 'ask';
+  rrPath(P.x, P.y, P.w, P.h, 18);
+  ctx.fillStyle = active ? hexA(col, 0.1) : 'rgba(6,8,20,0.82)'; ctx.fill();
+  if (active) { ctx.fillStyle = 'rgba(6,8,20,0.6)'; ctx.fill(); }
+  ctx.globalAlpha = active ? 0.7 + 0.3 * seatPulse() : 0.4; glowStroke(col, active ? 2 : 1.2); ctx.globalAlpha = 1;
+  // name and who plays it
+  drawSprite(tokenArt(col), P.x + 26, P.y + 28, 0.95);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = fitFont(G.names[s], P.w - 58, 19, 800); ctx.fillStyle = col; ctx.fillText(G.names[s], P.x + 46, P.y + 24);
+  const tag = G.types[s] === 'cpu' ? `CPU  ·  ${opt.cpu === 'clever' ? 'Clever' : 'Gentle'}` : humanCount(G) === 1 ? 'You' : 'Player';
+  text(tag, P.x + 46, P.y + 45, `600 12px ${SANS}`, C.dim);
+  // the tokens: a ring in the base, a dot on the board, a star at home
+  const n = G.tok[s].length, dx = 22, x0 = P.x + P.w / 2 - ((n - 1) * dx) / 2;
+  for (let i = 0; i < n; i++) {
+    const p = G.tok[s][i], x = x0 + i * dx, y = P.y + 66;
+    if (p === LAST) { starPath(ctx, x, y, 8, 3.6); ctx.fillStyle = col; ctx.fill(); }
+    else if (p >= 0) { ctx.beginPath(); ctx.arc(x, y, 6, 0, TAU); ctx.fillStyle = hexA(col, 0.85); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(x, y, 5.5, 0, TAU); ctx.globalAlpha = 0.6; ctx.lineWidth = 1.6; ctx.strokeStyle = col; ctx.stroke(); ctx.globalAlpha = 1; }
+  }
+  ctx.textAlign = 'center';
+  const cx = P.x + P.w / 2;
+  if (done) {
+    glowText(ordinal(place), cx, P.y + 124, `900 44px ${SANS}`, place === 1 ? C.gold : col);
+    text(place === 1 ? 'All home: the winner!' : 'All home!', cx, P.y + 168, `700 14px ${SANS}`, C.text);
+    return;
+  }
+  if (active) {
+    const rolling = G.phase === 'rolling', k = rolling ? G.t / CFG.roll : 1;
+    const ang = rolling ? Math.sin(G.t * 34) * 0.35 * (1 - k) : 0;
+    const pop = rolling ? 1 + 0.1 * Math.sin(G.t * 22) : G.dieT < 0.25 ? 1 + 0.18 * Math.sin((G.dieT / 0.25) * Math.PI) : 1;
+    const waiting = G.phase === 'roll';
+    const face = waiting ? G.lastRoll[s] || 6 : G.face;
+    if (waiting && G.types[s] === 'human') { // a soft halo invites the roll
+      ctx.globalAlpha = 0.3 + 0.3 * seatPulse(); rrPath(cx - 49, P.y + 78, 98, 98, 24); glowStroke(col, 2); ctx.globalAlpha = 1;
+    }
+    drawDie(cx, P.y + 127, 74, face, col, ang, pop * (waiting ? 0.94 + 0.04 * seatPulse() : 1), waiting ? 0.55 : 1);
+    const st = statusLine(s);
+    if (st) { ctx.font = fitFont(st, P.w - 16, 14, 700); ctx.fillStyle = G.phase === 'three' || G.phase === 'nomove' ? C.warn : C.text; ctx.fillText(st, cx, P.y + 190); }
+  } else {
+    const r = G.lastRoll[s];
+    if (r) drawDie(cx, P.y + 124, 48, r, col, 0, 1, 0.35);
+    const home = G.tok[s].filter(p => p === LAST).length;
+    text(`Home: ${home} of ${n}`, cx, P.y + 182, `600 13px ${SANS}`, C.dim);
+  }
+}
+function drawPanels() { for (let s = 0; s < 4; s++) if (isActive(G, s)) drawPanel(s); }
+
+// ============================================================
+// Rendering: HUD, messages and celebrations
+// ============================================================
+function drawHUD() {
+  const C = CFG.color;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  glowText('NEON LUDO', 18, 34, `800 24px ${SANS}`, C.title);
+  // the house rules, in the gap between the two left panels
+  const lines = rulesLines();
+  ctx.textAlign = 'center';
+  lines.forEach((l, i) => text(l, PANEL[1].x + PANEL[1].w / 2, 287 + i * 18, `600 12px ${SANS}`, C.faint));
+  ctx.textAlign = 'left';
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+  // pass-and-play: a big "your turn" in the player's colour
+  if (G.banner) {
+    const b = G.banner, k = b.t / CFG.banner, a = clamp(Math.min(b.t * 6, (1 - k) * 4), 0, 1), col = SEATS[b.s].color;
+    ctx.globalAlpha = a; ctx.textAlign = 'center';
+    rrPath(W / 2 - 190, gy(7.5) - 40, 380, 80, 24); ctx.fillStyle = 'rgba(5,7,18,0.88)'; ctx.fill(); glowStroke(col, 2);
+    ctx.font = fitFont(`${G.names[b.s]}'s turn`, 340, 34, 900);
+    bigText(`${G.names[b.s]}'s turn`, W / 2, gy(7.5) - 6, parseInt(ctx.font.match(/(\d+)px/)[1], 10), col);
+    text(`${SEATS[b.s].name}, ${SEATS[b.s].corner}`, W / 2, gy(7.5) + 24, `600 13px ${SANS}`, CFG.color.dim);
+    ctx.globalAlpha = 1;
+  }
+  // first game: one short tip, then never again
+  if (!seen && humanTurn() && !G.banner && (G.phase === 'roll' || G.phase === 'choose')) {
+    const tip = G.phase === 'roll' ? (opt.easy ? 'Roll a 1 or a 6 to bring a token out' : 'Roll a 6 to bring a token out')
+      : 'Glowing tokens can move: pick one!';
+    ctx.textAlign = 'center';
+    ctx.font = `700 15px ${SANS}`;
+    const w = ctx.measureText(tip).width + 36, y = gy(7.5);
+    ctx.globalAlpha = 0.8 + 0.2 * seatPulse();
+    rrPath(W / 2 - w / 2, y - 18, w, 36, 18); ctx.fillStyle = 'rgba(5,7,18,0.9)'; ctx.fill(); glowStroke(C.warn, 1.5);
+    text(tip, W / 2, y + 1, `700 15px ${SANS}`, C.warn);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawAsk() {
+  if (G.phase !== 'ask') return;
+  overlay(0.5);
+  const C = CFG.color, w = G.places[0], col = SEATS[w].color, items = askItems();
+  card(W / 2 - 230, 140, 460, 266, col);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  drawSprite(tokenArt(col), W / 2, 182, 1.3);
+  ctx.font = fitFont(`${G.names[w]} wins!`, 400, 38, 800);
+  glowText(`${G.names[w]} wins!`, W / 2, 226, ctx.font, col);
+  text('Every token is home. Keep playing for the other places?', W / 2, 262, `500 14px ${SANS}`, C.dim);
+  drawMenu(items, 312, true, 46, 340);
+  text(menuKeysHint(items[menuSel]), W / 2, 384, `500 12px ${SANS}`, C.faint);
+}
+function drawFloaters() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters.items) {
+    if (!f.active) continue;
+    ctx.globalAlpha = clamp(Math.min(f.t * 8, (1.2 - f.t) * 3), 0, 1);
+    shadowText(f.text, f.x, f.y - f.t * 26, `800 17px ${SANS}`, f.color);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFx() {
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.globalAlpha = (1 - k) * 0.8; ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * ease(k), 0, TAU); glowStroke(r.color, 2.5);
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      if (it.icon) { drawSprite(tokenArt(it.icon), x + 28, y, 0.75); ctx.textAlign = 'left'; text(it.label, x + 48, y, `700 18px ${SANS}`, sel ? it.icon : col); ctx.textAlign = 'center'; }
+      else text(it.label, x + w * 0.3, y, `700 18px ${SANS}`, col);
+      const v = sel ? `‹ ${it.value} ›` : it.value;
+      ctx.font = fitFont(v, w * 0.52, 16, 700); ctx.fillStyle = sel ? C.warn : C.faint; ctx.fillText(v, x + w * 0.7, y);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 520);
+  shade.addColorStop(0, 'rgba(4,5,14,0.9)'); shade.addColorStop(1, 'rgba(4,5,14,0.6)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 62px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON LUDO', W / 2, 64);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON LUDO', W / 2, 64);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON LUDO', W / 2, 64);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('roll, race round the board and bring every token home', W / 2, 106);
+  return L;
+}
+function drawTitle() {
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), gap = 44, y0 = items.length > 5 ? 156 : 170;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, n = Input.pads.length;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Wins against the CPUs: ${wins}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  overlay(0.93);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 36, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Roll the die', N.a, 'Space or Enter', 'Click the die', 'Tap the die'],
+    ['Choose a token', `D-pad or stick ← →`, '← → or 1–4', 'Point at it', 'Tap it'],
+    ['Move it', N.a, 'Space or Enter', 'Click it', '(the tap moves it)'],
+    ['Pause', N.start, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+  ];
+  const cx = [176, 194, 378, 540, 702], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 60, (cx[active + 2] || 880) - cx[active + 1] - 4, 146, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 76, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 100 + i * 23;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 14px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 220, W - 120, 1);
+  const col = (title, x, y, lines, color = C.faint) => {
+    ctx.textAlign = 'left';
+    text(title, x, y, `800 11px ${SANS}`, color);
+    lines.forEach((s, i) => text(s, x, y + 22 + i * 20, `500 14px ${SANS}`, C.text));
+  };
+  col('GETTING OUT', 70, 242, opt.easy ? ['Roll a 6 (or a 1, with Easy', 'start) to bring a token out', 'onto your coloured square.']
+    : ['Roll a 6 to bring a token', 'out onto your coloured', 'square.']);
+  col('MOVING', 370, 242, ['Tokens race clockwise round', 'the board, then up the lane', 'of the same colour to the centre.']);
+  col('SENDING HOME', 660, 242, ['Land on another colour to', 'send that token back to its', 'base. Boing!']);
+  col('SAFE SQUARES', 70, 346, ['Nobody can be sent home', 'from a ★ square or a', 'coloured start square.']);
+  col('SIXES', 370, 346, ['A 6 gives you another roll.', 'Three 6s in a row ends', 'your turn.']);
+  col('WINNING', 660, 346, [`Bring all ${opt.quick ? 'your' : 'four'} tokens into the`, opt.exact ? 'centre first (with the exact' : 'centre first, and you win!', opt.exact ? 'roll to get in) to win!' : 'Any roll big enough gets in.']);
+  ctx.textAlign = 'center';
+  text('Only tokens that can move glow, so every move you can choose is a fair one.', W / 2, 456, `500 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 26, `600 13px ${SANS}`, C.dim);
+}
+
+function drawSetup() {
+  overlay(0.88);
+  const C = CFG.color, items = setupItems();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PLAYERS', W / 2, 44, `800 40px ${SANS}`, C.title);
+  text('Pass the device round: each seat is a Player, a CPU or Off.', W / 2, 82, `500 14px ${SANS}`, C.dim);
+  const y0 = 128, gap = 44;
+  drawMenu(items, y0, true, gap, 440);
+  const it = items[menuSel] || items[0];
+  ctx.font = fitFont(it.hint, W - 80, 14, 500); ctx.fillStyle = C.dim; ctx.fillText(it.hint, W / 2, y0 + items.length * gap + 2);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+}
+function drawOptions() {
+  overlay(optionsFrom === 'paused' ? 0.86 : 0.88);
+  const C = CFG.color, items = optionItems();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('OPTIONS', W / 2, 46, `800 40px ${SANS}`, C.title);
+  text('Gentle rules for younger players. Your choices are remembered.', W / 2, 84, `500 14px ${SANS}`, C.dim);
+  const y0 = 134, gap = 46;
+  drawMenu(items, y0, true, gap, 440);
+  const it = items[menuSel] || items[0];
+  ctx.font = fitFont(it.hint, W - 80, 14, 500); ctx.fillStyle = C.dim; ctx.fillText(it.hint, W / 2, y0 + items.length * gap);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 24, `500 12px ${SANS}`, C.faint);
+}
+
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems();
+  card(W / 2 - 240, 58, 480, 424);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 102, `800 44px ${SANS}`, C.text);
+  const s = G.turn;
+  text(G.phase === 'ask' || G.phase === 'over' ? 'The race is over' : `${G.names[s]}'s turn`, W / 2, 138, `700 15px ${SANS}`, SEATS[s].color);
+  text(rulesLine(), W / 2, 160, `500 12px ${SANS}`, C.faint);
+  drawMenu(items, 200, true, 43);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 458, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawResult() {
+  overlay(Math.min(0.66, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems();
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 260, 26, 520, 490, r.color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = fitFont(r.title, 460, 42, 800);
+  glowText(r.title, W / 2, 74, ctx.font, r.color);
+  text(r.sub, W / 2, 110, `600 15px ${SANS}`, C.text);
+  G.places.forEach((s, i) => {
+    const y = 150 + i * 50, col = SEATS[s].color, x = W / 2 - 200;
+    rrPath(x, y - 21, 400, 42, 14); ctx.fillStyle = i === 0 ? hexA(C.gold, 0.1) : 'rgba(255,255,255,0.03)'; ctx.fill();
+    ctx.globalAlpha *= 0.5; glowStroke(i === 0 ? C.gold : col, 1); ctx.globalAlpha = Math.min(1, stateT * 3);
+    ctx.textAlign = 'center';
+    text(ordinal(i + 1), x + 32, y, `900 18px ${SANS}`, i === 0 ? C.gold : C.dim);
+    drawSprite(tokenArt(col), x + 72, y, 0.85);
+    ctx.textAlign = 'left';
+    ctx.font = fitFont(G.names[s], 124, 18, 800); ctx.fillStyle = col; ctx.fillText(G.names[s], x + 92, y);
+    ctx.textAlign = 'right';
+    const home = G.tok[s].filter(p => p === LAST).length, n = G.tok[s].length;
+    text(home < n ? `${home} of ${n} home` : 'all home', x + 388, y - 9, `700 13px ${SANS}`, home < n ? C.dim : C.text);
+    const line = `${G.caps[s]} sent home  ·  ${plural(G.six[s], 'six').replace('sixs', 'sixes')}`;
+    ctx.font = fitFont(line, 170, 12, 600); ctx.fillStyle = C.faint; ctx.fillText(line, x + 388, y + 9);
+  });
+  ctx.textAlign = 'center';
+  if (r.note) text(r.note, W / 2, 360, `600 14px ${SANS}`, C.warn);
+  drawMenu(items, 404, stateT > 0.8, 42);
+  ctx.globalAlpha = 1;
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60, cursor = '';
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  const menus = G.demo;
+  drawBoard(menus);
+  if (!menus) { drawPanels(); drawFloaters(); }
+  drawFx();
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'setup') drawSetup();
+  else if (state === 'options') drawOptions();
+  else {
+    drawHUD();
+    drawAsk();
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+  // A pointing hand over things you can click
+  let want = '';
+  if (state === 'play' && Input.device === 'mouse' && humanTurn()) {
+    if (G.phase === 'roll') want = 'pointer';
+    else if (G.phase === 'choose' && choiceAt(Input.mouse, 30) >= 0) want = 'pointer';
+  }
+  if (want !== cursor) { cursor = want; canvas.style.cursor = want; }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+savedGame = readSave();
+startDemo();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-ludo', title: 'Neon Ludo', label: 'Games won', kind: 'total', color: '#40ffa8' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

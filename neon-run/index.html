@@ -1,0 +1,2335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Run</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-run.';                     // prefix for everything saved in the browser
+
+// The view: a camera behind and above the runner, looking down the path. Distances are in metres.
+const F = 420;                               // focal length, in screen pixels
+const HOR = 196;                             // the horizon's height on screen
+const CAM_H = 2.9;                           // camera height
+const CAM_BACK = 4.6;                        // how far the camera sits behind the runner
+const NEAR = 2.6;                            // nothing nearer to the camera than this is drawn ...
+const NEAR_BLOCK = 0.5;                      // ... except the tops and sides of crystal blocks, which run off the bottom of the screen
+const VIEW = LOW_RES ? 150 : 200;            // how far ahead is drawn
+const FOG0 = VIEW * 0.55;                    // the night haze starts here
+const SEG = 2.5;                             // one stripe of the path
+const LANE_W = 2;                            // three lanes, 2 m wide, centred at -2, 0 and 2
+const ROAD_HALF = 3.15;                      // half the path's width
+const STRETCH = 400;                         // each themed stretch of the path is this long
+const DEC_SP = 7;                            // spacing of the scenery beside the path
+
+// The runner and the rules. The game, the menus' autopilot and the tests all use these same functions.
+const RUN = {
+  step: 1 / 120,          // the simulation's fixed time step (s)
+  lateral: 13.5,          // sideways speed when switching lanes (m/s): one lane in about 0.15 s
+  jumpT: 0.62,            // a jump lasts this long (s) ...
+  jumpH: 1.3,             // ... and rises this high (m)
+  slideT: 0.62,           // a slide lasts this long (s)
+  dropV: 13,              // slide pressed in mid-air drops you this fast (m/s), then you slide on landing
+  buffer: 0.16,           // a jump pressed this soon before landing still happens (s)
+  standH: 1.1, slideH: 0.45, halfW: 0.45, halfD: 0.3,   // the runner's size (m)
+};
+const JUMP_V = (4 * RUN.jumpH) / RUN.jumpT, GRAV = (8 * RUN.jumpH) / (RUN.jumpT * RUN.jumpT);
+// Obstacles: the heights they fill and how deep they are along the path (m)
+const OBS = {
+  low:   { y0: 0,   y1: 0.6, d: 0.35 },    // a hurdle: jump over it
+  high:  { y0: 0.8, y1: 2.6, d: 0.35 },    // a light gate: slide under it
+  block: { y0: 0,   y1: 2.0, d: 1.4 },     // a crystal block: go round it (a jump only lifts your feet to 1.3 m)
+};
+const OBS_EDGE = 0.15;                       // obstacles stop this far short of the lane edges
+const ACT = { L: 1, R: 2, J: 4, S: 8 };      // the four moves
+
+const CFG = {
+  invul: 1.5,             // Classic: after a bump you blink, safe, for this long (s)
+  invulCruise: 1.1,
+  color: {
+    text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#ffcf3a', good: '#7dffc0', warn: '#ffd88a',
+    heart: '#ff5b8a', low: '#ffa53b', high: '#ff4f8b', block: '#4ff0ff', star: '#fff07a', body: '#ffcf3a',
+  },
+};
+const POWERS = {
+  magnet: { label: 'Magnet', time: 10, color: '#ff6b6b', sub: 'pulls stars in' },
+  shield: { label: 'Shield', time: 15, color: '#7dffea', sub: 'takes one bump' },
+  double: { label: 'Stars ×2', time: 10, color: '#c38cff', sub: 'every star counts twice' },
+};
+const POW_KINDS = ['magnet', 'shield', 'double'];
+const POW_GAP = 260;                         // at least this many metres between power-ups
+
+// Difficulty. Speed (m/s) starts at v0 and eases up toward v1 the further you run.
+// Obstacle rows are rowT seconds apart at the speed there, and gapT seconds of open path separate patterns.
+// tier: which patterns can appear (0 easy, 1 normal, 2 hard).
+const DIFFS = ['easy', 'normal', 'hard'];
+const DIFF_LABEL = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+const DIFF = {
+  easy:   { v0: 9,  v1: 14,   rowT: 0.42, gapT: 1.3, tier: 0, sub: 'A gentle pace and simple patterns.' },
+  normal: { v0: 11, v1: 17.5, rowT: 0.36, gapT: 1.1, tier: 1, sub: 'Quicker, with walls to weave through.' },
+  hard:   { v0: 13, v1: 21,   rowT: 0.31, gapT: 0.9, tier: 2, sub: 'Fast, with jump-and-slide runs.' },
+};
+const CRUISE = { v0: 8.5, v1: 10.5, rowT: 0.42, gapT: 1.3 };   // Cruise stays relaxed at every difficulty
+const RAMP = 1500;                           // speed eases up over roughly this many metres
+const MAX_SPEED = 21;
+
+// The path runs through three glowing places, one after another, round and round.
+const THEMES = [
+  { name: "Shubu's Crystal Canyon", sky: ['#0b0622', '#2a0f4e', '#6a2a78'], glow: '#ff7ad9', feature: 'planet', back: 'mesa',
+    ground: ['#120a26', '#170d31'], road: ['#1d1544', '#241a52'], haze: '#3a1a52', grid: '#b98cff', edge: '#c78cff', lane: '#f0e0ff',
+    far: '#1c0e3a', farRim: '#b98cff', mid: '#120828', midRim: '#ff7ad9',
+    deco: [['spire', 4.4, 7.5, 0.7], ['mesa', 11, 19, 0.35]] },
+  { name: "Tuktuk's Glow Forest", sky: ['#020d10', '#06262a', '#0d4a44'], glow: '#5dffb0', feature: 'aurora', back: 'trees',
+    ground: ['#04140f', '#071b14'], road: ['#0b2822', '#0e3029'], haze: '#0b3a33', grid: '#5dffb0', edge: '#5dffb0', lane: '#dcfff0',
+    far: '#072420', farRim: '#3ef0c0', mid: '#031410', midRim: '#5dffb0',
+    deco: [['tree', 6, 11, 0.75], ['mush', 4, 5.2, 0.45]] },
+  { name: "Aryan's Sky Bridge", sky: ['#02061c', '#0a1f5a', '#2f56a8'], glow: '#7cc4ff', feature: 'moon', back: 'clouds',
+    ground: ['#142a66', '#16306f'], road: ['#161e44', '#1b2550'], haze: '#2c4c98', grid: '', edge: '#6aa8ff', lane: '#e6f6ff',
+    far: '#1d3a7e', farRim: '#9fd0ff', mid: '#13296a', midRim: '#6aa8ff',
+    deco: [['lamp', 3.6, 3.6, 1, 2], ['tower', 4.1, 4.1, 1, 12], ['cloud', 7, 20, 0.7, 1, -6]] },
+];
+
+// Obstacle patterns, made by hand. Each row is the three lanes (left, middle, right), nearest row first.
+// Rows are spaced in time (rowT seconds at the speed there), so a pattern plays the same at any speed.
+//   .  open path     *  stars     P  a power-up (or a star)
+//   J  hurdle: jump over it      j  a hurdle with an arc of stars over it
+//   S  light gate: slide under it      B  crystal block: go round it
+// The same obstacle side by side joins into one that spans two or three lanes, and B rows in a lane join
+// into a long wall. There is always a way through: no row is blocked by crystal in all three lanes, and
+// the tests check every pattern with a bot that knows these rules, from every lane, at every speed it is used at.
+const CHUNKS = [
+  // Easy: one thing at a time
+  { t: 0, rest: 1, r: '.*. .*. .P. .*. .*.' },
+  { t: 0, rest: 1, r: '*.. *.. .*. ..* ..P' },
+  { t: 0, r: '.*. .*. .j. .*. .*.' },
+  { t: 0, r: '*.. j.. *.. ... ..* ..j ..*' },
+  { t: 0, r: '.*. .*. .S. .*. .*.' },
+  { t: 0, r: '..* ..S ..* ... *.. S.. *..' },
+  { t: 0, r: '*.* .B. *P* ...' },
+  { t: 0, r: '.*. B.B .*. .*.' },
+  { t: 0, r: '.*. ... jjj .*. .*.' },
+  { t: 0, r: '.*. ... SSS .*. .*.' },
+  { t: 0, r: '..* BB* ..* ..P' },
+  { t: 0, r: '*.. *BB *.. P..' },
+  { t: 0, r: '... J.S .*. .*.' },
+  { t: 0, r: '.*. JJ. ... ... .JJ ...' },
+  { t: 0, r: '*.* .B. .B. .B. *.P' },
+  // Normal: weave and combine
+  { t: 1, r: 'BB. ..* ... .BB *.. ... BB. ..P' },
+  { t: 1, r: 'B.B BjB B*B B*B BSB B.B' },
+  { t: 1, r: 'jjj ... ... jjj ... ... jjj' },
+  { t: 1, r: 'jjj ... ... SSS ... .P.' },
+  { t: 1, r: 'JSB ... ... BSJ ... ...' },
+  { t: 1, r: 'SS. ... ... .SS ... ... SS.' },
+  { t: 1, r: '.j. .*. .j. .*. .j. .*.' },
+  { t: 1, r: 'BB. BB. ..* .BB .BB *..' },
+  { t: 1, rest: 1, r: '*.* *P* *.* ...' },
+  // Hard: quick changes
+  { t: 2, r: 'BB. ... .BB ... BB. ... .BB P..' },
+  { t: 2, r: 'jjj ... SSS ... jjj ... SSS' },
+  { t: 2, r: 'B.B BjB B.B BSB B.B BjB B.B .P.' },
+  { t: 2, r: 'JB. ... .SB ... B.J ... SB.' },
+  { t: 2, r: '.B. JBS .B. ... SBJ .B. P.P' },
+  { t: 2, r: 'BB. BBj BB. ... .SS ...' },
+];
+for (const c of CHUNKS) c.rows = c.r.split(' ');
+const CELL = { J: 'low', j: 'low', S: 'high', B: 'block' };
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+const fmt = n => Math.floor(n).toLocaleString('en-US');
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mixHex(a, b, t) {
+  const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16);
+  const ch = s => Math.round(((A >> s) & 255) * (1 - t) + ((B >> s) & 255) * t);
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
+function mulberry32(seed) {
+  return function () {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash(n) { // a steady random number in 0..1 for each whole number (scenery placement)
+  n = Math.imul(n ^ 0x5bd1e995, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); n ^= n >>> 16;
+  return (n >>> 0) / 4294967296;
+}
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// The rules: the runner, the obstacles and the patterns
+// ============================================================
+function newRunner() { return { lane: 1, x: 0, y: 0, vy: 0, air: false, slide: 0, bufJ: 0, drop: false, z: 0 }; }
+function copyRunner(a, b) {
+  b.lane = a.lane; b.x = a.x; b.y = a.y; b.vy = a.vy; b.air = a.air; b.slide = a.slide; b.bufJ = a.bufJ; b.drop = a.drop; b.z = a.z;
+  return b;
+}
+// One press. Lane presses change the target lane straight away, so two quick taps cross two lanes,
+// even mid-switch. Jump cancels a slide; slide in mid-air drops you down fast and slides on landing;
+// a jump pressed just before landing happens as you land.
+function runnerAct(R, a) {
+  if (a & ACT.L) R.lane = Math.max(0, R.lane - 1);
+  if (a & ACT.R) R.lane = Math.min(2, R.lane + 1);
+  if (a & ACT.J) {
+    if (!R.air) { R.air = true; R.vy = JUMP_V; R.slide = 0; }
+    else { R.bufJ = RUN.buffer; R.drop = false; }
+  }
+  if (a & ACT.S) {
+    if (R.air) { R.drop = true; R.bufJ = 0; if (R.vy > -RUN.dropV) R.vy = -RUN.dropV; }
+    else R.slide = RUN.slideT;
+  }
+}
+// Move the runner on by h seconds at speed v
+function runnerMove(R, h, v) {
+  const tx = (R.lane - 1) * LANE_W, dx = tx - R.x, m = RUN.lateral * h;
+  R.x = Math.abs(dx) <= m ? tx : R.x + (dx > 0 ? m : -m);
+  if (R.air) {
+    R.vy -= GRAV * h; R.y += R.vy * h;
+    if (R.y <= 0) {
+      R.y = 0; R.vy = 0; R.air = false;
+      if (R.bufJ > 0) { R.air = true; R.vy = JUMP_V; }
+      else if (R.drop) R.slide = RUN.slideT;
+      R.drop = false; R.bufJ = 0;
+    }
+  } else if (R.slide > 0) R.slide = Math.max(0, R.slide - h);
+  if (R.bufJ > 0) R.bufJ -= h;
+  R.z += v * h;
+}
+const runnerTop = R => R.y + (R.slide > 0 ? RUN.slideH : RUN.standH);
+function overlaps(R, o) {
+  return R.z + RUN.halfD > o.z0 && R.z - RUN.halfD < o.z1 && Math.abs(R.x - o.x) < RUN.halfW + o.hw &&
+    R.y < o.y1 && runnerTop(R) > o.y0;
+}
+// The first obstacle the runner touches (the list is in order along the path), or null
+function firstHit(R, list) {
+  const front = R.z + RUN.halfD;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o.z0 >= front) break;
+    if (!o.off && overlaps(R, o)) return o;
+  }
+  return null;
+}
+function mkStar(z, x, y) { return { z, x, y, got: false, mag: false }; }
+function starArc(out, x, z, v) { // stars over a hurdle, along the path of a jump
+  const L = v * RUN.jumpT * 0.8;
+  for (let i = -2; i <= 2; i++) { const u = i / 4; out.stars.push(mkStar(z + 0.15 + u * L, x, 0.55 + RUN.jumpH * (1 - 4 * u * u) * 0.95)); }
+}
+// Lay one pattern on the path from z0. speed(z) is the base speed there. Returns where the pattern ends.
+// out: { obs, stars, spots } (spots: places for a power-up or a star)
+function placeChunk(ch, z0, speed, rowT, out) {
+  const rows = ch.rows, open = [null, null, null], grown = [null, null, null];
+  let z = z0;
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r], v = speed(z), len = v * rowT;
+    grown[0] = grown[1] = grown[2] = null;
+    for (let l = 0; l < 3;) {
+      const type = CELL[row[l]];
+      if (!type) { l++; continue; }
+      let e = l;
+      while (e < 2 && CELL[row[e + 1]] === type) e++;
+      const O = OBS[type], prev = type === 'block' ? open[l] : null;
+      if (prev && prev.e === e) { prev.z1 = z + O.d; grown[l] = prev; } // a long wall grows
+      else {
+        const o = { type, l, e, n: e - l + 1, x: ((l + e) / 2 - 1) * LANE_W, hw: ((e - l + 1) * LANE_W) / 2 - OBS_EDGE,
+          z0: z, z1: z + O.d, y0: O.y0, y1: O.y1, off: false };
+        out.obs.push(o);
+        if (type === 'block') grown[l] = o;
+      }
+      for (let j = l; j <= e; j++) if (row[j] === 'j') starArc(out, (j - 1) * LANE_W, z, v);
+      l = e + 1;
+    }
+    open[0] = grown[0]; open[1] = grown[1]; open[2] = grown[2];
+    for (let j = 0; j < 3; j++) {
+      const c = row[j], x = (j - 1) * LANE_W;
+      if (c === '*') { out.stars.push(mkStar(z, x, 0.55)); out.stars.push(mkStar(z + len / 2, x, 0.55)); }
+      else if (c === 'P') out.spots.push({ z: z + len / 2, x });
+    }
+    z += len;
+  }
+  return z;
+}
+const curveAt = z => 0.00055 * Math.sin(z / 240) * (0.55 + 0.45 * Math.sin(z / 105 + 1.3));
+const themeAt = z => Math.floor(Math.max(0, z) / STRETCH) % THEMES.length;
+
+// ============================================================
+// Canvas and the cached pictures (drawn once, then copied every frame)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const BG_S = LOW_RES ? 0.75 : 1;             // the backdrop is soft, so it is cached at a lower resolution
+const PXM = LOW_RES ? 70 : 110;              // sprite pixels per metre (obstacles, stars, the runner)
+const PXD = LOW_RES ? 30 : 44;               // ... for the scenery
+const SKY_H = HOR + 34, FAR_H = 130, MID_H = 104;
+const art = { sky: [], far: [], mid: [], pal: [], spr: new Map(), title: null };
+
+function layer(w, h, scale = rs) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * scale); c.height = Math.ceil(h * scale);
+  const g = c.getContext('2d');
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  return { c, g };
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.title = null; // redrawn at the new size when next needed
+}
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function starPath(g, x, y, r1, r2) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? r2 : r1; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  g.closePath();
+}
+function heartPath(g, x, y, s) { // a heart s wide, its top centre at (x, y)
+  g.beginPath();
+  g.moveTo(x, y + s * 0.28);
+  g.bezierCurveTo(x, y, x - s * 0.5, y - s * 0.04, x - s * 0.5, y + s * 0.3);
+  g.bezierCurveTo(x - s * 0.5, y + s * 0.56, x - s * 0.12, y + s * 0.7, x, y + s * 0.86);
+  g.bezierCurveTo(x + s * 0.12, y + s * 0.7, x + s * 0.5, y + s * 0.56, x + s * 0.5, y + s * 0.3);
+  g.bezierCurveTo(x + s * 0.5, y - s * 0.04, x, y, x, y + s * 0.28);
+  g.closePath();
+}
+
+// A sprite: drawn in metres with its origin at the bottom centre (y up is negative), with pad metres of room for glow.
+function sprite(key, wm, hm, pad, px, draw) {
+  let S = art.spr.get(key);
+  if (S) return S;
+  const cw = Math.max(1, Math.ceil((wm + pad * 2) * px)), ch = Math.max(1, Math.ceil((hm + pad * 2) * px));
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d');
+  g.translate(cw / 2, ch - pad * px); g.scale(px, px);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  draw(g, px);
+  S = { c, wm: cw / px, hm: ch / px, pad };
+  art.spr.set(key, S);
+  return S;
+}
+const obsW = n => n * LANE_W - OBS_EDGE * 2;
+function glowFill(g, px, col, blur, fill) { g.save(); g.shadowColor = col; g.shadowBlur = blur * px; g.fillStyle = fill || col; g.fill(); g.restore(); }
+function glowLine(g, px, col, w, blur) { g.save(); g.shadowColor = col; g.shadowBlur = blur * px; g.strokeStyle = col; g.lineWidth = w; g.stroke(); g.restore(); }
+
+// A hurdle: a striped glowing bar on two short posts
+function lowArt(n) {
+  const w = obsW(n), h = OBS.low.y1, bar = 0.17, C = CFG.color.low;
+  return sprite('low' + n, w, h, 0.25, PXM, (g, px) => {
+    g.fillStyle = hexA(C, 0.16); g.fillRect(-w / 2, -h + bar, w, h - bar);
+    g.beginPath(); g.rect(-w / 2, -h, w, bar); g.rect(-w / 2, -h, 0.1, h); g.rect(w / 2 - 0.1, -h, 0.1, h);
+    glowFill(g, px, C, 0.28);
+    g.save(); g.beginPath(); g.rect(-w / 2, -h, w, bar); g.clip();
+    g.fillStyle = 'rgba(60,22,0,0.6)';
+    for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.34) {
+      g.beginPath(); g.moveTo(x, -h); g.lineTo(x + 0.15, -h); g.lineTo(x + 0.15 - bar, -h + bar); g.lineTo(x - bar, -h + bar); g.fill();
+    }
+    g.restore();
+    g.strokeStyle = '#fff1d6'; g.lineWidth = 0.025; g.strokeRect(-w / 2, -h, w, bar);
+    g.fillStyle = hexA(C, 0.7); g.fillRect(-w / 2 - 0.05, -0.05, w + 0.1, 0.05);
+  });
+}
+// A light gate: a bright bar at head height you slide under, with a shimmering wall above it
+function highArt(n) {
+  const w = obsW(n), top = 2.5, y0 = OBS.high.y0, bh = 0.42, C = CFG.color.high;
+  return sprite('high' + n, w, top, 0.25, PXM, (g, px) => {
+    g.fillStyle = hexA(C, 0.13); g.fillRect(-w / 2, -top, w, top - y0 - bh);
+    g.strokeStyle = hexA(C, 0.3); g.lineWidth = 0.02; g.beginPath();
+    for (let x = -w / 2 + 0.3; x < w / 2 - 0.1; x += 0.3) { g.moveTo(x, -top); g.lineTo(x, -y0 - bh); }
+    for (let y = y0 + bh + 0.3; y < top - 0.1; y += 0.3) { g.moveTo(-w / 2, -y); g.lineTo(w / 2, -y); }
+    g.stroke();
+    g.beginPath(); g.rect(-w / 2, -top, 0.12, top); g.rect(w / 2 - 0.12, -top, 0.12, top); g.rect(-w / 2, -top, w, 0.12); g.rect(-w / 2, -y0 - bh, w, bh);
+    glowFill(g, px, C, 0.3);
+    g.strokeStyle = '#ffe3f0'; g.lineWidth = 0.05;
+    for (let x = -w / 2 + 0.45; x < w / 2 - 0.25; x += 0.55) {
+      g.beginPath(); g.moveTo(x - 0.13, -y0 - bh + 0.1); g.lineTo(x, -y0 - 0.1); g.lineTo(x + 0.13, -y0 - bh + 0.1); g.stroke();
+    }
+    g.lineWidth = 0.025; g.strokeRect(-w / 2, -y0 - bh, w, bh);
+  });
+}
+// The front of a crystal block (its top and side are drawn as it comes nearer)
+function blockArt(n) {
+  const w = obsW(n), h = OBS.block.y1, C = CFG.color.block;
+  return sprite('block' + n, w, h, 0.22, PXM, (g, px) => {
+    const gr = g.createLinearGradient(0, -h, 0, 0);
+    gr.addColorStop(0, '#13566f'); gr.addColorStop(1, '#062230');
+    g.fillStyle = gr; g.fillRect(-w / 2, -h, w, h);
+    g.strokeStyle = hexA(C, 0.4); g.lineWidth = 0.03; g.beginPath();
+    const cols = n * 2, cw = w / cols;
+    for (let i = 0; i < cols; i++) {
+      const cx = -w / 2 + (i + 0.5) * cw;
+      g.moveTo(cx, -h + 0.18); g.lineTo(cx + cw / 2 - 0.06, -h / 2); g.lineTo(cx, -0.18); g.lineTo(cx - cw / 2 + 0.06, -h / 2); g.closePath();
+    }
+    g.stroke();
+    g.beginPath(); g.rect(-w / 2 + 0.04, -h + 0.04, w - 0.08, h - 0.08);
+    glowLine(g, px, C, 0.08, 0.25);
+    g.strokeStyle = '#e6fdff'; g.lineWidth = 0.025; g.stroke();
+    g.fillStyle = 'rgba(230,253,255,0.18)'; g.fillRect(-w / 2 + 0.08, -h + 0.08, w - 0.16, 0.16);
+  });
+}
+function starArt() {
+  return sprite('star', 0.56, 0.56, 0.18, PXM, (g, px) => {
+    const r = 0.28, C = CFG.color.star;
+    starPath(g, 0, -r, r, r * 0.46);
+    glowFill(g, px, '#ffd84a', 0.22, C);
+    const gr = g.createRadialGradient(-0.05, -r - 0.06, 0.01, 0, -r, r);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, C); gr.addColorStop(1, '#ffb82a');
+    g.fillStyle = gr; g.fill();
+    g.strokeStyle = '#fffbe0'; g.lineWidth = 0.025; g.stroke();
+  });
+}
+function powArt(kind) {
+  return sprite('pow-' + kind, 0.9, 0.9, 0.22, PXM, (g, px) => {
+    const col = POWERS[kind].color, r = 0.42;
+    g.translate(0, -0.45);
+    g.beginPath(); g.arc(0, 0, r, 0, TAU);
+    g.fillStyle = hexA(col, 0.22); g.fill();
+    glowLine(g, px, col, 0.05, 0.25);
+    g.beginPath(); g.arc(-0.06, -0.08, r * 0.7, Math.PI * 1.1, Math.PI * 1.5); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 0.035; g.stroke();
+    if (kind === 'magnet') {
+      g.beginPath(); g.moveTo(-0.17, -0.18); g.lineTo(-0.17, 0.02); g.arc(0, 0.02, 0.17, Math.PI, 0, true); g.lineTo(0.17, -0.18);
+      g.strokeStyle = col; g.lineWidth = 0.12; g.lineCap = 'butt'; g.stroke();
+      g.fillStyle = '#f4f8ff'; g.fillRect(-0.23, -0.24, 0.12, 0.09); g.fillRect(0.11, -0.24, 0.12, 0.09);
+    } else if (kind === 'shield') {
+      g.beginPath(); g.moveTo(0, -0.24); g.quadraticCurveTo(0.12, -0.17, 0.21, -0.17); g.quadraticCurveTo(0.22, 0.12, 0, 0.25);
+      g.quadraticCurveTo(-0.22, 0.12, -0.21, -0.17); g.quadraticCurveTo(-0.12, -0.17, 0, -0.24); g.closePath();
+      g.fillStyle = col; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 0.03; g.stroke();
+    } else {
+      starPath(g, 0, 0, 0.27, 0.13); g.fillStyle = hexA(col, 0.5); g.fill();
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+      g.font = `900 ${Math.round(0.3 * px)}px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#ffffff'; g.fillText('×2', (0.9 + 0.44) * px / 2, (0.9 + 0.44) * px / 2 + 0.02 * px);
+      g.restore();
+    }
+  });
+}
+// The runner, a little round light-sprite seen from behind: glowing body, antenna and a heart on its back
+function bodyArt() {
+  return sprite('body', 0.9, 1.34, 0.2, PXM, (g, px) => {
+    const cy = -0.7, r = 0.36, C = CFG.color.body;
+    g.beginPath(); g.moveTo(0.05, cy - r + 0.03); g.quadraticCurveTo(0.12, cy - r - 0.12, 0.05, cy - r - 0.22);
+    g.strokeStyle = '#ffe9a8'; g.lineWidth = 0.035; g.stroke();
+    g.beginPath(); g.arc(0.05, cy - r - 0.24, 0.055, 0, TAU); glowFill(g, px, '#ff9ee0', 0.15, '#ffd0f0');
+    for (const s of [-1, 1]) { // little fins
+      g.beginPath(); g.moveTo(s * 0.3, cy - 0.18); g.quadraticCurveTo(s * 0.52, cy - 0.34, s * 0.46, cy - 0.04); g.closePath();
+      g.fillStyle = '#e8961c'; g.fill();
+    }
+    g.beginPath(); g.arc(0, cy, r, 0, TAU); glowFill(g, px, C, 0.4);
+    const gr = g.createRadialGradient(-0.12, cy - 0.15, 0.03, 0, cy, r);
+    gr.addColorStop(0, '#fffbe6'); gr.addColorStop(0.45, '#ffd95a'); gr.addColorStop(1, '#e8901a');
+    g.fillStyle = gr; g.fill();
+    rr(g, -0.17, cy - 0.1, 0.34, 0.3, 0.1); g.fillStyle = 'rgba(130,60,0,0.3)'; g.fill();
+    heartPath(g, 0, cy - 0.04, 0.17); g.fillStyle = '#ff6fb0'; g.fill();
+    g.beginPath(); g.arc(0, cy, r - 0.02, Math.PI * 0.15, Math.PI * 0.85); g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 0.03; g.stroke();
+  });
+}
+
+// Scenery beside the path
+function decoArt(kind) {
+  const D = {
+    spire: [2.4, 4.4], mesa: [3.2, 7], tree: [3.4, 6], mush: [1.5, 1.6], lamp: [0.7, 3.6], cloud: [7, 2.4], tower: [1.4, 11],
+  }[kind];
+  return sprite('deco-' + kind, D[0], D[1], 0.25, PXD, (g, px) => {
+    const T = THEMES[kind === 'tree' || kind === 'mush' ? 1 : kind === 'lamp' || kind === 'cloud' ? 2 : 0];
+    if (kind === 'spire') {
+      for (const [x, h, w, col] of [[-0.6, 2.8, 0.5, '#ff7ad9'], [0.5, 4.2, 0.62, '#b98cff'], [-0.05, 3.3, 0.5, '#7ad8ff']]) {
+        g.beginPath(); g.moveTo(x - w, 0); g.lineTo(x - w * 1.1, -h * 0.72); g.lineTo(x, -h); g.lineTo(x + w * 1.1, -h * 0.72); g.lineTo(x + w, 0); g.closePath();
+        const gr = g.createLinearGradient(0, -h, 0, 0); gr.addColorStop(0, hexA(col, 0.55)); gr.addColorStop(1, hexA(col, 0.12));
+        g.fillStyle = gr; g.fill(); glowLine(g, px, col, 0.06, 0.2);
+        g.beginPath(); g.moveTo(x, -h); g.lineTo(x, 0); g.strokeStyle = hexA(col, 0.35); g.lineWidth = 0.04; g.stroke();
+      }
+    } else if (kind === 'mesa') {
+      g.beginPath(); g.moveTo(-1.6, 0); g.lineTo(-1.25, -1.6); g.lineTo(-1.45, -2.4); g.lineTo(-1.05, -4.3); g.lineTo(-1.3, -5.1);
+      g.lineTo(-0.85, -6.6); g.lineTo(-0.2, -6.4); g.lineTo(0.5, -7); g.lineTo(1.05, -6.7); g.lineTo(1.2, -5.4); g.lineTo(1.0, -4.6);
+      g.lineTo(1.35, -3); g.lineTo(1.2, -1.8); g.lineTo(1.6, 0); g.closePath();
+      const rg = g.createLinearGradient(0, -7, 0, 0); rg.addColorStop(0, '#2a1650'); rg.addColorStop(1, '#120a26');
+      g.fillStyle = rg; g.fill(); glowLine(g, px, T.edge, 0.07, 0.25);
+      g.beginPath(); g.moveTo(-1.1, -4.4); g.lineTo(-0.2, -4.6); g.lineTo(1.0, -4.5); g.moveTo(-1.3, -2.3); g.lineTo(0.3, -2.5); g.lineTo(1.25, -2.2);
+      g.strokeStyle = hexA('#ff7ad9', 0.3); g.lineWidth = 0.05; g.stroke();
+    } else if (kind === 'tree') {
+      g.fillStyle = '#0a2a22'; g.fillRect(-0.14, -2.4, 0.28, 2.4);
+      for (const [y, r] of [[-2.6, 1.55], [-3.9, 1.25], [-5, 0.9]]) {
+        g.beginPath(); g.arc(0, y, r, 0, TAU);
+        g.fillStyle = 'rgba(12,70,54,0.85)'; g.fill(); glowLine(g, px, T.edge, 0.07, 0.25);
+      }
+      g.fillStyle = '#c6ffe6';
+      for (const [x, y] of [[-0.6, -2.4], [0.7, -2.9], [-0.3, -3.8], [0.4, -4.4], [0.1, -5.2], [-0.9, -3.1]]) { g.beginPath(); g.arc(x, y, 0.08, 0, TAU); g.fill(); }
+    } else if (kind === 'mush') {
+      g.fillStyle = '#dff8ee'; g.fillRect(-0.12, -0.9, 0.24, 0.9);
+      g.beginPath(); g.ellipse(0, -0.9, 0.72, 0.6, 0, Math.PI, 0); g.closePath();
+      glowFill(g, px, '#ff7ad9', 0.3, '#ff7ad9');
+      g.fillStyle = '#ffe0f4';
+      for (const [x, y] of [[-0.35, -1.15], [0.2, -1.3], [0.45, -1.0], [-0.05, -1.05]]) { g.beginPath(); g.arc(x, y, 0.07, 0, TAU); g.fill(); }
+    } else if (kind === 'lamp') {
+      g.fillStyle = '#1b2650'; g.fillRect(-0.06, -3.2, 0.12, 3.2); g.fillRect(-0.2, -0.12, 0.4, 0.12);
+      g.beginPath(); g.arc(0, -3.3, 0.2, 0, TAU); glowFill(g, px, T.edge, 0.45, '#e6f6ff');
+    } else if (kind === 'tower') {
+      g.beginPath(); g.moveTo(-0.45, 0); g.lineTo(-0.28, -10.4); g.lineTo(0.28, -10.4); g.lineTo(0.45, 0); g.closePath();
+      g.fillStyle = '#152456'; g.fill(); glowLine(g, px, T.edge, 0.06, 0.25);
+      g.beginPath(); for (let y = -1.2; y > -10; y -= 1.4) { g.moveTo(-0.4, y); g.lineTo(0.38, y - 0.7); } g.strokeStyle = hexA(T.edge, 0.4); g.lineWidth = 0.05; g.stroke();
+      g.beginPath(); g.arc(0, -10.6, 0.2, 0, TAU); glowFill(g, px, '#ff9ee0', 0.4, '#ffd0f0');
+    } else if (kind === 'cloud') {
+      g.fillStyle = 'rgba(170,200,255,0.2)';
+      for (const [x, y, r] of [[-2.2, -0.9, 0.9], [-0.9, -1.3, 1.2], [0.6, -1.1, 1.05], [2, -0.8, 0.85], [0, -0.6, 0.8]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+      g.beginPath(); g.arc(-0.9, -1.3, 1.2, Math.PI * 1.1, Math.PI * 1.8); g.strokeStyle = 'rgba(200,225,255,0.35)'; g.lineWidth = 0.08; g.stroke();
+    }
+  });
+}
+
+// The sky, and two layers of far scenery that slide sideways on the bends
+function skyArt(ti) {
+  if (art.sky[ti]) return art.sky[ti];
+  const T = THEMES[ti], L = layer(W, SKY_H, BG_S), g = L.g, rnd = mulberry32(41 + ti * 131);
+  const gr = g.createLinearGradient(0, 0, 0, SKY_H);
+  gr.addColorStop(0, T.sky[0]); gr.addColorStop(0.62, T.sky[1]); gr.addColorStop(1, T.sky[2]);
+  g.fillStyle = gr; g.fillRect(0, 0, W, SKY_H);
+  for (let i = 0; i < 110; i++) {
+    const x = rnd() * W, y = rnd() * HOR * 0.85, s = rnd() < 0.15 ? 1.8 : 1.1;
+    g.globalAlpha = 0.3 + rnd() * 0.6; g.fillStyle = '#ffffff'; g.fillRect(x, y, s, s);
+  }
+  g.globalAlpha = 1;
+  if (T.feature === 'planet') {
+    const x = 760, y = 64, r = 30;
+    const pg = g.createRadialGradient(x - 10, y - 10, 4, x, y, r);
+    pg.addColorStop(0, '#ffd0f4'); pg.addColorStop(1, '#8a3aa8');
+    g.save(); g.shadowColor = '#ff7ad9'; g.shadowBlur = 24; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = pg; g.fill(); g.restore();
+    g.beginPath(); g.ellipse(x, y, r * 1.9, r * 0.45, -0.3, 0, TAU); g.strokeStyle = 'rgba(255,190,240,0.7)'; g.lineWidth = 3; g.stroke();
+  } else if (T.feature === 'aurora') {
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      for (let x = 0; x <= W; x += 12) g.lineTo(x, 40 + k * 26 + Math.sin(x / 120 + k * 1.7) * 18 + Math.sin(x / 47 + k) * 6);
+      g.strokeStyle = hexA(k === 1 ? '#7dfff0' : '#5dffb0', 0.22 - k * 0.04); g.lineWidth = 22 - k * 5; g.stroke();
+    }
+  } else if (T.feature === 'moon') {
+    const x = 336, y = 60, r = 32;
+    g.save(); g.shadowColor = '#cfe6ff'; g.shadowBlur = 40; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = '#eef6ff'; g.fill(); g.restore();
+    g.fillStyle = 'rgba(160,190,230,0.45)';
+    for (const [dx, dy, cr] of [[-10, -8, 7], [9, 6, 9], [-4, 14, 5], [13, -12, 4]]) { g.beginPath(); g.arc(x + dx, y + dy, cr, 0, TAU); g.fill(); }
+  }
+  const hg = g.createLinearGradient(0, HOR - 80, 0, SKY_H);
+  hg.addColorStop(0, hexA(T.glow, 0)); hg.addColorStop(0.7, hexA(T.glow, 0.32)); hg.addColorStop(1, T.haze);
+  g.fillStyle = hg; g.fillRect(0, HOR - 80, W, SKY_H - HOR + 80);
+  return (art.sky[ti] = L);
+}
+function backArt(ti, mid) {
+  const store = mid ? art.mid : art.far;
+  if (store[ti]) return store[ti];
+  const T = THEMES[ti], h = mid ? MID_H : FAR_H, w = W * 2, L = layer(w, h, BG_S), g = L.g;
+  const k = n => (n * TAU) / w; // whole waves across the layer, so its ends join up
+  const ph = mid ? 2.1 : 0.4;
+  const top = x => {
+    if (T.back === 'mesa') {
+      const v = Math.sin(x * k(3) + ph) * 0.55 + Math.sin(x * k(7) + ph * 2) * 0.3 + Math.sin(x * k(13)) * 0.15;
+      const t = (v + 1) * 1.6, f = t - Math.floor(t), terr = (Math.floor(t) + ease(clamp((f - 0.6) / 0.4, 0, 1))) / 3.2;
+      return h - (mid ? 14 : 22) - terr * (mid ? 64 : 84) - Math.abs(Math.sin(x * k(mid ? 61 : 83))) * 3;
+    }
+    if (T.back === 'trees') {
+      const v = Math.sin(x * k(4) + ph) * 0.5 + Math.sin(x * k(9)) * 0.3;
+      return h - (mid ? 40 : 52) - v * (mid ? 22 : 26) - Math.sqrt(Math.abs(Math.sin(x * k(mid ? 30 : 44)))) * (mid ? 22 : 15);
+    }
+    const v = Math.sin(x * k(5) + ph) * 0.5 + Math.sin(x * k(11) + 1) * 0.3; // clouds
+    return h - (mid ? 34 : 46) - v * 20 - Math.abs(Math.sin(x * k(mid ? 18 : 26))) * (mid ? 26 : 20);
+  };
+  g.beginPath(); g.moveTo(0, h);
+  for (let x = 0; x <= w; x += 4) g.lineTo(x, top(x));
+  g.lineTo(w, h); g.closePath();
+  g.fillStyle = T.back === 'clouds' ? hexA(mid ? '#3d5fb0' : '#5878c0', mid ? 0.5 : 0.35) : mid ? T.mid : T.far; g.fill();
+  g.beginPath();
+  for (let x = 0; x <= w; x += 4) g.lineTo(x, top(x));
+  g.save(); g.shadowColor = mid ? T.midRim : T.farRim; g.shadowBlur = 8; g.globalAlpha = 0.75;
+  g.strokeStyle = mid ? T.midRim : T.farRim; g.lineWidth = 1.6; g.stroke(); g.restore();
+  return (store[ti] = L);
+}
+// The colours of the path and ground, fading into the haze with distance
+const FOG_N = 16;
+function pal(ti) {
+  if (art.pal[ti]) return art.pal[ti];
+  const T = THEMES[ti], mk = col => Array.from({ length: FOG_N }, (_, f) => mixHex(col, T.haze, (f / (FOG_N - 1)) * 0.92));
+  return (art.pal[ti] = { ground: [mk(T.ground[0]), mk(T.ground[1])], road: [mk(T.road[0]), mk(T.road[1])] });
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // C major pentatonic
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, amb: null, ambOn: false,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 2);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005, freq2) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t);
+    if (freq2) f.frequency.exponentialRampToValueAtTime(freq2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // A star: a chime that climbs the scale while you collect them in a row
+  star(n, twice) {
+    if (!this.ok('star', 0.035)) return;
+    const f = NOTES[(n - 1) % NOTES.length] * (n > NOTES.length ? 2 : 1);
+    this.tone(f, f, 0.18, 'sine', 0.05, 0, 0.004);
+    this.tone(f * 2, f * 2, 0.09, 'sine', 0.014, 0, 0.004);
+    if (twice) this.tone(f * 1.5, f * 1.5, 0.14, 'sine', 0.03, 0.05, 0.004);
+  },
+  jump() { if (this.ok('jump', 0.08)) { this.tone(300, 640, 0.15, 'sine', 0.05); this.noise(0.1, 0.015, 2400, 0, 0.01); } },
+  slide(air) { if (this.ok('slide', 0.08)) { this.noise(0.26, 0.05, air ? 2600 : 1800, 0, 0.02, 500); this.tone(air ? 520 : 320, 160, 0.2, 'triangle', 0.02); } },
+  lane() { if (this.ok('lane', 0.04)) this.tone(640, 700, 0.05, 'sine', 0.018, 0, 0.004); },
+  bonk() { if (this.ok('bonk', 0.15)) { this.tone(220, 150, 0.12, 'triangle', 0.06, 0, 0.003); this.noise(0.06, 0.03, 900); } },
+  bump(soft) {
+    if (!this.ok('bump', 0.2)) return;
+    this.tone(170, 70, 0.32, 'sine', soft ? 0.1 : 0.16, 0, 0.004);
+    this.noise(0.22, soft ? 0.04 : 0.08, 700, 0, 0.003);
+    this.tone(440, 300, 0.14, 'triangle', 0.03, 0.02);
+  },
+  shieldPop() { if (this.ok('shield', 0.2)) { this.tone(1300, 900, 0.32, 'triangle', 0.04, 0, 0.003); this.tone(1950, 1400, 0.25, 'sine', 0.02, 0.02); this.noise(0.15, 0.04, 5000); } },
+  power() { if (this.ok('power', 0.2)) [659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.bell(f, 0.045, i * 0.06, 0.45)); },
+  powEnd() { if (this.ok('powEnd', 0.2)) { this.tone(880, 880, 0.12, 'sine', 0.03); this.tone(659.25, 659.25, 0.2, 'sine', 0.03, 0.1); } },
+  zone() { if (this.ok('zone', 1)) [523.25, 659.25, 783.99].forEach((f, i) => this.bell(f, 0.04, i * 0.12, 1.1)); },
+  over() { if (this.ok()) [659.25, 587.33, 523.25, 392].forEach((f, i) => this.bell(f, 0.05, i * 0.16, 0.8)); },
+  best() { if (this.ok()) [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.bell(f, 0.055, i * 0.11, 1)); },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  // A soft night-time hum while you run: a low warm chord and a little wind
+  ambience(on) {
+    if (!this.ctx || this.ctx.state !== 'running' || on === this.ambOn) return;
+    this.ambOn = on;
+    const c = this.ctx, t = c.currentTime;
+    try {
+      if (!this.amb) {
+        const s = c.createBufferSource(), bp = c.createBiquadFilter(), g1 = c.createGain(), out = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true;
+        bp.type = 'bandpass'; bp.frequency.setValueAtTime(700, t); bp.Q.value = 0.7;
+        g1.gain.setValueAtTime(0.02, t);
+        s.connect(bp); bp.connect(g1); g1.connect(out);
+        for (const fr of [110, 164.81, 220.5]) {
+          const o = c.createOscillator(), og = c.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(fr, t); og.gain.setValueAtTime(0.012, t);
+          o.connect(og); og.connect(out); o.start(t);
+        }
+        out.gain.setValueAtTime(0.0001, t);
+        out.connect(this.master);
+        s.start(t);
+        this.amb = out;
+      }
+      this.amb.gain.setTargetAtTime(on ? 1 : 0.0001, t, on ? 0.6 : 0.2);
+    } catch (e) { /* no ambience: fine */ }
+  },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state.
+// The four moves (ACT) from every device go into one list each frame, in order, so nothing is lost.
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const KEY_ACT = { ArrowLeft: ACT.L, KeyA: ACT.L, ArrowRight: ACT.R, KeyD: ACT.R, ArrowUp: ACT.J, KeyW: ACT.J, Space: ACT.J, ArrowDown: ACT.S, KeyS: ACT.S };
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+const SLIDE_BTN = { x: 18, y: H - 82, w: 132, h: 64 };     // for the mouse
+const JUMP_BTN = { x: W - 150, y: H - 82, w: 132, h: 64 };
+const SWIPE_PX = 22;                         // how far (CSS pixels) a finger moves before it counts as a swipe
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function onButton(p) { return inRect(p, padRect(PAUSE_BTN, 8)) || inRect(p, padRect(SOUND_BTN, 8)); }
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
+  taps: [],                // presses on the screen this frame: { x, y, touch }
+  acts: [],                // moves this frame, in order (ACT.L, ACT.R, ACT.J, ACT.S)
+  touchTaps: [],           // quick taps (no swipe) that ended this frame, during a run
+  gest: new Map(),         // fingers on the screen: id -> { ax, ay (where the swipe is measured from), x, y, t, dir, moved, btn, run }
+  wheelT: 0,
+  pads: [],                // connected controllers, by index
+  padState: new Map(),     // per controller index: { id, pad, prev, sx, sy, stickDir, stickHold }
+  pad: null, padIndex: null,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) {
+        this.pressed.add(e.code);
+        if (KEY_ACT[e.code]) this.acts.push(KEY_ACT[e.code]);
+      }
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.gest.clear(); });
+    // Mouse, on the canvas: click the left or right half to switch lanes; the buttons jump and slide.
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y, touch: false });
+      this.mouse.clicked = true; this.mouse.moved = true;
+      this.device = 'mouse';
+      Sfx.init();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      if (this.device !== 'pad') this.device = 'mouse';
+    });
+    canvas.addEventListener('wheel', e => { // the scroll wheel jumps (up) and slides (down)
+      if (state !== 'play') return;
+      e.preventDefault();
+      const now = Date.now();
+      if (!e.deltaY || now - this.wheelT < 220) return;
+      this.wheelT = now;
+      this.acts.push(e.deltaY < 0 ? ACT.J : ACT.S);
+      this.device = 'mouse';
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Touch and pen, on the whole window so thumbs on the black bars beside the game still count.
+    // A swipe counts as soon as the finger has moved far enough; a quick tap switches lanes toward its side.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary && this.gest.size) this.gest.clear(); // a lost pointerup
+      this.gest.set(e.pointerId, { ax: e.clientX, ay: e.clientY, x: p.x, y: p.y, t: time, dir: 0, moved: false, btn: onButton(p), run: state === 'play' });
+      this.taps.push({ x: p.x, y: p.y, touch: true });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const g = this.gest.get(e.pointerId);
+      if (!g || g.btn) return;
+      const dx = e.clientX - g.ax, dy = e.clientY - g.ay;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
+      const dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? ACT.L : ACT.R) : (dy < 0 ? ACT.J : ACT.S);
+      if (dir !== g.dir && g.run) this.acts.push(dir);   // one move per swipe; a turn makes a second one
+      g.dir = dir; g.ax = e.clientX; g.ay = e.clientY; g.moved = true;
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') return;
+      const g = this.gest.get(e.pointerId);
+      if (g && g.run && !g.moved && !g.btn && e.type === 'pointerup' && time - g.t < 0.45) this.touchTaps.push({ x: g.x, y: g.y });
+      this.gest.delete(e.pointerId);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      this.padState.delete(e.gamepad.index);
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  readPads() {
+    const out = this.pads;
+    out.length = 0;
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    if (!pads) return out;
+    for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) out.push(p); }
+    out.sort((a, b) => a.index - b.index);
+    return out;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+
+    const pads = this.readPads();
+    for (const pad of pads) {
+      let st = this.padState.get(pad.index);
+      if (!st || st.id !== pad.id) {
+        st = { id: pad.id, pad, prev: [], sx: 0, sy: 0, stickDir: 0, stickHold: 0 };
+        this.padState.set(pad.index, st);
+      }
+      st.pad = pad;
+      const prev = st.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      if (tap(0)) select = true;                    // A: choose
+      if (tap(1)) back = true;                      // B: back
+      if (tap(9)) { pause = true; select = true; }  // Start: pause (and choose, in menus)
+      if (tap(8)) mute = true;                      // Back / Select: sound
+      // Running: D-pad left/right switch lanes; A, Y or up jumps; B, X or down slides
+      if (tap(14)) this.acts.push(ACT.L);
+      if (tap(15)) this.acts.push(ACT.R);
+      if (tap(12) || tap(0) || tap(3)) this.acts.push(ACT.J);
+      if (tap(13) || tap(1) || tap(2)) this.acts.push(ACT.S);
+      // The stick: one push is one move, and it counts again once it comes back toward the middle
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      const hx = Math.abs(ax) > 0.5 && Math.abs(ax) >= Math.abs(ay) ? Math.sign(ax) : 0;
+      if (hx && hx !== st.sx) { st.sx = hx; if (!fresh) this.acts.push(hx < 0 ? ACT.L : ACT.R); }
+      else if (!hx && Math.abs(ax) < 0.3) st.sx = 0;
+      const hy = Math.abs(ay) > 0.6 && Math.abs(ay) > Math.abs(ax) ? Math.sign(ay) : 0;
+      if (hy && hy !== st.sy) { st.sy = hy; if (!fresh) this.acts.push(hy < 0 ? ACT.J : ACT.S); }
+      else if (!hy && Math.abs(ay) < 0.3) st.sy = 0;
+      // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { st.stickDir = dir; st.stickHold = 0; }
+      else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
+      else if (dir) { st.stickHold += dt; if (st.stickHold > 0.35) { st.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || Math.abs(ax) > 0.5 || Math.abs(ay) > 0.5) { this.device = 'pad'; this.padIndex = pad.index; }
+      if (any) Sfx.init();
+    }
+    for (const k of [...this.padState.keys()]) if (!pads.some(p => p.index === k)) this.padState.delete(k);
+    this.pad = pads.find(p => p.index === this.padIndex) || pads[0] || null;
+
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0; this.acts.length = 0; this.touchTaps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  if (Input.device !== 'pad') return;
+  for (const st of Input.padState.values()) {
+    const p = st.pad;
+    if (!p || !p.vibrationActuator) continue;
+    try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+  }
+}
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let pausedFrom = 'play';
+const pick = (v, list, def) => (list.includes(v) ? v : def);
+let diff = pick(load(KEY + 'diff', 'easy'), DIFFS, 'easy');
+let totalStars = Number(load(KEY + 'stars', 0)) || 0;
+let swipeHintSeen = load(KEY + 'swipes', '0') === '1';
+const bestKey = (mode, d) => KEY + 'best.' + (mode === 'cruise' ? 'cruise' : d);
+const bestOf = (mode, d) => Number(load(bestKey(mode, d), 0)) || 0;
+const toast = { text: '', t: 0 };
+let resultInfo = null;
+function showToast(text) { toast.text = text; toast.t = 2; }
+
+let menuSel = 0;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function pauseGame() { if (state !== 'play') return; pausedFrom = state; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; Sfx.blip(); }
+function toTitle(sel) { startRun('demo'); setState('title'); if (sel) menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel)); }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+const cycle = (list, v, d) => list[(list.indexOf(v) + d + list.length) % list.length];
+
+// The run. mode: 'classic' (three hearts), 'cruise' (no game over) or 'demo' (the menus' backdrop, played by the autopilot).
+let R = newRunner();
+const world = { obs: [], stars: [], pows: [], spots: [] };
+const gen = { z: 0, last: [], lastPow: 0, kind: 0 };
+const run = {
+  mode: 'demo', diff: 'easy', P: DIFF.easy, hearts: 3, stars: 0, dist: 0, invul: 0, slowK: 1, startK: 1,
+  over: false, overT: 0, overV: 0, tumble: 1, counted: false, saved: false, best: 0, newBest: false,
+  stretch: 0, pow: { magnet: 0, shield: 0, double: 0 }, banner: null, hintT: 0, swipeT: 0, labels: false,
+  combo: 0, comboT: 0, legT: 0, apT: 0, acc: 0, t: 0, flash: 0, nudge: 0, heartPop: 0,
+};
+const view = { camZ: -CAM_BACK, camX: 0, curve: 0, bg: 0, theme: 0, from: 0, mix: 1, shake: 0 };
+const live = () => run.mode !== 'demo';
+
+function runParams(mode) {
+  if (mode === 'classic') return DIFF[run.diff];
+  return { v0: CRUISE.v0, v1: CRUISE.v1, rowT: CRUISE.rowT, gapT: CRUISE.gapT, tier: DIFF[mode === 'demo' ? 'normal' : run.diff].tier };
+}
+// The base speed at a point on the path: it eases up from v0 toward v1 the further you go.
+function vb(z) { const P = run.P; return P.v0 + (P.v1 - P.v0) * (1 - Math.exp(-Math.max(0, z) / RAMP)); }
+function runSpeed() { return run.over ? run.overV : vb(R.z) * run.slowK * run.startK; }
+
+function startRun(mode) {
+  clearFx();
+  run.mode = mode; run.diff = diff; run.P = runParams(mode);
+  R = newRunner();
+  world.obs.length = 0; world.stars.length = 0; world.pows.length = 0; world.spots.length = 0;
+  Object.assign(run, {
+    hearts: 3, stars: 0, dist: 0, invul: 0, slowK: 1, startK: mode === 'demo' ? 1 : 0.3, over: false, overT: 0, overV: 0,
+    counted: false, saved: false, newBest: false, stretch: 0, banner: null, combo: 0, comboT: 0, legT: 0, apT: 0, acc: 0,
+    t: 0, flash: 0, nudge: 0, heartPop: 0,
+  });
+  run.pow.magnet = run.pow.shield = run.pow.double = 0;
+  run.best = mode === 'demo' ? 0 : bestOf(mode, run.diff);
+  run.hintT = mode === 'demo' ? 0 : 5;
+  run.swipeT = mode !== 'demo' && usingTouch() && !swipeHintSeen ? 6 : 0;
+  run.labels = mode !== 'demo' && run.diff === 'easy';
+  gen.z = run.swipeT ? 80 : 46; gen.last.length = 0; gen.lastPow = -130; gen.kind = Math.floor(Math.random() * 3);
+  for (let z = 14; z < gen.z - 8; z += 3) world.stars.push(mkStar(z, 0, 0.55));
+  view.camZ = R.z - CAM_BACK; view.camX = 0; view.theme = 0; view.from = 0; view.mix = 1; view.shake = 0;
+  view.curve = curveAt(0);
+  spawnUntil(R.z + VIEW + 40);
+  if (mode !== 'demo') {
+    run.banner = { text: THEMES[0].name, sub: mode === 'classic' ? `Classic  ·  ${DIFF_LABEL[run.diff]}` : 'Cruise', t: 0, color: THEMES[0].edge };
+    setState('play');
+  }
+}
+
+// Patterns are picked at random from those the difficulty allows (only easy ones at first),
+// never the same one twice running, with a stretch of open path between them.
+function pickChunk() {
+  const tier = run.P.tier, early = gen.z < 220;
+  let sum = 0;
+  for (const c of CHUNKS) {
+    c.w = c.t > tier || (early && c.t > 0) || gen.last.includes(c) ? 0 : (c.t === tier ? 3 : 2) * (c.rest ? 0.45 : 1);
+    sum += c.w;
+  }
+  let r = Math.random() * sum;
+  for (const c of CHUNKS) {
+    if (!c.w) continue;
+    r -= c.w;
+    if (r <= 0) { gen.last.unshift(c); gen.last.length = Math.min(gen.last.length, 2); return c; }
+  }
+  return CHUNKS[0];
+}
+function spawnUntil(zMax) {
+  for (let n = 0; gen.z < zMax && n < 20; n++) {
+    const end = placeChunk(pickChunk(), gen.z, vb, run.P.rowT, world);
+    for (const sp of world.spots) {
+      if (sp.z - gen.lastPow >= POW_GAP) {
+        gen.lastPow = sp.z; gen.kind = (gen.kind + 1 + (Math.random() < 0.5 ? 1 : 0)) % 3;
+        world.pows.push({ z: sp.z, x: sp.x, y: 0.75, kind: POW_KINDS[gen.kind], got: false });
+      } else world.stars.push(mkStar(sp.z, sp.x, 0.55));
+    }
+    world.spots.length = 0;
+    gen.z = end + vb(end) * run.P.gapT;
+  }
+}
+function compact(list, keep) {
+  let j = 0;
+  for (let i = 0; i < list.length; i++) if (keep(list[i])) list[j++] = list[i];
+  list.length = j;
+}
+
+// One press from the player: move the runner, with a sound
+function act(a) {
+  const air = R.air, lane = R.lane;
+  if ((a & ACT.L && R.lane === 0) || (a & ACT.R && R.lane === 2)) run.nudge = a & ACT.L ? -1 : 1;
+  runnerAct(R, a);
+  if (R.lane !== lane) Sfx.lane();
+  if (a & ACT.J && !air && R.air) Sfx.jump();
+  if (a & ACT.S) Sfx.slide(air);
+}
+
+// One fixed step of the run: move, then check for bumps and pickups
+function stepRun(h) {
+  const v = runSpeed(), px = R.x, pz = R.z;
+  runnerMove(R, h, v);
+  run.legT += h * (5 + v * 0.62);
+  if (run.over) return;                  // distance and stars stop counting at the bump that ends a run
+  run.dist = Math.max(run.dist, R.z);
+  const o = firstHit(R, world.obs);
+  if (o) {
+    // Moving sideways into something already beside you just bounces you back to your lane, free.
+    const beside = pz + RUN.halfD > o.z0 && pz - RUN.halfD < o.z1 && Math.abs(px - o.x) >= RUN.halfW + o.hw;
+    if (beside) { R.x = px; R.lane = clamp(Math.round(px / LANE_W) + 1, 0, 2); sideBump(); }
+    else { o.off = true; if (run.invul <= 0) bump(o); }
+  }
+  if (!run.over) pickups();
+}
+function sideBump() {
+  run.nudge = R.x < (R.lane - 1) * LANE_W ? 1 : -1;
+  view.shake = Math.max(view.shake, 0.12);
+  if (live()) { Sfx.bonk(); rumble(0.2, 0.4, 80); }
+}
+function bump(o) {
+  const C = CFG.color, sx = projX(R.x, CAM_BACK), sy = projY(0.8, CAM_BACK);
+  if (run.pow.shield > 0) { // the shield takes it
+    run.pow.shield = 0; run.invul = 1;
+    if (live()) { Sfx.shieldPop(); ring(sx, sy, POWERS.shield.color, 40, 120, 0.5); sparks(sx, sy, 16, [POWERS.shield.color, '#ffffff'], 300); rumble(0.3, 0.5, 120); }
+    return;
+  }
+  run.invul = run.mode === 'classic' ? CFG.invul : CFG.invulCruise;
+  view.shake = 0.3;
+  sparks(sx, sy, 14, [o.type === 'low' ? C.low : o.type === 'high' ? C.high : C.block, '#ffffff'], 280);
+  if (run.mode === 'classic') {
+    run.hearts = Math.max(0, run.hearts - 1); run.heartPop = 1; run.flash = 1;
+    run.slowK = Math.min(run.slowK, 0.72);
+    if (run.hearts === 0) { gameOver(); return; }
+  } else run.slowK = Math.min(run.slowK, 0.45);
+  if (live()) { Sfx.bump(run.mode !== 'classic'); rumble(0.6, 0.8, 220); }
+}
+function gameOver() {
+  run.overV = vb(R.z) * run.slowK * run.startK;
+  run.over = true; run.overT = 0; run.tumble = R.x >= 0 ? 1 : -1;
+  recordRun(); saveLocal();
+  Sfx.bump(false); Sfx.over(); rumble(0.8, 1, 400);
+}
+function pickups() {
+  const top = runnerTop(R), mag = run.pow.magnet > 0;
+  for (const s of world.stars) {
+    if (s.got || s.mag) continue;
+    const dz = s.z - R.z;
+    if (dz > 15 || dz < -1) continue;
+    if (mag && dz > -0.5) { s.mag = true; continue; }
+    if (Math.abs(dz) < 0.55 && Math.abs(s.x - R.x) < 0.85 && s.y > R.y - 0.4 && s.y < top + 0.35) collectStar(s);
+  }
+  for (const p of world.pows) {
+    if (p.got) continue;
+    const dz = p.z - R.z;
+    if (Math.abs(dz) < 0.7 && Math.abs(p.x - R.x) < 1 && p.y > R.y - 0.6 && p.y < top + 0.6) collectPow(p);
+  }
+}
+function collectStar(s) {
+  s.got = true;
+  const n = run.pow.double > 0 ? 2 : 1;
+  run.stars += n;
+  if (!live()) return;
+  run.combo = run.comboT > 0 ? run.combo + 1 : 1; run.comboT = 0.7;
+  Sfx.star(run.combo, n > 1);
+  const dz = Math.max(NEAR + 0.4, s.z - view.camZ);
+  sparks(projX(s.x, dz), projY(s.y, dz), 5, [CFG.color.star, '#ffffff'], 110);
+}
+function collectPow(p) {
+  p.got = true;
+  run.pow[p.kind] = POWERS[p.kind].time;
+  if (!live()) return;
+  const P = POWERS[p.kind], sx = projX(R.x, CAM_BACK), sy = projY(0.7, CAM_BACK);
+  Sfx.power();
+  floater(`${P.label}!`, sx, projY(2, CAM_BACK), P.color);
+  ring(sx, sy, P.color, 30, 110, 0.5);
+  rumble(0.2, 0.5, 120);
+}
+
+// Everything that moves on each frame: the run in fixed steps, then timers, camera and scenery
+function stepWorld(dt) {
+  if (run.mode === 'demo') autopilotTick(dt);
+  run.acc += dt;
+  let n = 0;
+  while (run.acc >= RUN.step - 1e-9 && n < 15) { run.acc -= RUN.step; n++; stepRun(RUN.step); }
+  if (n === 15) run.acc = 0;
+  const v = runSpeed();
+  run.t += dt;
+  if (run.invul > 0) run.invul = Math.max(0, run.invul - dt);
+  for (const k of POW_KINDS) {
+    if (run.pow[k] <= 0) continue;
+    run.pow[k] -= dt;
+    if (run.pow[k] <= 0) { run.pow[k] = 0; if (live()) Sfx.powEnd(); }
+  }
+  run.slowK += (1 - run.slowK) * (1 - Math.exp(-dt * 1.3));
+  run.startK = Math.min(1, run.startK + dt * 0.9);
+  run.nudge *= Math.exp(-dt * 9);
+  run.flash = Math.max(0, run.flash - dt * 2.5);
+  run.heartPop = Math.max(0, run.heartPop - dt * 1.6);
+  if (run.comboT > 0 && (run.comboT -= dt) <= 0) run.combo = 0;
+  if (run.over) { run.overT += dt; run.overV *= Math.exp(-dt * 2.6); }
+  if (run.banner && (run.banner.t += dt) > 3.2) run.banner = null;
+  run.hintT = Math.max(0, run.hintT - dt);
+  if (run.swipeT > 0 && (run.swipeT -= dt) <= 0) { swipeHintSeen = true; save(KEY + 'swipes', '1'); }
+  if (run.labels && R.z > 320) run.labels = false;
+  // Magnet: stars it caught fly to the runner
+  const k = 1 - Math.exp(-dt * 11);
+  for (const s of world.stars) {
+    if (!s.mag || s.got || run.over) continue;
+    s.x += (R.x - s.x) * k; s.y += (R.y + 0.6 - s.y) * k; s.z += (R.z + 0.3 - s.z) * k;
+    if (Math.abs(s.z - R.z) < 0.8 && Math.abs(s.x - R.x) < 0.7) collectStar(s);
+  }
+  // Camera and scenery
+  view.camZ = R.z - CAM_BACK;
+  view.camX += (R.x * 0.5 - view.camX) * (1 - Math.exp(-dt * 7));
+  view.curve = curveAt(R.z);
+  view.bg += view.curve * v * dt * 2600;
+  if (view.shake > 0) view.shake = Math.max(0, view.shake - dt);
+  if (view.mix < 1) view.mix = Math.min(1, view.mix + dt * 0.6);
+  const st = Math.floor(R.z / STRETCH);
+  if (st !== run.stretch) {
+    run.stretch = st;
+    const ti = st % THEMES.length;
+    view.from = view.theme; view.theme = ti; view.mix = 0;
+    if (live()) { run.banner = { text: THEMES[ti].name, sub: `${fmt(st * STRETCH)} m`, t: 0, color: THEMES[ti].edge }; Sfx.zone(); }
+  }
+  const zc = R.z - 8;
+  compact(world.obs, o => o.z1 > zc);
+  compact(world.stars, s => !s.got && s.z > zc);
+  compact(world.pows, p => !p.got && p.z > zc);
+  spawnUntil(R.z + VIEW + 40);
+}
+
+// The menus' backdrop runs itself: every tenth of a second it looks 1.2 s ahead, trying every move,
+// and makes the first move of the simplest way through.
+const AP_ACTS = [0, ACT.L, ACT.R, ACT.J, ACT.S];
+const apKey = Q => ((((Q.lane * 128 + Math.round(Q.x * 20) + 60) * 512 + Math.round(Q.y * 200)) * 512 +
+  clamp(Math.round(Q.vy * 10) + 200, 0, 511)) * 128 + Math.round(Q.slide * 120)) * 4 + (Q.drop ? 2 : 0) + (Q.air ? 1 : 0);
+const apSeen = new Map();
+function autopilot(R0, v, list) {
+  const SUB = Math.round(0.1 / RUN.step);
+  let front = [{ R: copyRunner(R0, newRunner()), a: 0, n: 0 }];
+  for (let lv = 0; lv < 12; lv++) {
+    const next = [];
+    apSeen.clear();
+    for (const nd of front) {
+      for (const a of AP_ACTS) {
+        if ((a === ACT.L && nd.R.lane === 0) || (a === ACT.R && nd.R.lane === 2) || (a === ACT.J && nd.R.air)) continue;
+        const Q = copyRunner(nd.R, newRunner());
+        if (a) runnerAct(Q, a);
+        let ok = true;
+        for (let s = 0; s < SUB && ok; s++) { runnerMove(Q, RUN.step, v); if (firstHit(Q, list)) ok = false; }
+        if (!ok) continue;
+        const key = apKey(Q), n = nd.n + (a ? 1 : 0), first = lv === 0 ? a : nd.a, i = apSeen.get(key);
+        if (i === undefined) { apSeen.set(key, next.length); next.push({ R: Q, a: first, n }); }
+        else if (n < next[i].n || (n === next[i].n && first === 0 && next[i].a !== 0)) next[i] = { R: Q, a: first, n };
+      }
+    }
+    if (!next.length) break;
+    front = next;
+  }
+  let best = front[0];
+  for (const nd of front) if (nd.n < best.n || (nd.n === best.n && nd.a === 0 && best.a !== 0)) best = nd;
+  return best.a;
+}
+function autopilotTick(dt) {
+  if ((run.apT -= dt) > 0) return;
+  run.apT = Math.max(0.02, run.apT + 0.1);
+  const a = autopilot(R, runSpeed(), world.obs);
+  if (a) runnerAct(R, a);
+}
+
+// A Classic run's distance goes to the leaderboard once, when it ends (out of hearts, or Restart/Quit from pause).
+function recordRun() {
+  if (run.mode !== 'classic' || run.counted) return;
+  run.counted = true;
+  zuzuScore(Math.floor(run.dist));
+}
+// Bests and the star total are kept on this device (Cruise keeps its own best, not on the leaderboard)
+function saveLocal() {
+  if (run.mode === 'demo' || run.saved) return;
+  run.saved = true;
+  const m = Math.floor(run.dist), key = bestKey(run.mode, run.diff), old = Number(load(key, 0)) || 0;
+  run.newBest = m > old && m > 0;
+  if (run.newBest) save(key, m);
+  run.best = Math.max(old, m);
+  totalStars += run.stars; save(KEY + 'stars', totalStars);
+}
+function endRun() { recordRun(); saveLocal(); }
+function showResult() {
+  saveLocal();
+  const C = CFG.color, classic = run.mode === 'classic';
+  resultInfo = {
+    title: classic ? (run.newBest ? 'New best run!' : 'Run over') : 'Nice cruise!',
+    sub: classic ? `Classic  ·  ${DIFF_LABEL[run.diff]}` : 'Cruise',
+    color: run.newBest ? C.title : classic ? C.heart : THEMES[view.theme].edge,
+    place: `Stretch ${Math.floor(run.dist / STRETCH) + 1}:  ${THEMES[themeAt(run.dist)].name}`,
+  };
+  if (run.newBest) { Sfx.best(); fireworks(W / 2, 170); }
+  setState('result');
+}
+
+// ============================================================
+// Effects: sparks, rings and floating words (in screen space)
+// ============================================================
+const parts = new Pool(LOW_RES ? 90 : 180, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0 }));
+const rings = new Pool(8, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+const floaters = new Pool(4, () => ({ x: 0, y: 0, t: 0, text: '', color: '#fff' }));
+const shells = [];
+function sparks(x, y, n, cols, speed = 260) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.25, 0.55), max: 0.55, color: cols[i % cols.length], size: rand(2, 3.5), g: 0 });
+  }
+}
+function shell(x, y, color) {
+  for (let i = 0; i < 30; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = (i / 30) * TAU + rand(-0.08, 0.08), s = rand(95, 165);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.4), max: 1.4, color: i % 5 ? color : '#ffffff', size: rand(2, 3.2), g: 70 });
+  }
+}
+function fireworks(x, y, spread = 220) {
+  const cols = [CFG.color.title, '#ff7ad9', '#5dffb0', '#6aa8ff', '#c38cff'];
+  for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 60, W - 60), y: clamp(y + rand(-90, 40), 50, H - 160), t: i * 0.3, c: cols[(i + ((Math.random() * 5) | 0)) % 5] });
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function floater(text, x, y, color) { const o = floaters.get(); if (o) Object.assign(o, { text, x: clamp(x, 90, W - 90), y, color, t: 0 }); }
+function clearFx() { parts.clear(); rings.clear(); floaters.clear(); shells.length = 0; }
+function updateFx(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    if ((s.t -= dt) <= 0) { shell(s.x, s.y, s.c); shells.splice(i, 1); }
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    if ((p.life -= dt) <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 1.2; p.vy *= 1 - dt * 1.2;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+  for (const f of floaters.items) if (f.active && (f.t += dt) >= 1.2) f.active = false;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Chimes, swooshes and the night-time hum on or off.' }; }
+function titleItems() {
+  const b = bestOf('classic', diff);
+  return [
+    { id: 'classic', label: 'Classic Run', hint: b ? `Three hearts. Your best on ${DIFF_LABEL[diff]}: ${fmt(b)} m.` : 'Three hearts: how far can you run?' },
+    { id: 'cruise', label: 'Cruise', hint: 'No hearts and no game over: a bump just slows you down.' },
+    { id: 'diff', label: 'Difficulty', value: DIFF_LABEL[diff], cycle: d => { diff = cycle(DIFFS, diff, d); save(KEY + 'diff', diff); }, hint: DIFF[diff].sub },
+    { id: 'howto', label: 'How to Play', hint: 'Controls, obstacles and power-ups.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function pauseItems() {
+  const items = [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: 'Restart run' }];
+  if (run.mode === 'cruise') items.push({ id: 'end', label: 'End run' });
+  items.push(soundItem(), { id: 'quit', label: 'Quit to menu' });
+  return items;
+}
+function resultItems() { return [{ id: 'again', label: 'Run again' }, { id: 'menu', label: 'Main menu' }]; }
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  switch (state) {
+    case 'title': {
+      stepWorld(dt);
+      const id = menuInput(titleItems());
+      if (id === 'classic' || id === 'cruise') startRun(id);
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      stepWorld(dt);
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 3; Sfx.blip(); }
+      break;
+    case 'play': {
+      let p = Input.pause;
+      const mouseBtns = Input.device === 'mouse';
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) p = true;
+        else if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+        else if (!t.touch) { // mouse: the buttons jump and slide, a click elsewhere switches lanes toward its side
+          if (mouseBtns && inRect(t, padRect(JUMP_BTN, 6))) Input.acts.push(ACT.J);
+          else if (mouseBtns && inRect(t, padRect(SLIDE_BTN, 6))) Input.acts.push(ACT.S);
+          else Input.acts.push(t.x < W / 2 ? ACT.L : ACT.R);
+        }
+      }
+      for (const t of Input.touchTaps) if (!onButton(t)) Input.acts.push(t.x < W / 2 ? ACT.L : ACT.R);
+      if (p) { pauseGame(); break; }
+      if (!run.over) for (const a of Input.acts) act(a);
+      stepWorld(dt);
+      if (run.over && run.overT > 1.6) showResult();
+      break;
+    }
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') { endRun(); startRun(run.mode); }
+      else if (id === 'end') { endRun(); showResult(); }
+      else if (id === 'quit') { endRun(); toTitle(run.mode); }
+      break;
+    }
+    case 'result':
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'again') startRun(run.mode);
+        else if (id === 'menu' || Input.back) toTitle(run.mode);
+      }
+      break;
+  }
+  Sfx.ambience(state === 'play');
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the scenery
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function bigText(s, x, y, size, color) { // the big words: dark outline, glow and fill
+  const a = ctx.globalAlpha;
+  ctx.font = `900 ${size}px ${SANS}`; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.85; ctx.strokeStyle = '#05070f'; ctx.lineWidth = size * 0.16; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.3; ctx.strokeStyle = color; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+// The mouse's big Jump and Slide buttons
+function drawMoveButton(r, label, up) {
+  const hover = inRect(Input.mouse, r), C = CFG.color;
+  rrPath(r.x, r.y, r.w, r.h, 18);
+  ctx.fillStyle = hover ? hexA(C.title, 0.2) : 'rgba(10,12,30,0.62)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.7; glowStroke(C.title, 1.4); ctx.globalAlpha = 1;
+  const cx = r.x + 34, cy = r.y + r.h / 2, d = up ? -1 : 1;
+  ctx.beginPath(); ctx.moveTo(cx - 12, cy - d * 6); ctx.lineTo(cx, cy + d * 7); ctx.lineTo(cx + 12, cy - d * 6);
+  ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = C.title; ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  text(label, r.x + 56, cy + 1, `800 19px ${SANS}`, C.text);
+}
+function drawStarIcon(x, y, r) {
+  starPath(ctx, x, y, r, r * 0.46); ctx.fillStyle = CFG.color.star; ctx.fill();
+}
+function quad(x1, y1, x2, y2, x3, y3, x4, y4) {
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4); ctx.closePath(); ctx.fill();
+}
+
+// ============================================================
+// Rendering: the world, seen from behind the runner
+// ============================================================
+// Where a point (x across the path, y up, at dz metres ahead of the camera) lands on screen.
+// The path bends gently: things further away are pushed sideways by bend(dz).
+const bend = dz => view.curve * dz * dz;
+const projX = (x, dz) => W / 2 + (x + bend(dz) - view.camX) * (F / dz);
+const projY = (y, dz) => HOR + (CAM_H - y) * (F / dz);
+const fogAlpha = dz => (dz <= FOG0 ? 1 : Math.max(0, 1 - (dz - FOG0) / (VIEW - FOG0)));
+
+function drawLayer(img, off, y, h) {
+  const w = W * 2;
+  let o = off % w; if (o < 0) o += w;
+  ctx.drawImage(img, -o, y, w, h);
+  if (w - o < W) ctx.drawImage(img, w - o, y, w, h);
+}
+function drawBackdrop() {
+  const a = view.mix, both = a < 1;
+  for (const [ti, k] of both ? [[view.from, 1], [view.theme, a]] : [[view.theme, 1]]) {
+    ctx.globalAlpha = k; ctx.drawImage(skyArt(ti).c, 0, 0, W, SKY_H);
+  }
+  for (const [ti, k] of both ? [[view.from, 1 - a], [view.theme, a]] : [[view.theme, 1]]) {
+    ctx.globalAlpha = k;
+    drawLayer(backArt(ti, false).c, view.bg * 0.35 + view.camX * 5, HOR + 6 - FAR_H, FAR_H);
+    drawLayer(backArt(ti, true).c, view.bg * 0.7 + view.camX * 12, HOR + 10 - MID_H, MID_H);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The path, as strips from far to near. Strips thinner than a pixel and a half are merged into one.
+const LANE_LINES = [-LANE_W / 2, LANE_W / 2];
+function drawRoad(pass) {
+  const cz = view.camZ, k0 = Math.floor((cz + NEAR) / SEG), k1 = Math.floor((cz + VIEW - 0.01) / SEG);
+  let pend = false, pyb = 0, pxb = 0, pwb = 0;
+  for (let k = k1; k >= k0; k--) {
+    const za = Math.max(k * SEG, cz + NEAR), zb = Math.min((k + 1) * SEG, cz + VIEW);
+    const da = za - cz, sa = F / da;
+    const ya = HOR + CAM_H * sa, xa = W / 2 + (bend(da) - view.camX) * sa, wa = ROAD_HALF * sa;
+    let yb, xb, wb;
+    if (pend) { yb = pyb; xb = pxb; wb = pwb; }
+    else { const db = zb - cz, sb = F / db; yb = HOR + CAM_H * sb; xb = W / 2 + (bend(db) - view.camX) * sb; wb = ROAD_HALF * sb; }
+    if (ya - yb < 1.5 && k > k0) { if (!pend) { pend = true; pyb = yb; pxb = xb; pwb = wb; } continue; }
+    pend = false;
+    if (pass) strip(k, da, ya, xa, wa, yb, xb, wb); else ground(k, da, ya, yb);
+  }
+  ctx.globalAlpha = 1;
+}
+const fogStep = dz => (dz <= FOG0 ? 0 : Math.min(FOG_N - 1, (((dz - FOG0) / (VIEW - FOG0)) * FOG_N) | 0));
+function ground(k, dz, ya, yb) {
+  const ti = themeAt(k * SEG), T = THEMES[ti], fog = fogStep(dz), tall = ya - yb;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = pal(ti).ground[k & 1][fog]; ctx.fillRect(0, yb, W, tall + 0.8);
+  if (T.grid && k % 4 === 0 && tall > 1 && !LOW_RES) { ctx.globalAlpha = (1 - fog / FOG_N) * 0.3; ctx.fillStyle = T.grid; ctx.fillRect(0, yb, W, Math.max(1, tall * 0.1)); }
+}
+function strip(k, dz, ya, xa, wa, yb, xb, wb) {
+  const ti = themeAt(k * SEG), T = THEMES[ti], P = pal(ti), alt = k & 1, fog = fogStep(dz);
+  const fa = 1 - fog / FOG_N, tall = ya - yb;
+  ctx.globalAlpha = 1; ctx.fillStyle = P.road[alt][fog];
+  quad(xa - wa, ya + 0.8, xa + wa, ya + 0.8, xb + wb, yb, xb - wb, yb);
+  const ea = wa * 0.05, eb = wb * 0.05;
+  ctx.fillStyle = T.edge;
+  ctx.globalAlpha = fa * 0.22; // a soft glow along each edge, then a bright line
+  quad(xa - wa - ea * 3, ya, xa - wa + ea, ya, xb - wb + eb, yb, xb - wb - eb * 3, yb);
+  quad(xa + wa - ea, ya, xa + wa + ea * 3, ya, xb + wb + eb * 3, yb, xb + wb - eb, yb);
+  ctx.globalAlpha = fa * (alt ? 1 : 0.65);
+  quad(xa - wa - ea * 0.6, ya, xa - wa + ea * 0.6, ya, xb - wb + eb * 0.6, yb, xb - wb - eb * 0.6, yb);
+  quad(xa + wa - ea * 0.6, ya, xa + wa + ea * 0.6, ya, xb + wb + eb * 0.6, yb, xb + wb - eb * 0.6, yb);
+  if (alt && tall >= 1.5) { // dashed lane lines
+    ctx.globalAlpha = fa * 0.5; ctx.fillStyle = T.lane;
+    const ua = wa / ROAD_HALF, ub = wb / ROAD_HALF, la = ua * 0.05, lb = ub * 0.05;
+    for (const lx of LANE_LINES) {
+      const x1 = xa + lx * ua, x2 = xb + lx * ub;
+      quad(x1 - la, ya, x1 + la, ya, x2 + lb, yb, x2 - lb, yb);
+    }
+  }
+}
+
+// Everything standing on the path is gathered into one list and drawn far to near
+const DL = [], ORDER = [];
+let DLn = 0;
+const D_DECO = 1, D_OBS = 2, D_STAR = 3, D_POW = 4, D_ARCH = 5, D_BEST = 6, D_RUNNER = 7;
+function dl(z, kind, ref, x = 0, y = 0) {
+  let e = DL[DLn];
+  if (!e) e = DL[DLn] = { z: 0, kind: 0, ref: null, x: 0, y: 0 };
+  e.z = z; e.kind = kind; e.ref = ref; e.x = x; e.y = y; DLn++;
+}
+const byFar = (a, b) => b.z - a.z;
+function drawAt(S, x, y, dz, alpha) { // a sprite standing at (x, y) on the path, dz ahead of the camera
+  const s = F / dz, w = S.wm * s;
+  if (w < 1) return;
+  const sx = projX(x, dz);
+  if (sx + w / 2 < 0 || sx - w / 2 > W) return;
+  const h = S.hm * s;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(S.c, sx - w / 2, projY(y, dz) - h + S.pad * s, w, h);
+}
+function addDecor(i, cz) {
+  const z = i * DEC_SP, ti = themeAt(z), T = THEMES[ti];
+  for (let e = 0; e < T.deco.length; e++) {
+    const [kind, x0, x1, p, every = 1, y = 0] = T.deco[e];
+    if (i % every) continue;
+    for (let side = -1; side <= 1; side += 2) {
+      const h = hash(i * 8 + e * 2 + (side > 0 ? 1 : 0) + ti * 7919);
+      if (h > p) continue;
+      const h2 = hash(i * 31 + e * 5 + (side > 0 ? 3 : 0) + 17);
+      const zz = z + (every > 1 ? 0 : h2 * DEC_SP * 0.5), x = side * (x0 + (x1 - x0) * ((h2 * 7.31) % 1));
+      if (zz > cz + NEAR + 0.5 && zz < cz + VIEW) dl(zz, D_DECO, decoArt(kind), x, y);
+    }
+  }
+}
+function drawWorld() {
+  const cz = view.camZ, sh = view.shake > 0 ? view.shake * 12 : 0;
+  ctx.save();
+  if (sh) ctx.translate(rand(-sh, sh), rand(-sh, sh) * 0.5);
+  drawBackdrop();
+  drawRoad(0);
+  DLn = 0;
+  const i0 = Math.ceil((cz + NEAR) / DEC_SP) - 1, i1 = Math.floor((cz + VIEW) / DEC_SP);
+  for (let i = i1; i >= i0; i--) addDecor(i, cz);
+  for (const o of world.obs) if (o.z1 > cz + (o.type === 'block' ? NEAR_BLOCK : NEAR) && o.z0 < cz + VIEW) dl(Math.max(o.z0, cz + NEAR_BLOCK), D_OBS, o);
+  for (const s of world.stars) if (!s.got && s.z > cz + NEAR && s.z < cz + VIEW) dl(s.z, D_STAR, s);
+  for (const p of world.pows) if (!p.got && p.z > cz + NEAR && p.z < cz + VIEW) dl(p.z, D_POW, p);
+  const nb = Math.max(1, Math.ceil((cz + NEAR) / STRETCH)) * STRETCH;
+  if (nb < cz + VIEW) dl(nb, D_ARCH, null);
+  if (live() && run.best > 0 && run.best > R.z + 2 && run.best < cz + VIEW) dl(run.best, D_BEST, null);
+  dl(R.z, D_RUNNER, null);
+  ORDER.length = DLn;
+  for (let i = 0; i < DLn; i++) ORDER[i] = DL[i];
+  ORDER.sort(byFar);
+  for (const e of ORDER) if (e.kind === D_DECO && e.y < 0) drawAt(e.ref, e.x, e.y, e.z - cz, fogAlpha(e.z - cz)); // below the path
+  drawRoad(1);
+  for (const e of ORDER) {
+    const dz = e.z - cz;
+    switch (e.kind) {
+      case D_DECO: if (e.y >= 0) drawAt(e.ref, e.x, e.y, dz, fogAlpha(dz)); break;
+      case D_OBS: drawObstacle(e.ref); break;
+      case D_STAR: drawStar(e.ref, dz); break;
+      case D_POW: drawPow(e.ref, dz); break;
+      case D_ARCH: drawArch(e.z, themeAt(e.z)); break;
+      case D_BEST: drawBest(dz); break;
+      case D_RUNNER: drawRunner(); break;
+    }
+  }
+  ctx.globalAlpha = 1;
+  drawFx();
+  drawSpeedLines();
+  ctx.restore();
+}
+
+function drawObstacle(o) {
+  const cz = view.camZ, dz0 = o.z0 - cz, a = fogAlpha(Math.max(dz0, NEAR)) * (o.off ? 0.35 : 1);
+  if (o.type !== 'block' && dz0 <= NEAR) return;
+  if (o.type === 'block') drawBlock(o, a * clamp((dz0 - NEAR_BLOCK) / (CAM_BACK - NEAR_BLOCK), 0.45, 1)); // fading a little as it passes
+  else if (dz0 > NEAR) drawAt(o.type === 'low' ? lowArt(o.n) : highArt(o.n), o.x, 0, dz0, a);
+  if (run.labels && !o.off && dz0 > NEAR + 2 && dz0 < 46) { // Easy, early on: say what to do
+    const s = F / dz0, size = clamp(Math.round(0.42 * s), 9, 22);
+    const word = o.type === 'low' ? '▲ JUMP' : o.type === 'high' ? '▼ SLIDE' : '◀ ▶ GO ROUND';
+    const y = projY(o.type === 'low' ? 1.25 : o.type === 'high' ? 2.95 : 2.55, dz0);
+    ctx.globalAlpha = a * clamp((46 - dz0) / 10, 0, 1); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    shadowText(word, projX(o.x, dz0), y, `800 ${size}px ${SANS}`, o.type === 'low' ? CFG.color.low : o.type === 'high' ? CFG.color.high : CFG.color.block);
+  }
+}
+// A crystal block in 3D: its top and inner side as flat faces (in pieces, so they follow the bends), then its glowing front
+function drawBlock(o, alpha) {
+  const cz = view.camZ, z0 = Math.max(o.z0, cz + NEAR_BLOCK), z1 = Math.min(o.z1, cz + VIEW);
+  if (z1 <= z0) return;
+  const xl = o.x - o.hw, xr = o.x + o.hw, top = OBS.block.y1, n = Math.max(1, Math.ceil((z1 - z0) / 6)) + (z0 - cz < NEAR ? 1 : 0);
+  const sideL = xl > view.camX, sideR = xr < view.camX;
+  ctx.globalAlpha = alpha;
+  for (let i = n - 1; i >= 0; i--) {
+    const da = z0 + ((z1 - z0) * i) / n - cz, db = z0 + ((z1 - z0) * (i + 1)) / n - cz;
+    const ya0 = projY(0, da), yat = projY(top, da), yb0 = projY(0, db), ybt = projY(top, db);
+    ctx.fillStyle = '#0a3242';
+    if (sideL) { const xa = projX(xl, da), xb = projX(xl, db); quad(xa, ya0, xa, yat, xb, ybt, xb, yb0); }
+    if (sideR) { const xa = projX(xr, da), xb = projX(xr, db); quad(xa, ya0, xa, yat, xb, ybt, xb, yb0); }
+    ctx.fillStyle = '#135468';
+    quad(projX(xl, da), yat, projX(xr, da), yat, projX(xr, db), ybt, projX(xl, db), ybt);
+  }
+  ctx.beginPath(); // the glowing top edges
+  for (const x of [xl, xr]) {
+    for (let i = 0; i <= n; i++) { const d = z0 + ((z1 - z0) * i) / n - cz; i ? ctx.lineTo(projX(x, d), projY(top, d)) : ctx.moveTo(projX(x, d), projY(top, d)); }
+  }
+  ctx.lineJoin = 'round'; glowStroke(CFG.color.block, 1.4);
+  if (o.z0 - cz > NEAR_BLOCK) drawAt(blockArt(o.n), o.x, 0, o.z0 - cz, alpha);
+}
+function drawStar(s, dz) {
+  const S = starArt(), sc = F / dz, w = S.wm * sc;
+  if (w < 1.2) return;
+  const k = 0.3 + 0.7 * Math.abs(Math.cos(time * 3.2 + s.z * 0.35));
+  ctx.globalAlpha = fogAlpha(dz);
+  ctx.drawImage(S.c, projX(s.x, dz) - (w * k) / 2, projY(s.y + Math.sin(time * 4 + s.z) * 0.04, dz) - w / 2, w * k, w);
+}
+function drawPow(p, dz) {
+  const S = powArt(p.kind), sc = F / dz, w = S.wm * sc;
+  if (w < 1.2) return;
+  const sx = projX(p.x, dz), sy = projY(p.y + Math.sin(time * 3 + p.z) * 0.12, dz);
+  ctx.globalAlpha = fogAlpha(dz);
+  ctx.drawImage(S.c, sx - w / 2, sy - w / 2, w, w);
+}
+// The glowing arch where a new stretch begins, with its name
+function drawArch(z, ti) {
+  const dz = z - view.camZ;
+  if (dz < NEAR + 1) return;
+  const s = F / dz, T = THEMES[ti], fa = fogAlpha(dz);
+  const xl = projX(-ROAD_HALF - 0.6, dz), xr = projX(ROAD_HALF + 0.6, dz), yg = projY(0, dz), yt = projY(5.4, dz);
+  const bh = s * 1.0, pw = Math.max(1, 0.3 * s);
+  if (xr < 0 || xl > W) return;
+  ctx.globalAlpha = fa; ctx.fillStyle = '#0a0d22';
+  ctx.fillRect(xl - pw / 2, yt, pw, yg - yt); ctx.fillRect(xr - pw / 2, yt, pw, yg - yt);
+  ctx.fillRect(xl - pw / 2, yt, xr - xl + pw, bh);
+  ctx.beginPath(); ctx.rect(xl - pw / 2, yt, xr - xl + pw, bh);
+  ctx.moveTo(xl, yg); ctx.lineTo(xl, yt + bh); ctx.moveTo(xr, yg); ctx.lineTo(xr, yt + bh);
+  glowStroke(T.edge, Math.max(1, 0.05 * s));
+  if (bh > 7) {
+    ctx.globalAlpha = fa; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    text(T.name.toUpperCase(), (xl + xr) / 2, yt + bh / 2 + 1, `800 ${Math.round(bh * 0.44)}px ${SANS}`, T.lane);
+  }
+}
+// Your best distance, as a golden line across the path
+function drawBest(dz) {
+  const s = F / dz, fa = fogAlpha(dz), y = projY(0, dz), xl = projX(-ROAD_HALF, dz), xr = projX(ROAD_HALF, dz), C = CFG.color;
+  ctx.globalAlpha = fa * 0.3; ctx.fillStyle = C.title; ctx.fillRect(xl, y - Math.max(2, 0.3 * s), xr - xl, Math.max(2, 0.36 * s));
+  ctx.globalAlpha = fa; ctx.fillRect(xl, y - Math.max(1, 0.08 * s), xr - xl, Math.max(1, 0.1 * s));
+  if (s > 7) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    shadowText(`BEST ${fmt(run.best)} m`, (xl + xr) / 2, y - 0.4 * s, `800 ${clamp(Math.round(0.4 * s), 9, 20)}px ${SANS}`, C.title);
+  }
+}
+// The runner: drawn from behind, with legs that patter, a squash for slides and a blink after a bump
+function drawRunner() {
+  const dz = R.z - view.camZ, s = F / dz, C = CFG.color;
+  const sx = projX(R.x, dz), gy = projY(0, dz), y = R.y, slide = R.slide > 0 && !R.air;
+  const tumble = run.over ? Math.min(1, run.overT * 1.6) : 0;
+  ctx.globalAlpha = 0.16; ctx.fillStyle = C.body;
+  ctx.beginPath(); ctx.ellipse(sx, gy, 0.8 * s, 0.2 * s, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.45 * Math.max(0.3, 1 - y * 0.4); ctx.fillStyle = '#000';
+  ctx.beginPath(); ctx.ellipse(sx, gy, 0.36 * s * (1 - Math.min(0.4, y * 0.2)), 0.09 * s, 0, 0, TAU); ctx.fill();
+  const blink = run.invul > 0 && !run.over && Math.floor(run.invul * 10) % 2 === 1;
+  const a = blink ? 0.3 : 1;
+  ctx.globalAlpha = a;
+  ctx.save();
+  ctx.translate(sx, projY(y, dz) + tumble * 0.3 * s);
+  ctx.rotate(clamp(((R.lane - 1) * LANE_W - R.x) * 0.1, -0.22, 0.22) + run.nudge * 0.14 + tumble * 1.3 * run.tumble);
+  ctx.scale(s, s);
+  const ph = run.legT, B = bodyArt();
+  if (!slide) {
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#f0a020'; ctx.lineWidth = 0.12; ctx.fillStyle = '#8a4a08';
+    for (const side of [-1, 1]) {
+      const lift = R.air || run.over ? 0.2 : Math.max(0, Math.sin(ph + (side > 0 ? Math.PI : 0))) * 0.17;
+      ctx.beginPath(); ctx.moveTo(side * 0.13, -0.42); ctx.lineTo(side * 0.15, -lift - 0.05); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(side * 0.15, -lift - 0.04, 0.09, 0.05, 0, 0, TAU); ctx.fill();
+    }
+    ctx.lineCap = 'butt';
+    ctx.drawImage(B.c, -B.wm / 2, -(B.hm - B.pad), B.wm, B.hm);
+    const swing = R.air ? -0.28 : Math.sin(ph) * 0.07; // little hands
+    ctx.fillStyle = '#ffd95a';
+    for (const side of [-1, 1]) { ctx.beginPath(); ctx.arc(side * 0.4, -0.62 + swing * side * (R.air ? -1 : 1), 0.075, 0, TAU); ctx.fill(); }
+  } else {
+    ctx.drawImage(B.c, -B.wm * 0.58, -(B.hm - B.pad) * 0.6, B.wm * 1.16, B.hm * 0.6);
+    ctx.globalAlpha = a * 0.5; ctx.fillStyle = C.body; // a streak of light along the path
+    ctx.fillRect(-0.3, -0.06, 0.6, 0.05);
+  }
+  if (run.pow.shield > 0) {
+    ctx.globalAlpha = a * (run.pow.shield < 2 && Math.floor(time * 8) % 2 ? 0.25 : 0.75);
+    ctx.beginPath(); ctx.arc(0, slide ? -0.32 : -0.66, slide ? 0.62 : 0.82, 0, TAU);
+    glowStroke(POWERS.shield.color, 0.04);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  if (!slide && !run.over && R.y === 0 && Math.random() < 0.25 && live() && state === 'play') { // tiny sparks from the feet
+    const p = parts.get();
+    if (p) Object.assign(p, { x: sx + rand(-0.15, 0.15) * s, y: gy, vx: rand(-40, 40), vy: rand(10, 70), life: 0.3, max: 0.3, color: C.body, size: 2, g: 0 });
+  }
+}
+function drawFx() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.globalAlpha = (1 - k) * 0.8; ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * ease(k), 0, TAU); glowStroke(r.color, 2.5);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawSpeedLines() { // faint streaks at the edges once you are running fast
+  const v = runSpeed(), a = clamp((v - 13) / 10, 0, 0.35);
+  if (a <= 0.01 || state === 'title' || state === 'howto') return;
+  ctx.globalAlpha = a; ctx.strokeStyle = '#dff0ff'; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * TAU + i * 0.37, r0 = 300 + ((i * 53 + time * v * 40) % 220), r1 = r0 + 40 + (i % 3) * 20;
+    const cx = W / 2, cy = HOR + 40;
+    ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0 * 0.6);
+    ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1 * 0.6);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: HUD, hints and messages
+// ============================================================
+function controlHint() {
+  const N = padNames();
+  switch (Input.device) {
+    case 'pad': return `Stick ← → switch lanes   ·   ${N.a} or ↑ jump   ·   ${N.b} or ↓ slide`;
+    case 'mouse': return 'Click left or right to switch lanes   ·   Jump and Slide buttons below';
+    case 'touch': return 'Swipe ← → to switch lanes   ·   swipe ↑ to jump, ↓ to slide';
+    default: return '← → switch lanes   ·   ↑ or Space jump   ·   ↓ slide';
+  }
+}
+function drawHUD() {
+  const C = CFG.color;
+  rrPath(16, 12, 204, 70, 16); ctx.fillStyle = 'rgba(6,8,20,0.74)'; ctx.fill();
+  ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  glowText(`${fmt(run.dist)} m`, 32, 37, `800 26px ${MONO}`, C.title);
+  drawStarIcon(40, 64, 9);
+  text(fmt(run.stars), 56, 65, `800 17px ${MONO}`, C.text);
+  if (run.best > 0) { ctx.textAlign = 'right'; text(`best ${fmt(run.best)}`, 206, 65, `600 13px ${MONO}`, C.dim); }
+  ctx.textAlign = 'center';
+  if (run.mode === 'classic') {
+    for (let i = 0; i < 3; i++) {
+      const x = W / 2 + (i - 1) * 42, full = i < run.hearts, pop = !full && i === run.hearts ? run.heartPop : 0, sz = 28 + pop * 14;
+      heartPath(ctx, x, 22 - pop * 6, sz);
+      if (full) { ctx.fillStyle = C.heart; ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.heart, 1.2); ctx.globalAlpha = 1; }
+      else { ctx.globalAlpha = 0.45 + pop * 0.5; ctx.lineWidth = 2; ctx.strokeStyle = C.faint; ctx.stroke(); ctx.globalAlpha = 1; }
+    }
+  } else {
+    rrPath(W / 2 - 56, 18, 112, 30, 15); ctx.fillStyle = 'rgba(6,8,20,0.7)'; ctx.fill();
+    ctx.globalAlpha = 0.5; glowStroke(C.good, 1); ctx.globalAlpha = 1;
+    text('CRUISE', W / 2, 34, `800 14px ${SANS}`, C.good);
+  }
+  // Power-ups, each with a ring that runs down
+  const on = POW_KINDS.filter(k => run.pow[k] > 0);
+  on.forEach((k, i) => {
+    const P = POWERS[k], x = W / 2 + (i - (on.length - 1) / 2) * 58, y = 84, f = run.pow[k] / P.time, low = run.pow[k] < 2;
+    ctx.beginPath(); ctx.arc(x, y, 21, 0, TAU); ctx.fillStyle = 'rgba(6,8,20,0.75)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 21, -Math.PI / 2, -Math.PI / 2 + TAU * f);
+    ctx.globalAlpha = low && Math.floor(time * 8) % 2 ? 0.35 : 1; glowStroke(P.color, 3); ctx.globalAlpha = 1;
+    const S = powArt(k); ctx.drawImage(S.c, x - 17, y - 17, 34, 34);
+  });
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+  if (Input.device === 'mouse' && !run.over) { drawMoveButton(SLIDE_BTN, 'Slide', false); drawMoveButton(JUMP_BTN, 'Jump', true); }
+}
+function drawBanner() {
+  const b = run.banner;
+  if (!b || run.swipeT > 0) return;
+  const a = clamp(Math.min(b.t * 3, (3.2 - b.t) * 2), 0, 1);
+  if (a <= 0) return;
+  ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const y = run.pow.magnet || run.pow.shield || run.pow.double ? 138 : 124;
+  glowText(b.text, W / 2, y, `800 30px ${SANS}`, b.color);
+  if (b.sub) shadowText(b.sub, W / 2, y + 32, `600 15px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+function drawHint() {
+  if (run.swipeT > 0) { drawSwipeHint(clamp(Math.min(run.t * 3, run.swipeT * 2), 0, 1)); return; }
+  if (run.hintT <= 0 || run.over) return;
+  const a = clamp(Math.min(run.t * 3, run.hintT * 1.5), 0, 1), s = controlHint(), mouse = Input.device === 'mouse';
+  ctx.globalAlpha = a; ctx.font = `600 15px ${SANS}`;
+  const w = ctx.measureText(s).width + 36, y = mouse ? H - 112 : H - 34;
+  rrPath(W / 2 - w / 2, y - 16, w, 32, 16); ctx.fillStyle = 'rgba(6,8,20,0.8)'; ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(s, W / 2, y + 1, `600 15px ${SANS}`, CFG.color.warn);
+  ctx.globalAlpha = 1;
+}
+// The first run on a touch screen shows how to swipe
+function drawSwipeHint(a) {
+  const C = CFG.color, y0 = 104;
+  ctx.globalAlpha = a;
+  card(W / 2 - 300, y0, 600, 196, C.title);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('SWIPE TO PLAY', W / 2, y0 + 32, `800 24px ${SANS}`, C.title);
+  const cols = [[W / 2 - 190, 'Switch lanes', 0], [W / 2, 'Jump', 1], [W / 2 + 190, 'Slide', 2]];
+  const k = (time * 0.9) % 1, e = ease(Math.min(1, k * 1.4));
+  for (const [x, label, kind] of cols) {
+    const cy = y0 + 100;
+    ctx.beginPath();
+    if (kind === 0) { ctx.moveTo(x - 46, cy); ctx.lineTo(x + 46, cy); ctx.moveTo(x - 34, cy - 10); ctx.lineTo(x - 46, cy); ctx.lineTo(x - 34, cy + 10); ctx.moveTo(x + 34, cy - 10); ctx.lineTo(x + 46, cy); ctx.lineTo(x + 34, cy + 10); }
+    else { const d = kind === 1 ? -1 : 1; ctx.moveTo(x, cy - d * 30); ctx.lineTo(x, cy + d * 30); ctx.moveTo(x - 11, cy + d * 18); ctx.lineTo(x, cy + d * 30); ctx.lineTo(x + 11, cy + d * 18); }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; glowStroke(C.text, 3); ctx.lineCap = 'butt';
+    const fx = kind === 0 ? x + (k < 0.5 ? -1 : 1) * (e * 44 - 22) * (k < 0.5 ? 1 : -1) : x, fy = kind === 0 ? cy : cy + (kind === 1 ? 26 - e * 52 : -26 + e * 52);
+    ctx.beginPath(); ctx.arc(fx, fy, 10, 0, TAU); ctx.fillStyle = hexA(C.title, 0.55); ctx.fill();
+    text(label, x, cy + 50, `700 16px ${SANS}`, C.text);
+  }
+  text('or tap the left or right side to switch lanes', W / 2, y0 + 176, `500 13px ${SANS}`, C.dim);
+  ctx.globalAlpha = 1;
+}
+function drawFloaters() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters.items) {
+    if (!f.active) continue;
+    ctx.globalAlpha = clamp(Math.min(f.t * 8, (1.2 - f.t) * 3), 0, 1);
+    shadowText(f.text, f.x, f.y - f.t * 30, `800 20px ${SANS}`, f.color);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.76, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 560);
+  shade.addColorStop(0, 'rgba(4,5,14,0.86)'); shade.addColorStop(1, 'rgba(4,5,14,0.45)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 64px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON RUN', W / 2, 64);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON RUN', W / 2, 64);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON RUN', W / 2, 64);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('dash, jump and slide down an endless glowing path', W / 2, 106);
+  return L;
+}
+function drawTitle() {
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 160, gap = 42;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, n = Input.pads.length;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  const b = bestOf('classic', diff);
+  shadowText(b ? `Best ${fmt(b)} m  ·  ★ ${fmt(totalStars)}` : `★ ${fmt(totalStars)} stars`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  overlay(0.92);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 36, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Switch lanes', 'Stick or D-pad ← →', '← → or A D', 'Click left / right', 'Swipe ← → or tap a side'],
+    ['Jump', `${N.a}, ${N.y} or ↑`, '↑, W or Space', 'Jump button', 'Swipe ↑'],
+    ['Slide', `${N.b}, ${N.x} or ↓`, '↓ or S', 'Slide button', 'Swipe ↓'],
+    ['Pause', N.start, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+  ];
+  const cx = [176, 192, 380, 538, 700], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 62, (cx[active + 2] || 892) - cx[active + 1] - 4, 146, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 78, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 102 + i * 23;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 14px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 222, W - 120, 1);
+  const icon = (S, x, y, h) => { const k = Math.min(h / S.hm, 52 / S.wm); ctx.drawImage(S.c, x - (S.wm * k) / 2, y - (S.hm * k) / 2, S.wm * k, S.hm * k); };
+  const head = (s, x) => { ctx.textAlign = 'left'; text(s, x, 242, `800 11px ${SANS}`, C.faint); };
+  head('DODGE', 60);
+  [[lowArt(1), 'Hurdle: jump over it', C.low], [highArt(1), 'Light gate: slide under it', C.high], [blockArt(1), 'Crystal: switch lanes', C.block]].forEach(([S, s, col], i) => {
+    const y = 276 + i * 44;
+    icon(S, 86, y, 40);
+    ctx.textAlign = 'left'; text(s, 118, y, `600 14px ${SANS}`, col);
+  });
+  head('COLLECT', 352);
+  icon(starArt(), 372, 270, 30); ctx.textAlign = 'left'; text('Stars', 396, 270, `600 14px ${SANS}`, C.star);
+  POW_KINDS.forEach((k, i) => {
+    const y = 304 + i * 32, P = POWERS[k];
+    icon(powArt(k), 372, y, 30);
+    ctx.textAlign = 'left'; text(`${P.label}: ${P.sub}`, 396, y, `600 14px ${SANS}`, P.color);
+  });
+  head('MODES', 660);
+  const lines = [['Classic', C.heart, 'Three hearts. A bump costs'], ['', C.text, 'one, then you blink, safe.'], ['Cruise', C.good, 'No game over: a bump just'], ['', C.text, 'slows you down for a moment.']];
+  lines.forEach(([b, col, s], i) => {
+    const y = 270 + i * 22 + (i > 1 ? 10 : 0);
+    ctx.textAlign = 'left';
+    if (b) text(b, 660, y, `800 14px ${SANS}`, col);
+    text(s, b ? 660 + ctx.measureText(b + ' ').width + 6 : 660, y, `500 14px ${SANS}`, C.text);
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 418, W - 120, 1);
+  ctx.textAlign = 'center';
+  text('The path speeds up the further you go.  Slide in mid-air to drop down fast.', W / 2, 442, `500 14px ${SANS}`, C.text);
+  text('Lane presses are remembered: tap twice to cross two lanes.', W / 2, 466, `500 14px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 24, `600 13px ${SANS}`, C.dim);
+}
+
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems(), many = items.length > 4;
+  card(W / 2 - 240, 70, 480, 400);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 122, `800 46px ${SANS}`, C.text);
+  const what = `${run.mode === 'classic' ? `Classic · ${DIFF_LABEL[run.diff]}` : 'Cruise'}   ·   ${fmt(run.dist)} m   ·   ★ ${fmt(run.stars)}`;
+  text(what, W / 2, 164, `600 15px ${SANS}`, C.dim);
+  drawMenu(items, many ? 210 : 220, true, many ? 44 : 50);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 446, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawResult() {
+  overlay(Math.min(0.62, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems();
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 270, 50, 540, 450, r.color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(r.title, W / 2, 98, `800 40px ${SANS}`, r.color);
+  text(r.sub, W / 2, 136, `600 15px ${SANS}`, C.dim);
+  glowText(`${fmt(run.dist)} m`, W / 2, 196, `800 56px ${MONO}`, C.title);
+  if (run.newBest) {
+    const k = 1 + Math.sin(time * 5) * 0.04;
+    ctx.save(); ctx.translate(W / 2, 246); ctx.scale(k, k);
+    rrPath(-70, -15, 140, 30, 15); ctx.fillStyle = hexA(C.title, 0.2); ctx.fill(); glowStroke(C.title, 1.4);
+    text('NEW BEST!', 0, 1, `800 15px ${SANS}`, C.title);
+    ctx.restore();
+  }
+  const cols = [[W / 2 - 150, '★ ' + fmt(run.stars), 'stars'], [W / 2 + 150, `${fmt(run.best)} m`, 'best']], dy = run.newBest ? 0 : -18;
+  for (const [x, v, l] of cols) {
+    text(v, x, 292 + dy, `800 24px ${MONO}`, l === 'stars' ? C.star : C.text);
+    text(l, x, 318 + dy, `600 13px ${SANS}`, C.faint);
+  }
+  text(r.place, W / 2, 352 + dy, `600 14px ${SANS}`, C.dim);
+  drawMenu(items, 404, stateT > 0.8, 46);
+  ctx.globalAlpha = 1;
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? H - 60 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  drawWorld();
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else {
+    if (run.flash > 0) { ctx.fillStyle = hexA(CFG.color.heart, run.flash * 0.22); ctx.fillRect(0, 0, W, H); }
+    drawHUD();
+    drawFloaters();
+    if (state === 'play') { drawBanner(); drawHint(); }
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+startRun('demo');
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-run', title: 'Neon Run', label: 'Best distance', kind: 'high', color: '#ffcf3a' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

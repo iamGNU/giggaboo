@@ -1,0 +1,2026 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Hockey</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-hockey-';                  // prefix for everything saved in the browser
+
+// The table, in world pixels. The left player defends the goal on the left, the right player the one on the right.
+const T = { l: 40, r: 920, t: 84, b: 516, corner: 54 };
+const CX = (T.l + T.r) / 2, CY = (T.t + T.b) / 2;
+const GOAL_HALF = 82;                        // the goal mouth is CY ± this
+const GOAL_DEPTH = 26;                       // how far the glowing slot goes back into the rail
+const PUCK_R = 16, MALLET_R = 28;
+const HOME_X = 112;                          // where each mallet waits, measured from its own end
+const SERVE_X = 200;                         // where a served puck appears, measured from the end
+
+const CFG = {
+  wallBounce: 0.88,     // share of its speed the puck keeps off a rail
+  malletBounce: 0.9,    // ... off a mallet (measured against the mallet's own movement)
+  glide: 0.22,          // air-table friction: the puck loses about this share of its speed each second
+  stuckSpeed: 70,       // a puck slower than this, away from the middle ...
+  stuckTime: 2.4,       // ... for this many seconds drifts gently toward the middle
+  drift: 130,           // the drift's push (px/s²), up to a gentle 110 px/s
+  keySpeed: 700, keyAccel: 7000,        // mallet top speed and acceleration with the keyboard
+  stickSpeed: 860, stickAccel: 9000,    // ... with a controller (analog: half a push is half the speed)
+  stopAccel: 9000,                      // how quickly a mallet stops when you let go
+  pointerSpeed: 1500,                   // mouse and touch: the mallet chases the pointer this fast at most
+  outrun: 0.9,                          // ... and no mallet moves faster than this share of the puck's top speed,
+                                        //     so a hit puck always flies away from the mallet that hit it
+  touchAhead: 30,       // touch: the mallet sits this far ahead of your finger, so you can see it
+  introTime: 2.2, goalPause: 1.8,
+  kmh: 0.072,           // speeds on the result card: km/h per px/s (just for fun)
+  color: {
+    text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#ff3d33', good: '#7dffc0', warn: '#ffd88a',
+    left: '#3ef0ff', right: '#ff5bd6', rail: '#6f82ff', puck: '#fff4c9', puckRim: '#ffd166', gold: '#ffd166',
+  },
+};
+
+// Difficulty, for play against the CPU. In 2 players the same three set the puck's top speed.
+//   puck: the puck's top speed (px/s)
+//   speed, accel: how fast the CPU's mallet can move
+//   react: seconds between the CPU's decisions (longer is slower to react, more human)
+//   aim: how far off its shots can be (px at the goal); miss: the chance a shot is mistimed and only clips the puck
+//   counter: the CPU hits back pucks slower than this; faster ones it just blocks
+//   predict: how many rail bounces it sees ahead when blocking; blockErr: how far off its block can be
+//   blockX: how far in front of its goal it blocks; rest: a pause after each shot; sloppy: how carefully it lines up
+//   bank: how much it uses bank shots (times the opponent's own taste for them); smart: how often it aims away from you
+//   follow: how much it follows the puck up and down while waiting; wander: how far off its waiting spot drifts
+//   lapse: the chance it misreads a shot at its goal and goes the wrong way; homeX: how far in front of its goal it waits
+const DIFFS = ['easy', 'normal', 'hard'];
+const DIFF_LABEL = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+const SPEED_LABEL = { easy: 'Calm', normal: 'Normal', hard: 'Fast' };
+const DIFF = {
+  easy:   { puck: 900,  speed: 360, accel: 2000, react: 0.36, aim: 110, miss: 0.35, counter: 240, predict: 0, blockErr: 40, blockX: 60, rest: 0.7, sloppy: 12, bank: 0.3,
+            smart: 0.1, follow: 0.3, wander: 40, lapse: 0.5, homeX: 80,
+            sub: 'A friendly opponent and a slower puck.' },
+  normal: { puck: 1150, speed: 560, accel: 3800, react: 0.25, aim: 45, miss: 0.1,  counter: 420, predict: 0, blockErr: 24, blockX: 68, rest: 0.25, sloppy: 7, bank: 1,
+            smart: 0.5, follow: 0.45, wander: 22, lapse: 0.25, homeX: 100,
+            sub: 'A quicker puck, and an opponent who hits back.' },
+  hard:   { puck: 1400, speed: 800, accel: 6500, react: 0.12, aim: 16, miss: 0.03, counter: 640, predict: 2, blockErr: 8,  blockX: 74, rest: 0.08, sloppy: 3, bank: 1.2,
+            smart: 0.9, follow: 0.6, wander: 6, lapse: 0.1, homeX: 112,
+            sub: 'A lightning puck, sharp blocks and bank shots.' },
+};
+const TARGETS = [5, 7, 10, 0];               // first to this many goals; 0 is free play with no limit
+
+// CPU opponents. Difficulty sets how good they are; each has its own style.
+//   bank: how often it aims off a rail; push: how far forward (+) or back (-) it waits
+const RIVALS = [
+  { name: 'Shubu',  color: '#ff5bd6', bank: 0.3,  push: 0,   blurb: 'An all-rounder: blocks well and shoots straight.' },
+  { name: 'Tuktuk', color: '#ffb13b', bank: 0.12, push: 46,  blurb: 'Loves to attack: always comes forward for the puck.' },
+  { name: 'Aryan',  color: '#c6f86b', bank: 0.65, push: 10,  blurb: 'Loves bank shots off the rails.' },
+  { name: 'Comet',  color: '#b98cff', bank: 0.25, push: -26, blurb: 'Guards the goal and waits for a chance.' },
+];
+const DEMO_STYLE = [RIVALS[1], RIVALS[2]];   // the two CPUs that rally behind the menus
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+const kmh = v => Math.round(v * CFG.kmh);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function gauss() { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * Math.random()); }
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// Keep a circle of radius rad on the table (inside the rounded corners), between x0 and x1.
+function keepIn(o, rad, x0, x1) {
+  o.x = clamp(o.x, x0, x1);
+  o.y = clamp(o.y, T.t + rad, T.b - rad);
+  const lx = T.l + T.corner, rx = T.r - T.corner, ty = T.t + T.corner, by = T.b - T.corner;
+  if ((o.x < lx || o.x > rx) && (o.y < ty || o.y > by)) {
+    const cx = o.x < lx ? lx : rx, cy = o.y < ty ? ty : by, cr = T.corner - rad;
+    const dx = o.x - cx, dy = o.y - cy, d = Math.hypot(dx, dy);
+    if (d > cr) { o.x = cx + (dx / d) * cr; o.y = cy + (dy / d) * cr; }
+  }
+  return o;
+}
+// Each mallet stays in its own half.
+function keepMallet(o, side) {
+  return keepIn(o, MALLET_R, side ? CX + MALLET_R : T.l + MALLET_R, side ? T.r - MALLET_R : CX - MALLET_R);
+}
+// Where a puck at (px, py) moving with (vx, vy) crosses the line x = xLine, allowing `bounces` rail bounces.
+// Past that many bounces the guess just stops at the rail (a human-sized mistake).
+function crossY(px, py, vx, vy, xLine, bounces) {
+  const lo = T.t + PUCK_R, hi = T.b - PUCK_R, t = (xLine - px) / vx;
+  if (!(t > 0)) return clamp(py, lo, hi);
+  let y = py + vy * t;
+  for (let i = 0; i < bounces && (y < lo || y > hi); i++) y = y < lo ? 2 * lo - y : 2 * hi - y;
+  return clamp(y, lo, hi);
+}
+
+// A bank shot: aim at the goal's reflection in the top (or bottom) rail. The rail takes some of the
+// puck's speed across it, so the reflection sits a little further out than a mirror image.
+function bankAim(gy, top) {
+  const lo = T.t + PUCK_R, hi = T.b - PUCK_R, e = CFG.wallBounce;
+  return top ? lo - (gy - lo) / e : hi + (hi - gy) / e;
+}
+// How many times that puck bounces off the side rails before it gets there
+function railBounces(px, py, vx, vy, xLine) {
+  const lo = T.t + PUCK_R, hi = T.b - PUCK_R, t = (xLine - px) / vx;
+  if (!(t > 0)) return 0;
+  const y = py + vy * t;
+  return y < lo ? Math.ceil((lo - y) / (hi - lo)) : y > hi ? Math.ceil((y - hi) / (hi - lo)) : 0;
+}
+
+// ============================================================
+// Canvas and the cached pictures (the table, mallets and puck are drawn once, then copied)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { table: null, key: '', sprites: new Map(), puck: null, title: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.table = null; art.key = ''; art.sprites.clear(); art.puck = null; art.title = null; // redrawn at the new size when next needed
+}
+
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+// The rail around the table, o pixels outside its edge, open at the two goal mouths
+function railPath(g, o) {
+  const l = T.l - o, r = T.r + o, t = T.t - o, b = T.b + o, c = T.corner + o, gh = GOAL_HALF + o;
+  g.beginPath();
+  g.moveTo(l, CY - gh); g.lineTo(l, t + c); g.arcTo(l, t, l + c, t, c);
+  g.lineTo(r - c, t); g.arcTo(r, t, r, t + c, c); g.lineTo(r, CY - gh);
+  g.moveTo(r, CY + gh); g.lineTo(r, b - c); g.arcTo(r, b, r - c, b, c);
+  g.lineTo(l + c, b); g.arcTo(l, b, l, b - c, c); g.lineTo(l, CY + gh);
+}
+// The slot behind a goal mouth: three sides of a box (the fourth is the open mouth)
+function slotPath(g, side) {
+  const x0 = side ? T.r : T.l, x1 = side ? T.r + GOAL_DEPTH : T.l - GOAL_DEPTH;
+  g.beginPath();
+  g.moveTo(x0, CY - GOAL_HALF); g.lineTo(x1, CY - GOAL_HALF); g.lineTo(x1, CY + GOAL_HALF); g.lineTo(x0, CY + GOAL_HALF);
+}
+
+// The whole table: backdrop, surface with its air holes, markings, glowing rails and goals.
+// cl, cr: the left and right players' colours (each half and goal is tinted with them).
+function buildTable(cl, cr) {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const bg = g.createRadialGradient(W / 2, H / 2 + 20, 40, W / 2, H / 2, 640);
+  bg.addColorStop(0, '#0d1236'); bg.addColorStop(1, '#03040b');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // Goal slots
+  for (const side of [0, 1]) {
+    const col = side ? cr : cl, x = side ? T.r : T.l - GOAL_DEPTH;
+    g.fillStyle = '#010208'; g.fillRect(x, CY - GOAL_HALF, GOAL_DEPTH, GOAL_HALF * 2);
+    const gr = g.createLinearGradient(side ? T.r : T.l, 0, side ? T.r + GOAL_DEPTH : T.l - GOAL_DEPTH, 0);
+    gr.addColorStop(0, hexA(col, 0.05)); gr.addColorStop(1, hexA(col, 0.35));
+    g.fillStyle = gr; g.fillRect(x, CY - GOAL_HALF, GOAL_DEPTH, GOAL_HALF * 2);
+    g.save(); g.lineJoin = 'round'; g.shadowColor = col; g.shadowBlur = 14; g.strokeStyle = col; g.lineWidth = 3;
+    slotPath(g, side); g.stroke(); g.restore();
+  }
+  // Surface
+  rr(g, T.l, T.t, T.r - T.l, T.b - T.t, T.corner);
+  const sf = g.createLinearGradient(0, T.t, 0, T.b);
+  sf.addColorStop(0, '#0a1032'); sf.addColorStop(0.5, '#0e1744'); sf.addColorStop(1, '#0a1032');
+  g.fillStyle = sf; g.fill();
+  g.save();
+  rr(g, T.l, T.t, T.r - T.l, T.b - T.t, T.corner); g.clip();
+  for (const [x0, x1, col] of [[T.l, CX, cl], [T.r, CX, cr]]) { // each half glows faintly in its player's colour
+    const gr = g.createLinearGradient(x0, 0, x1, 0);
+    gr.addColorStop(0, hexA(col, 0.11)); gr.addColorStop(1, hexA(col, 0));
+    g.fillStyle = gr; g.fillRect(Math.min(x0, x1), T.t, Math.abs(x1 - x0), T.b - T.t);
+  }
+  g.fillStyle = 'rgba(160,180,255,0.12)'; // the air holes
+  for (let x = T.l + 22; x < T.r - 12; x += 24) for (let y = T.t + 20; y < T.b - 12; y += 24) g.fillRect(x - 1, y - 1, 2, 2);
+  g.lineCap = 'round';
+  const glowLine = (col, w, blur) => { g.save(); g.shadowColor = col; g.shadowBlur = blur; g.strokeStyle = col; g.lineWidth = w; g.stroke(); g.restore(); };
+  g.beginPath(); g.moveTo(CX, T.t); g.lineTo(CX, T.b); glowLine(hexA(C.title, 0.6), 3, 12);   // centre line
+  g.beginPath(); g.arc(CX, CY, 74, 0, TAU); glowLine(hexA(C.title, 0.45), 2.5, 10);         // centre circle
+  g.beginPath(); g.arc(CX, CY, 7, 0, TAU); g.fillStyle = hexA(C.title, 0.7); g.fill();
+  g.beginPath(); g.arc(T.l, CY, 100, -Math.PI / 2, Math.PI / 2); glowLine(hexA(cl, 0.5), 2.5, 10);           // goal creases
+  g.beginPath(); g.arc(T.r, CY, 100, Math.PI / 2, Math.PI * 1.5); glowLine(hexA(cr, 0.5), 2.5, 10);
+  for (const x of [T.l + SERVE_X, T.r - SERVE_X]) { g.beginPath(); g.arc(x, CY, 4, 0, TAU); g.fillStyle = 'rgba(200,210,255,0.25)'; g.fill(); }
+  g.restore();
+  // Rails
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+  railPath(g, 5); g.strokeStyle = hexA(C.rail, 0.22); g.lineWidth = 14; g.stroke();
+  g.shadowColor = C.rail; g.shadowBlur = 16; g.strokeStyle = C.rail; g.lineWidth = 3.5; g.stroke();
+  g.shadowBlur = 0; g.strokeStyle = 'rgba(230,236,255,0.75)'; g.lineWidth = 1.2; g.stroke();
+  g.restore();
+  // Goal posts
+  for (const [x, col] of [[T.l, cl], [T.r, cr]]) for (const y of [CY - GOAL_HALF, CY + GOAL_HALF]) {
+    g.save(); g.shadowColor = col; g.shadowBlur = 10;
+    g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fillStyle = col; g.fill();
+    g.restore();
+    g.beginPath(); g.arc(x, y, 2.2, 0, TAU); g.fillStyle = '#ffffff'; g.fill();
+  }
+  return L;
+}
+
+// A mallet seen from above: a dark disc with a glowing rim and a bright handle.
+function buildMallet(col) {
+  const s = (MALLET_R + 16) * 2, L = layer(s, s), g = L.g, c = s / 2, R = MALLET_R;
+  g.save(); g.shadowColor = col; g.shadowBlur = 18;
+  g.beginPath(); g.arc(c, c, R - 2, 0, TAU); g.fillStyle = hexA(col, 0.5); g.fill();
+  g.restore();
+  const body = g.createRadialGradient(c - 7, c - 9, 3, c, c, R);
+  body.addColorStop(0, '#26306a'); body.addColorStop(1, '#090d22');
+  g.beginPath(); g.arc(c, c, R - 2, 0, TAU); g.fillStyle = body; g.fill();
+  g.save(); g.shadowColor = col; g.shadowBlur = 8; g.lineWidth = 4; g.strokeStyle = col; g.stroke(); g.restore();
+  g.beginPath(); g.arc(c, c, R * 0.64, 0, TAU); g.lineWidth = 2; g.strokeStyle = hexA(col, 0.55); g.stroke();
+  const k = g.createRadialGradient(c - 4, c - 5, 1, c, c, R * 0.42);
+  k.addColorStop(0, '#ffffff'); k.addColorStop(0.4, col); k.addColorStop(1, hexA(col, 0.5));
+  g.beginPath(); g.arc(c, c, R * 0.42, 0, TAU); g.fillStyle = k; g.fill();
+  return { c: L.c, s };
+}
+function buildPuck() {
+  const s = (PUCK_R + 14) * 2, L = layer(s, s), g = L.g, c = s / 2, C = CFG.color, R = PUCK_R;
+  g.save(); g.shadowColor = C.puckRim; g.shadowBlur = 16;
+  g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fillStyle = C.puckRim; g.fill();
+  g.restore();
+  const f = g.createRadialGradient(c - 4, c - 5, 1, c, c, R);
+  f.addColorStop(0, '#ffffff'); f.addColorStop(0.55, C.puck); f.addColorStop(1, C.puckRim);
+  g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fillStyle = f; g.fill();
+  g.beginPath(); g.arc(c, c, R * 0.55, 0, TAU); g.lineWidth = 1.6; g.strokeStyle = 'rgba(160,110,20,0.45)'; g.stroke();
+  return { c: L.c, s };
+}
+function tableArt() {
+  const key = M.colors.join();
+  if (!art.table || art.key !== key) { art.table = buildTable(M.colors[0], M.colors[1]); art.key = key; }
+  return art.table;
+}
+function malletArt(col) {
+  let a = art.sprites.get(col);
+  if (!a) { a = buildMallet(col); art.sprites.set(col, a); }
+  return a;
+}
+function puckArt() { return art.puck || (art.puck = buildPuck()); }
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, amb: null, ambOn: false,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 2);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // A mallet hits the puck: a short "clack", louder and brighter the harder the hit (v: 0..1)
+  clack(v) {
+    if (!this.ok('clack', 0.035)) return;
+    v = clamp(v, 0, 1);
+    const f = 560 + 560 * v + rand(-30, 30);
+    this.tone(f, f * 0.6, 0.05 + 0.025 * v, 'triangle', 0.07 + 0.16 * v, 0, 0.002);
+    this.tone(150 + 90 * v, 90, 0.08, 'sine', 0.12 + 0.12 * v, 0, 0.002);
+    this.noise(0.025 + 0.02 * v, 0.03 + 0.09 * v, 2500 + 4500 * v, 0, 0.001);
+  },
+  // The puck hits a rail: a bright little "tink"
+  tink(v) {
+    if (!this.ok('tink', 0.045)) return;
+    v = clamp(v, 0, 1);
+    const f = 1900 + 900 * v + rand(-80, 80);
+    this.tone(f, f * 0.93, 0.07 + 0.06 * v, 'sine', 0.022 + 0.05 * v, 0, 0.002);
+    this.tone(f * 1.5, f * 1.46, 0.04, 'sine', 0.008 + 0.018 * v, 0, 0.002);
+  },
+  // The goal horn: a two-blast chord. happy adds a sparkle on top (for your goals, and every goal in 2 players).
+  horn(happy) {
+    if (!this.ok('horn', 0.5)) return;
+    const c = this.ctx, t = c.currentTime;
+    const f = c.createBiquadFilter(), g = c.createGain();
+    f.type = 'lowpass'; f.frequency.setValueAtTime(1300, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07, t + 0.03);
+    g.gain.setValueAtTime(0.07, t + 0.2);
+    g.gain.exponentialRampToValueAtTime(0.012, t + 0.27);
+    g.gain.exponentialRampToValueAtTime(0.07, t + 0.33);
+    g.gain.setValueAtTime(0.07, t + 0.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+    f.connect(g); g.connect(this.master);
+    for (const fr of happy ? [233.08, 293.66, 349.23, 466.16] : [196, 246.94, 293.66]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(fr, t);
+      o.connect(f); o.start(t); o.stop(t + 1.3);
+    }
+    if (happy) [783.99, 987.77, 1174.66, 1567.98].forEach((fr, i) => this.bell(fr, 0.035, 0.36 + i * 0.08, 0.5));
+  },
+  serve() { if (this.ok('serve', 0.2)) { this.tone(300, 560, 0.13, 'sine', 0.06); this.noise(0.12, 0.02, 900, 0, 0.03); } },
+  rocket() { if (this.ok('rocket', 0.4)) this.tone(900, 1800, 0.18, 'sine', 0.03, 0.02); },
+  finish(win) {
+    if (!this.ok()) return;
+    const seq = win ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [392, 523.25, 659.25];
+    seq.forEach((f, i) => this.bell(f, 0.06, i * 0.12, 1.1));
+  },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  // Soft, crowd-free ambience while a match is on: the air table's hum and hiss, and a low warm drone
+  ambience(on) {
+    if (!this.ctx || this.ctx.state !== 'running' || on === this.ambOn) return;
+    this.ambOn = on;
+    const c = this.ctx, t = c.currentTime;
+    try {
+      if (!this.amb) {
+        const s = c.createBufferSource(), lp = c.createBiquadFilter(), hp = c.createBiquadFilter();
+        const g1 = c.createGain(), g2 = c.createGain(), out = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true;
+        lp.type = 'lowpass'; lp.frequency.setValueAtTime(240, t);
+        hp.type = 'highpass'; hp.frequency.setValueAtTime(2600, t);
+        g1.gain.setValueAtTime(0.07, t); g2.gain.setValueAtTime(0.006, t);
+        s.connect(lp); lp.connect(g1); g1.connect(out);
+        s.connect(hp); hp.connect(g2); g2.connect(out);
+        for (const fr of [55, 82.41]) {
+          const o = c.createOscillator(), og = c.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(fr, t); og.gain.setValueAtTime(0.018, t);
+          o.connect(og); og.connect(out); o.start(t);
+        }
+        out.gain.setValueAtTime(0.0001, t);
+        out.connect(this.master);
+        s.start(t);
+        this.amb = out;
+      }
+      this.amb.gain.setTargetAtTime(on ? 1 : 0.0001, t, on ? 0.5 : 0.2);
+    } catch (e) { /* no ambience: fine */ }
+  },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function onButton(p) { return inRect(p, padRect(PAUSE_BTN, 8)) || inRect(p, padRect(SOUND_BTN, 8)); }
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
+  taps: [],                // presses on the screen this frame: { x, y, touch }
+  fingers: new Map(),      // touch fingers held down: id -> { x, y, t (order), side, btn (started on a button) }
+  fingerSeq: 0,
+  pads: [],                // connected controllers, by index
+  padState: new Map(),     // per controller index: { id, pad, prev, ls, mx, my, stickDir, stickHold }
+  pad: null, padIndex: null,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.fingers.clear(); });
+    // Mouse, on the canvas: your mallet follows the pointer; clicks choose menu items and buttons.
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y, touch: false });
+      this.mouse.clicked = true; this.mouse.moved = true;
+      this.device = 'mouse';
+      Sfx.init();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      if (this.device !== 'pad') this.device = 'mouse';
+    });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Touch and pen, on the whole window so thumbs on the black bars beside the game still count.
+    // Every finger is tracked: in 2 players each one moves the mallet in the half where it landed.
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary && this.fingers.size) this.fingers.clear(); // a lost pointerup
+      this.fingers.set(e.pointerId, { x: p.x, y: p.y, t: ++this.fingerSeq, side: M.mode === 'two' && p.x >= CX ? 1 : 0, btn: onButton(p) });
+      this.taps.push({ x: p.x, y: p.y, touch: true });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.fingers.get(e.pointerId), p = { x: 0, y: 0 };
+      if (!f || !this.toWorld(e, p)) return;
+      f.x = p.x; f.y = p.y;
+      if (!f.btn) { this.mouse.x = p.x; this.mouse.y = p.y; }
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') return;
+      this.fingers.delete(e.pointerId);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.device = 'pad';
+      showToast(e.gamepad.index > 0 && this.padState.size ? 'Second controller connected' : 'Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      this.padState.delete(e.gamepad.index);
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  readPads() {
+    const out = this.pads;
+    out.length = 0;
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    if (!pads) return out;
+    for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) out.push(p); }
+    out.sort((a, b) => a.index - b.index);
+    return out;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys;
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+
+    const pads = this.readPads();
+    for (const pad of pads) {
+      let st = this.padState.get(pad.index);
+      if (!st || st.id !== pad.id) {
+        st = { id: pad.id, pad, prev: [], ls: { x: 0, y: 0, m: 0 }, mx: 0, my: 0, stickDir: 0, stickHold: 0 };
+        this.padState.set(pad.index, st);
+      }
+      st.pad = pad;
+      const prev = st.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.18, st.ls);
+      if (tap(0)) select = true;                    // A: choose
+      if (tap(1)) back = true;                      // B: back
+      if (tap(9)) { pause = true; select = true; }  // Start: pause (and choose, in menus)
+      if (tap(8)) mute = true;                      // Back / Select: sound
+      // Moving the mallet: the stick (analog), or the D-pad at full speed
+      const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
+      st.mx = st.ls.x; st.my = st.ls.y;
+      if (dx || dy) { const l = Math.hypot(dx, dy); st.mx = dx / l; st.my = dy / l; }
+      // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { st.stickDir = dir; st.stickHold = 0; }
+      else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
+      else if (dir) { st.stickHold += dt; if (st.stickHold > 0.35) { st.stickHold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || st.ls.m > 0 || dx || dy) { this.device = 'pad'; this.padIndex = pad.index; }
+      if (any) Sfx.init();
+    }
+    for (const k of [...this.padState.keys()]) if (!pads.some(p => p.index === k)) this.padState.delete(k);
+    this.pad = pads.find(p => p.index === this.padIndex) || pads[0] || null;
+
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+
+// Which mallet each controller moves. Against the CPU every controller moves yours (the left one).
+// In 2 players: with two controllers, controller 1 is left and controller 2 is right;
+// a single controller plays the side chosen on the 2 Players screen (the right, at first).
+function padSideOf(index) {
+  if (M.mode !== 'two') return 0;
+  const list = Input.pads;
+  if (list.length === 1) return padSide;
+  const i = list.findIndex(p => p.index === index);
+  return i < 0 ? -1 : i % 2;
+}
+function mouseSideNow() { return M.mode === 'two' ? mouseSide : 0; }
+function rumbleSide(side, strong, weak, ms) {
+  if (M.mode === 'demo') return;
+  for (const st of Input.padState.values()) {
+    const p = st.pad;
+    if (!p || !p.vibrationActuator || padSideOf(p.index) !== side) continue;
+    if (M.mode === 'cpu' && Input.device !== 'pad') continue;
+    try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+  }
+}
+// The move direction for one side from the keyboard and controllers: x, y in -1..1 and what gave it.
+// Against the CPU, W A S D and the arrow keys both move your mallet; in 2 players W A S D is left, arrows right.
+const SIDE_IN = [{ x: 0, y: 0, src: '' }, { x: 0, y: 0, src: '' }];
+function sideInput(s) {
+  const k = Input.keys, two = M.mode === 'two', o = SIDE_IN[s];
+  let x = 0, y = 0;
+  if (!two || s === 0) { x += (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0); y += (k.has('KeyS') ? 1 : 0) - (k.has('KeyW') ? 1 : 0); }
+  if (!two || s === 1) { x += (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0); y += (k.has('ArrowDown') ? 1 : 0) - (k.has('ArrowUp') ? 1 : 0); }
+  x = clamp(x, -1, 1); y = clamp(y, -1, 1);
+  o.src = '';
+  if (x || y) { const l = Math.hypot(x, y); x /= l; y /= l; o.src = 'kb'; }
+  for (const st of Input.padState.values()) {
+    if (!st.pad || padSideOf(st.pad.index) !== s) continue;
+    const m = Math.hypot(st.mx, st.my);
+    if (m > 0 && m >= Math.hypot(x, y)) { x = st.mx; y = st.my; o.src = 'pad'; }
+  }
+  o.x = x; o.y = y;
+  return o;
+}
+// What moves each side, for the 2 Players screen and the start of a 2-player match: [label, ready]
+function sideDevices(s) {
+  const n = Input.pads.length, out = [[s ? 'Arrow keys' : 'W A S D', true]];
+  if (n >= 2) out.push([`Controller ${s + 1}`, true]);
+  else if (n === 1) { if (padSide === s) out.push(['Controller', true]); }
+  else if (padSide === s) out.push(['Controller (none yet)', false]);
+  if (mouseSide === s) out.push(['Mouse', true]);
+  out.push([s ? 'Touch: right half' : 'Touch: left half', true]);
+  return out;
+}
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let pausedFrom = 'play';
+const pick = (v, list, def) => (list.includes(v) ? v : def);
+let diff = pick(load(KEY + 'diff', 'easy'), DIFFS, 'easy');
+let speed2 = pick(load(KEY + 'speed2', 'easy'), DIFFS, 'easy');          // 2 players: puck speed
+let target = pick(Number(load(KEY + 'target', 7)), TARGETS, 7);
+let rivalIdx = clamp(Number(load(KEY + 'rival', 0)) | 0, 0, RIVALS.length - 1);
+let mouseSide = load(KEY + 'mouse2', '0') === '1' ? 1 : 0;                // 2 players: the mouse moves the left (0) or right (1) mallet
+let padSide = load(KEY + 'pad2', '1') === '0' ? 0 : 1;                    // 2 players with one controller: its side
+const record = { w: 0, l: 0, beat: {} };                                  // matches against the CPU
+try {
+  const r = JSON.parse(load(KEY + 'record', '{}'));
+  if (r && typeof r === 'object') {
+    record.w = Number(r.w) || 0; record.l = Number(r.l) || 0;
+    if (r.beat && typeof r.beat === 'object') record.beat = r.beat;
+  }
+} catch (e) { /* ignore a broken save */ }
+const toast = { text: '', t: 0 };
+let resultInfo = null;
+function showToast(text) { toast.text = text; toast.t = 2; }
+
+let menuSel = 0;
+const menuRects = [];
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function pauseGame() { if (state !== 'play') return; pausedFrom = state; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; Sfx.blip(); }
+function toTitle(sel) { clearFx(); startDemo(); setState('title'); if (sel) menuSel = titleItems().findIndex(i => i.id === sel); }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+const cycle = (list, v, d) => list[(list.indexOf(v) + d + list.length) % list.length];
+
+// The match. mode: 'cpu' (you on the left against the CPU), 'two' (2 players) or 'demo' (the menus' backdrop).
+const M = {
+  mode: 'demo', diff: 'normal', rival: RIVALS[0], target: 0, names: ['', ''], colors: [CFG.color.left, CFG.color.right],
+  score: [0, 0], stats: null, rally: 0, bestRally: 0, over: false, counted: false, winner: -1,
+};
+// What's happening on the table right now
+const G = {
+  phase: 'intro', t: 0, serveTo: 0, serveT: 9, scorer: 0, lastHit: -1, hitT: [9, 9], stuckT: 0, drifting: false,
+  goalGlow: [0, 0], bump: [0, 0], shake: 0, sink: null,
+};
+const puck = { x: CX, y: CY, vx: 0, vy: 0, on: false };
+const mallets = [0, 1].map(side => ({ side, x: 0, y: CY, vx: 0, vy: 0, mvx: 0, mvy: 0, ctl: 'kb', pulse: 0 }));
+let brains = [makeBrain(0), makeBrain(1)];
+const newStats = () => ({ hits: 0, saves: 0, fastest: 0 });
+const isCpu = s => M.mode === 'demo' || (M.mode === 'cpu' && s === 1);
+const cpuDiff = () => DIFF[M.mode === 'demo' ? 'normal' : M.diff];
+const cpuStyle = s => (M.mode === 'demo' ? DEMO_STYLE[s] : M.rival);
+const puckMax = () => DIFF[M.diff].puck;
+
+// The puck's motion trail: the last few positions, oldest first
+const TRAIL = 14;
+const trail = Array.from({ length: TRAIL }, () => ({ x: 0, y: 0 }));
+let trailN = 0, trailHead = 0;
+function trailPush(x, y) { const o = trail[trailHead]; o.x = x; o.y = y; trailHead = (trailHead + 1) % TRAIL; trailN = Math.min(TRAIL, trailN + 1); }
+const trailAt = i => trail[(trailHead - trailN + i + TRAIL * 2) % TRAIL];
+
+function resetTable() {
+  for (const m of mallets) { m.x = m.side ? T.r - HOME_X : T.l + HOME_X; m.y = CY; m.vx = m.vy = m.mvx = m.mvy = 0; m.ctl = 'kb'; m.pulse = 0; }
+  puck.on = false; puck.vx = puck.vy = 0; puck.x = CX; puck.y = CY;
+  brains = [makeBrain(0), makeBrain(1)];
+  Object.assign(G, { phase: 'intro', t: 0, serveT: 9, lastHit: -1, stuckT: 0, drifting: false, shake: 0, sink: null });
+  G.hitT = [9, 9]; G.goalGlow = [0, 0]; G.bump = [0, 0];
+  trailN = 0;
+}
+function startMatch(mode) {
+  clearFx();
+  const C = CFG.color;
+  M.mode = mode;
+  M.diff = mode === 'cpu' ? diff : speed2;
+  M.rival = RIVALS[rivalIdx];
+  M.target = target;
+  M.names = mode === 'cpu' ? ['You', M.rival.name] : ['Player 1', 'Player 2'];
+  M.colors = [C.left, mode === 'cpu' ? M.rival.color : C.right];
+  M.score = [0, 0]; M.stats = [newStats(), newStats()]; M.rally = 0; M.bestRally = 0;
+  M.over = false; M.counted = false; M.winner = -1;
+  resetTable();
+  G.serveTo = mode === 'cpu' ? 0 : (Math.random() < 0.5 ? 0 : 1); // against the CPU you get the first touch
+  setState('play');
+}
+// The menus' backdrop: two CPUs rallying. It never scores anything for anyone.
+function startDemo() {
+  M.mode = 'demo'; M.diff = 'normal'; M.target = 0; M.names = ['', '']; M.colors = [CFG.color.left, CFG.color.right];
+  M.score = [0, 0]; M.stats = null; M.over = false; M.counted = true;
+  resetTable();
+  G.t = CFG.introTime - 0.5; G.serveTo = Math.random() < 0.5 ? 0 : 1;
+}
+// A new puck appears on the serving side's spot, still, for that player to play.
+function serve(side) {
+  const p = puck, m = mallets[side];
+  p.on = true; p.vx = p.vy = 0;
+  p.x = side ? T.r - SERVE_X : T.l + SERVE_X; p.y = CY;
+  if (Math.hypot(m.x - p.x, m.y - p.y) < MALLET_R + PUCK_R + 8) p.y += (m.y > CY ? -1 : 1) * (MALLET_R + PUCK_R + 12);
+  G.phase = 'play'; G.t = 0; G.serveT = 0; G.stuckT = 0; G.drifting = false; G.lastHit = -1;
+  M.rally = 0; trailN = 0;
+  if (M.mode !== 'demo') Sfx.serve();
+}
+
+// ============================================================
+// Physics: sub-stepped, so nothing ever passes through anything
+// ============================================================
+function physics(dt) {
+  const p = puck, a = mallets[0], b = mallets[1];
+  const fast = (p.on ? Math.hypot(p.vx, p.vy) : 0) + Math.max(Math.hypot(a.vx, a.vy), Math.hypot(b.vx, b.vy));
+  const n = clamp(Math.ceil((fast * dt) / 6), 1, 48), h = dt / n;   // nothing moves more than 6 px per step
+  for (let k = 0; k < n; k++) {
+    moveMallet(a, h); moveMallet(b, h);
+    if (!p.on) continue;
+    p.x += p.vx * h; p.y += p.vy * h;
+    puckWalls(p);
+    hitMallet(a); hitMallet(b);
+    puckWalls(p);
+    unsqueeze(a); unsqueeze(b);
+    if (p.x < T.l - PUCK_R * 0.8) { goal(1); break; }
+    if (p.x > T.r + PUCK_R * 0.8) { goal(0); break; }
+  }
+  if (p.on) { const f = Math.exp(-CFG.glide * dt); p.vx *= f; p.vy *= f; }
+}
+function capPuck() {
+  const s = Math.hypot(puck.vx, puck.vy), m = puckMax();
+  if (s > m) { puck.vx *= m / s; puck.vy *= m / s; }
+}
+function moveMallet(m, h) {
+  const ox = m.x, oy = m.y;
+  m.x += m.vx * h; m.y += m.vy * h;
+  keepMallet(m, m.side);
+  m.mvx = (m.x - ox) / h; m.mvy = (m.y - oy) / h;   // how it really moved, for hitting the puck
+}
+// Bounce the puck off a surface with inward normal (nx, ny)
+function bounce(p, nx, ny, e) {
+  const vn = p.vx * nx + p.vy * ny;
+  if (vn >= 0) return 0;
+  p.vx -= (1 + e) * vn * nx; p.vy -= (1 + e) * vn * ny;
+  return -vn;
+}
+const POSTS = [[T.l, CY - GOAL_HALF], [T.l, CY + GOAL_HALF], [T.r, CY - GOAL_HALF], [T.r, CY + GOAL_HALF]];
+function puckWalls(p) {
+  const r = PUCK_R, e = CFG.wallBounce;
+  if (Math.abs(p.y - CY) >= GOAL_HALF) {   // the end rails, beside the goal mouths
+    if (p.x < T.l + r) { p.x = T.l + r; onRail(bounce(p, 1, 0, e), T.l - 5, p.y, 'v'); }
+    else if (p.x > T.r - r) { p.x = T.r - r; onRail(bounce(p, -1, 0, e), T.r + 5, p.y, 'v'); }
+  } else {
+    for (const [qx, qy] of POSTS) { // the goal posts: the rail's ends beside each mouth
+      const dx = p.x - qx, dy = p.y - qy, d = Math.hypot(dx, dy);
+      if (d < r && d > 1e-6) { p.x = qx + (dx / d) * r; p.y = qy + (dy / d) * r; onRail(bounce(p, dx / d, dy / d, e), qx, qy, 'c'); }
+    }
+    if (p.x < T.l || p.x > T.r) { // inside a goal slot: its sides keep the puck in the mouth
+      const lo = CY - GOAL_HALF + r, hi = CY + GOAL_HALF - r;
+      if (p.y < lo) { p.y = lo; bounce(p, 0, 1, e); } else if (p.y > hi) { p.y = hi; bounce(p, 0, -1, e); }
+    }
+  }
+  if (p.y < T.t + r) { p.y = T.t + r; onRail(bounce(p, 0, 1, e), p.x, T.t - 5, 'h'); }
+  else if (p.y > T.b - r) { p.y = T.b - r; onRail(bounce(p, 0, -1, e), p.x, T.b + 5, 'h'); }
+  const lx = T.l + T.corner, rx = T.r - T.corner, ty = T.t + T.corner, by = T.b - T.corner;
+  if ((p.x < lx || p.x > rx) && (p.y < ty || p.y > by)) { // the rounded corners
+    const cx = p.x < lx ? lx : rx, cy = p.y < ty ? ty : by, cr = T.corner - r;
+    const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+    if (d > cr) {
+      const nx = -dx / d, ny = -dy / d;
+      p.x = cx - nx * cr; p.y = cy - ny * cr;
+      onRail(bounce(p, nx, ny, e), cx - nx * (T.corner + 5), cy - ny * (T.corner + 5), 'c');
+    }
+  }
+}
+// Circle against circle. The mallet is driven by its player, so only the puck bounces; the mallet's own
+// movement goes into the puck (a mallet swung through the puck sends it flying).
+function hitMallet(m) {
+  const p = puck, min = MALLET_R + PUCK_R;
+  let dx = p.x - m.x, dy = p.y - m.y, d = Math.hypot(dx, dy);
+  if (d >= min) return;
+  if (d < 1e-4) { dx = m.side ? -1 : 1; dy = 0; d = 1; }
+  const nx = dx / d, ny = dy / d;
+  p.x = m.x + nx * min; p.y = m.y + ny * min;
+  const vn = (p.vx - m.mvx) * nx + (p.vy - m.mvy) * ny;
+  if (vn >= 0) return;
+  const bvx = p.vx, bvy = p.vy;
+  p.vx -= (1 + CFG.malletBounce) * vn * nx; p.vy -= (1 + CFG.malletBounce) * vn * ny;
+  capPuck();
+  onHit(m, -vn, bvx, bvy);
+}
+// The puck is pinned against a rail: the mallet gives way instead of passing through it.
+function unsqueeze(m) {
+  const p = puck, min = MALLET_R + PUCK_R, dx = m.x - p.x, dy = m.y - p.y, d = Math.hypot(dx, dy);
+  if (d >= min - 0.01) return;
+  const nx = d > 1e-4 ? dx / d : (m.side ? 1 : -1), ny = d > 1e-4 ? dy / d : 0;
+  m.x = p.x + nx * min; m.y = p.y + ny * min;
+  keepMallet(m, m.side);
+  const vn = m.vx * nx + m.vy * ny;
+  if (vn < 0) { m.vx -= vn * nx; m.vy -= vn * ny; }
+}
+// A puck crawling on one side for a while drifts gently toward the middle and settles there,
+// within reach of both players, so play never gets stuck.
+function unstick(dt) {
+  const p = puck, sp = Math.hypot(p.vx, p.vy), away = Math.abs(p.x - CX);
+  if (!G.drifting) {
+    G.stuckT = sp < CFG.stuckSpeed && away > 50 ? G.stuckT + dt : 0;
+    if (G.stuckT > CFG.stuckTime) G.drifting = true;
+    return;
+  }
+  if (away < 6 && sp < 12) { G.drifting = false; G.stuckT = 0; return; }
+  const a = CFG.drift * dt;
+  const wx = clamp((CX - p.x) * 1.4, -110, 110), wy = clamp((CY - p.y) * 0.4, -40, 40);
+  p.vx += clamp(wx - p.vx, -a, a); p.vy += clamp(wy - p.vy, -a, a);
+}
+
+function onRail(v, x, y, kind) {
+  if (v < 50) return;
+  railFlash(x, y, kind, clamp(v / 800, 0.3, 1));
+  if (M.mode !== 'demo') Sfx.tink(v / 1000);
+}
+function onHit(m, v, bvx, bvy) {
+  const s = m.side, p = puck, st = M.stats && M.stats[s];
+  G.drifting = false; G.stuckT = 0;
+  m.pulse = Math.max(m.pulse, Math.min(1, v / 600));
+  if (st && (G.lastHit !== s || G.hitT[s] > 0.25)) { // a new touch (not the same push carrying on)
+    st.hits++;
+    if (G.lastHit !== s) { M.rally++; M.bestRally = Math.max(M.bestRally, M.rally); }
+    // A save: the puck was on its way into this player's goal
+    const gx = s ? T.r : T.l;
+    if ((s ? bvx > 200 : bvx < -200) && (s ? p.x > CX : p.x < CX) && Math.abs(crossY(p.x, p.y, bvx, bvy, gx, 2) - CY) < GOAL_HALF) st.saves++;
+  }
+  const sp = Math.hypot(p.vx, p.vy);
+  if (st && sp > st.fastest) st.fastest = sp;
+  G.lastHit = s; G.hitT[s] = 0;
+  if (v > 650) { sparks(p.x - (p.x - m.x) * 0.36, p.y - (p.y - m.y) * 0.36, 8, [M.colors[s], '#ffffff'], 240); ring(p.x, p.y, M.colors[s], 14, 60, 0.3); }
+  if (M.mode === 'demo') return;
+  Sfx.clack(v / 1100);
+  if (v > 250) rumbleSide(s, clamp(v / 1500, 0.1, 0.7), clamp(v / 1000, 0.2, 1), 40 + v * 0.03);
+  if (!isCpu(s) && sp > puckMax() * 0.9 && v > 500) { floater(`${kmh(sp)} km/h!`, p.x, p.y - 34, M.colors[s]); Sfx.rocket(); }
+}
+
+function goal(scorer) {
+  const into = 1 - scorer, p = puck, C = CFG.color;
+  G.sink = { x: p.x, y: p.y, t: 0 };
+  p.on = false; p.vx = p.vy = 0;
+  M.score[scorer]++;
+  M.rally = 0;
+  M.over = M.target > 0 && M.score[scorer] >= M.target;
+  G.phase = 'goal'; G.t = 0; G.scorer = scorer; G.bump[scorer] = 1; G.goalGlow[into] = 1; trailN = 0;
+  const gx = into ? T.r : T.l, dir = into ? -1 : 1;
+  if (M.mode === 'demo') { sparks(gx, CY, 14, [M.colors[scorer], '#ffffff'], 200); return; }
+  confetti(gx, CY, dir, [M.colors[scorer], '#ffffff', C.gold, '#7dff8a', C.title]);
+  ring(gx, CY, M.colors[scorer], 20, 240, 0.8);
+  G.shake = 0.35;
+  Sfx.horn(M.mode === 'two' || scorer === 0);
+  rumbleSide(scorer, 0.5, 0.9, 260);
+  rumbleSide(into, 0.25, 0.2, 120);
+}
+
+function finishMatch(early) {
+  const C = CFG.color, s = M.score, w = s[0] > s[1] ? 0 : s[1] > s[0] ? 1 : -1, R = M.rival;
+  M.winner = w;
+  puck.on = false;
+  let title, sub, color, note = '';
+  if (M.mode === 'cpu') {
+    if (!early && !M.counted) { // a finished match (first to 5, 7 or 10) counts once; free play never does
+      M.counted = true;
+      if (w === 0) { record.w++; record.beat[R.name] = (Number(record.beat[R.name]) || 0) + 1; } else record.l++;
+      save(KEY + 'record', JSON.stringify(record));
+      if (w === 0) zuzuScore(1); // one match won for whoever is playing
+    }
+    title = w === 0 ? 'You win!' : w === 1 ? `${R.name} wins` : "It's a draw!";
+    color = w === 0 ? C.gold : w === 1 ? R.color : C.warn;
+    sub = early ? `Free play against ${R.name}  ·  ${DIFF_LABEL[M.diff]}`
+      : w === 0 ? `You beat ${R.name} on ${DIFF_LABEL[M.diff]}!` : `Well played! Have another go?`;
+    if (!early) {
+      const n = Number(record.beat[R.name]) || 0;
+      note = n ? `Wins against ${R.name}: ${n}   ·   all wins: ${record.w}` : `Won ${record.w}   ·   lost ${record.l}`;
+    }
+  } else {
+    title = w < 0 ? "It's a draw!" : `Player ${w + 1} wins!`;
+    color = w < 0 ? C.warn : M.colors[w];
+    sub = early ? `Free play  ·  ${SPEED_LABEL[M.diff]} puck` : `First to ${M.target}  ·  ${SPEED_LABEL[M.diff]} puck`;
+  }
+  resultInfo = { title, sub, color, note, early };
+  const happy = M.mode === 'two' ? w >= 0 : w === 0;
+  Sfx.finish(happy || w < 0);
+  if (happy) { const x = w ? W - 170 : 170; fireworks(x, 190, 70); }
+  setState('result');
+}
+
+// ============================================================
+// The CPU player (it also plays both sides of the rally behind the menus)
+// ============================================================
+// It thinks as if it defends the right-hand goal; on the left everything is mirrored across the centre line.
+// It decides every `react` seconds (attack, block or wait), and steers its mallet every frame.
+function makeBrain(side) { return { side, mode: 'home', wander: 0, hy: CY, think: 0, rest: 0, strikeT: 0, aimX: T.l, aimY: CY, whiff: 0, errY: 0, bx: 0, by: CY, tx: 0, ty: CY, fast: false }; }
+function pickAim(B, D, R) {
+  // Aim for the open side of the goal: away from the other mallet (a smart CPU does this more often)
+  const other = mallets[1 - B.side], oy = other.y;
+  let gy = CY + rand(-0.55, 0.55) * GOAL_HALF;
+  if (Math.random() < D.smart) gy = CY + (oy > CY ? -1 : 1) * rand(0.35, 0.7) * GOAL_HALF;
+  if (Math.random() < R.bank * D.bank) gy = bankAim(gy, Math.random() < 0.5);
+  B.aimX = T.l - 30; B.aimY = gy + gauss() * D.aim;
+  B.whiff = Math.random() < D.miss ? (Math.random() < 0.5 ? -1 : 1) : 0;
+}
+const AIM_TMP = { x: 0, y: 0 }, AHEAD = { x: 0, y: 0 };
+// Where the puck will be in t seconds, bouncing off the rails (in the CPU's local coordinates)
+function puckAhead(px, py, vx, vy, t, out) {
+  const lo = T.t + PUCK_R, hi = T.b - PUCK_R, xl = T.l + PUCK_R, xh = T.r - PUCK_R;
+  let x = px + vx * t, y = py + vy * t;
+  if (y < lo) y = 2 * lo - y; else if (y > hi) y = 2 * hi - y;
+  if (x > xh) x = 2 * xh - x; else if (x < xl) x = 2 * xl - x;
+  out.x = clamp(x, xl, xh); out.y = clamp(y, lo, hi);
+  return out;
+}
+function cpuThink(m, B, D, R, dt) {
+  const mir = B.side === 0, lx = x => (mir ? 2 * CX - x : x);   // lx() turns world x into "local" x and back
+  const p = puck, live = p.on && G.phase === 'play';
+  const px = lx(p.x), py = p.y, pvx = mir ? -p.vx : p.vx, pvy = p.vy, mx = lx(m.x), my = m.y;
+  const sp = Math.hypot(pvx, pvy), reach = MALLET_R + PUCK_R;
+  B.think -= dt; B.rest -= dt;
+  if (B.think <= 0) {
+    B.think = D.react * rand(0.7, 1.3);
+    let mode = 'home';
+    if (live) {
+      if (pvx > 80 && sp > D.counter && px < mx + reach) mode = 'block';    // coming at the goal too fast to hit back
+      else if (px > CX - 2 && B.rest <= 0) mode = 'attack';                 // in our half: go and hit it
+      else if (pvx > 60) mode = 'block';
+    }
+    if (mode !== B.mode) {
+      if (mode === 'attack') pickAim(B, D, R);
+      B.mode = mode; B.strikeT = 0; B.wander = gauss() * D.wander;
+      // Blocking: usually close to the right spot; now and then it misreads the shot and goes the wrong way
+      // (a bank shot it can't see coming is misread more often)
+      const lapse = D.lapse * (mode === 'block' && railBounces(px, py, pvx, pvy, T.r - D.blockX) > D.predict ? 1.7 : 1);
+      B.errY = Math.random() < lapse ? (Math.random() < 0.5 ? -1 : 1) * (MALLET_R + PUCK_R + rand(6, 30)) : gauss() * D.blockErr;
+    }
+    B.hy = CY + (live ? (py - CY) * D.follow + B.wander : 0);     // where it waits, until it next thinks
+    if (mode === 'block') {
+      B.bx = T.r - D.blockX;
+      B.by = clamp(crossY(px, py, pvx, pvy, B.bx, D.predict) + B.errY, CY - GOAL_HALF - 14, CY + GOAL_HALF + 14);
+    }
+  }
+  let tx, ty, fast = false;
+  if (B.mode === 'attack' && live) {
+    // Line up behind the puck (where it will be when the mallet gets there), then drive through it toward the aim point
+    let lead = 0;
+    for (let i = 0; i < 2; i++) { puckAhead(px, py, pvx, pvy, lead, AHEAD); lead = clamp(Math.hypot(AHEAD.x - mx, AHEAD.y - my) / D.speed, 0, 0.45); }
+    puckAhead(px, py, pvx, pvy, lead, AHEAD);
+    const qx = Math.max(AHEAD.x, CX), qy = AHEAD.y;
+    let ux = B.aimX - qx, uy = B.aimY - qy;
+    const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    if (B.strikeT > 0) {
+      B.strikeT += dt; fast = true;
+      const off = B.whiff * reach * 0.75;
+      tx = qx + ux * 70 - uy * off; ty = qy + uy * 70 + ux * off;
+      if (B.strikeT > 0.42 || px < CX - 10 || (pvx < -220 && B.strikeT > 0.06)) { // done (or missed): back off for a moment
+        B.mode = 'home'; B.strikeT = 0; B.rest = D.rest * rand(0.6, 1.4); B.think = D.react * rand(0.5, 1);
+      }
+    } else {
+      const bx = qx - ux * (reach + 8), by = qy - uy * (reach + 8);
+      const ahead = (mx - qx) * ux + (my - qy) * uy;   // > 0: the mallet is on the wrong side of the puck
+      if (ahead > -reach * 0.5) { // go round the puck, not through it
+        const sx = -uy, sy = ux, side = (mx - qx) * sx + (my - qy) * sy >= 0 ? 1 : -1;
+        tx = qx + sx * side * (reach + 16) - ux * reach * 0.7; ty = qy + sy * side * (reach + 16) - uy * reach * 0.7;
+      } else { tx = bx; ty = by; }
+      AIM_TMP.x = lx(bx); AIM_TMP.y = by; keepMallet(AIM_TMP, B.side); // as close as the rails allow
+      if (ahead <= -reach * 0.5 && Math.hypot(lx(AIM_TMP.x) - mx, AIM_TMP.y - my) < 16 + D.sloppy + sp * 0.03) B.strikeT = 1e-3;
+    }
+  } else if (B.mode === 'block' && live) { tx = B.bx; ty = B.by; fast = true; }
+  else { tx = T.r - D.homeX - R.push; ty = B.hy; } // wait in front of the goal
+  B.tx = lx(tx); B.ty = ty; B.fast = fast;
+}
+function steer(m, B, D, dt) {
+  const dx = B.tx - m.x, dy = B.ty - m.y, d = Math.hypot(dx, dy);
+  const top = D.speed * (B.fast ? 1 : 0.75);
+  const want = B.mode === 'attack' && B.strikeT > 0 ? top : Math.min(top, d * (B.fast ? 14 : 6));
+  const vx = d > 0.5 ? (dx / d) * want : 0, vy = d > 0.5 ? (dy / d) * want : 0;
+  const ax = vx - m.vx, ay = vy - m.vy, al = Math.hypot(ax, ay), lim = D.accel * dt;
+  if (al > lim) { m.vx += (ax / al) * lim; m.vy += (ay / al) * lim; } else { m.vx = vx; m.vy = vy; }
+}
+
+// ============================================================
+// You (and in 2 players, both of you)
+// ============================================================
+const FOLLOW = { x: 0, y: 0 };
+function humanControl(m, dt) {
+  const s = m.side, I = Input, inp = sideInput(s);
+  let f = null; // the newest finger in this player's half drives the mallet
+  for (const v of I.fingers.values()) if (!v.btn && v.side === s && (!f || v.t > f.t)) f = v;
+  if (f) m.ctl = 'touch';
+  else if (I.mouse.moved && mouseSideNow() === s) m.ctl = 'mouse';
+  else if (inp.src) m.ctl = inp.src;
+  else if (m.ctl === 'touch') m.ctl = 'kb';
+  if (m.ctl === 'touch' || m.ctl === 'mouse') { // follow the pointer, at a speed limit (so it can't teleport)
+    const c = FOLLOW, ahead = f ? CFG.touchAhead : 0;
+    c.x = (f ? f.x : I.mouse.x) + (s ? -ahead : ahead); c.y = f ? f.y - 8 : I.mouse.y;
+    keepMallet(c, s);
+    const dx = c.x - m.x, dy = c.y - m.y, d = Math.hypot(dx, dy);
+    const v = Math.min(CFG.pointerSpeed, puckMax() * CFG.outrun, d / Math.max(dt, 1 / 240));
+    m.vx = d > 0.01 ? (dx / d) * v : 0; m.vy = d > 0.01 ? (dy / d) * v : 0;
+  } else { // keys or stick: a speed, with quick acceleration
+    const pad = m.ctl === 'pad', top = Math.min(pad ? CFG.stickSpeed : CFG.keySpeed, puckMax() * CFG.outrun);
+    const wx = inp.x * top, wy = inp.y * top;
+    const ax = wx - m.vx, ay = wy - m.vy, al = Math.hypot(ax, ay);
+    const lim = (inp.src ? (pad ? CFG.stickAccel : CFG.keyAccel) : CFG.stopAccel) * dt;
+    if (al > lim) { m.vx += (ax / al) * lim; m.vy += (ay / al) * lim; } else { m.vx = wx; m.vy = wy; }
+  }
+}
+
+// One frame of the table: both mallets, the puck, goals and serves
+function stepGame(dt) {
+  G.t += dt; G.serveT += dt;
+  G.hitT[0] += dt; G.hitT[1] += dt;
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt);
+  for (let s = 0; s < 2; s++) {
+    G.bump[s] = Math.max(0, G.bump[s] - dt * 2.5);
+    G.goalGlow[s] = Math.max(0, G.goalGlow[s] - dt * 0.6);
+    const m = mallets[s];
+    m.pulse = Math.max(0, m.pulse - dt * 3);
+    if (isCpu(s)) { const B = brains[s], D = cpuDiff(); cpuThink(m, B, D, cpuStyle(s), dt); steer(m, B, D, dt); }
+    else humanControl(m, dt);
+  }
+  physics(dt);
+  for (const m of mallets) { m.vx = m.mvx; m.vy = m.mvy; }
+  if (G.sink && (G.sink.t += dt) > 0.4) G.sink = null;
+  if (G.phase === 'intro') { if (G.t >= CFG.introTime) serve(G.serveTo); }
+  else if (G.phase === 'play') { unstick(dt); trailPush(puck.x, puck.y); }
+  else if (G.phase === 'goal' && G.t >= (M.mode === 'demo' ? 1.1 : CFG.goalPause)) {
+    if (M.over) finishMatch(false); else serve(1 - G.scorer);
+  }
+}
+
+// ============================================================
+// Effects: sparks, confetti, rail flashes, rings and floating words
+// ============================================================
+const parts = new Pool(LOW_RES ? 180 : 360, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0 }));
+const flashes = new Pool(12, () => ({ x: 0, y: 0, t: 0, k: 1, kind: 'h' }));
+const rings = new Pool(10, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+const floaters = new Pool(4, () => ({ x: 0, y: 0, t: 0, text: '', color: '#fff' }));
+const shells = [];
+function sparks(x, y, n, cols, speed = 260) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.25, 0.55), max: 0.55, color: cols[i % cols.length], size: rand(2, 3.5), g: 0 });
+  }
+}
+function confetti(x, y, dir, cols) {
+  for (let i = 0; i < (LOW_RES ? 50 : 90); i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(-1.2, 1.2), s = rand(180, 620);
+    Object.assign(p, { x, y: y + rand(-GOAL_HALF, GOAL_HALF) * 0.8, vx: Math.cos(a) * s * dir, vy: Math.sin(a) * s - 120,
+      life: rand(0.9, 1.7), max: 1.7, color: cols[i % cols.length], size: rand(3, 6), g: 300 });
+  }
+}
+function shell(x, y, color) {
+  for (let i = 0; i < 34; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = (i / 34) * TAU + rand(-0.08, 0.08), s = rand(95, 165);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.4), max: 1.4, color: i % 5 ? color : '#ffffff', size: rand(2, 3.2), g: 70 });
+  }
+}
+function fireworks(x, y, spread = 150) {
+  const cols = [CFG.color.gold, '#ff7ad9', CFG.color.left, '#c6f86b', '#b98cff'];
+  for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 60, W - 60), y: clamp(y + rand(-90, 60), 50, H - 120), t: i * 0.28, c: cols[(i + ((Math.random() * 5) | 0)) % 5] });
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function railFlash(x, y, kind, k) { const o = flashes.get(); if (o) Object.assign(o, { x, y, kind, k, t: 1 }); }
+function floater(text, x, y, color) { const o = floaters.get(); if (o) Object.assign(o, { text, x: clamp(x, 90, W - 90), y: clamp(y, T.t + 30, T.b - 20), color, t: 0 }); }
+function clearFx() { parts.clear(); flashes.clear(); rings.clear(); floaters.clear(); shells.length = 0; }
+function updateFx(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    s.t -= dt;
+    if (s.t <= 0) { shell(s.x, s.y, s.c); shells.splice(i, 1); }
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 1.2; p.vy *= 1 - dt * 1.2;
+  }
+  for (const f of flashes.items) if (f.active && (f.t -= dt * 2.6) <= 0) f.active = false;
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+  for (const f of floaters.items) if (f.active && (f.t += dt) >= 1.1) f.active = false;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+const targetLabel = t => (t ? `First to ${t}` : 'Free play');
+const targetHint = t => (t ? `The first to score ${t} goals wins.` : 'No score limit: just play, for as long as you like.');
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Clacks, horns and the table\'s hum on or off.' }; }
+function titleItems() {
+  return [
+    { id: 'cpu', label: 'Play vs CPU', hint: record.w + record.l ? `You against a CPU opponent. Won ${record.w}, lost ${record.l}.` : 'You against a CPU opponent: Shubu, Tuktuk, Aryan or Comet.' },
+    { id: 'two', label: '2 Players', hint: 'Two players on one device: controllers, keyboard, mouse or touch.' },
+    { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function setupItems() {
+  const R = RIVALS[rivalIdx];
+  return [
+    { id: 'start', label: 'Play!', hint: `${targetLabel(target)}: you against ${R.name} on ${DIFF_LABEL[diff]}.` },
+    { id: 'rival', label: 'Opponent', value: R.name, cycle: d => { rivalIdx = (rivalIdx + d + RIVALS.length) % RIVALS.length; save(KEY + 'rival', rivalIdx); }, hint: R.blurb },
+    { id: 'diff', label: 'Difficulty', value: DIFF_LABEL[diff], cycle: d => { diff = cycle(DIFFS, diff, d); save(KEY + 'diff', diff); }, hint: DIFF[diff].sub },
+    { id: 'target', label: 'Match', value: targetLabel(target), cycle: d => { target = cycle(TARGETS, target, d); save(KEY + 'target', target); }, hint: targetHint(target) },
+    { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
+  ];
+}
+function setup2Items() {
+  return [
+    { id: 'start', label: 'Play!', hint: 'Player 1 on the left against Player 2 on the right.' },
+    { id: 'target', label: 'Match', value: targetLabel(target), cycle: d => { target = cycle(TARGETS, target, d); save(KEY + 'target', target); }, hint: targetHint(target) },
+    { id: 'speed', label: 'Puck speed', value: SPEED_LABEL[speed2], cycle: d => { speed2 = cycle(DIFFS, speed2, d); save(KEY + 'speed2', speed2); },
+      hint: { easy: 'A calm puck: good for younger players.', normal: 'A quicker puck.', hard: 'A lightning-fast puck.' }[speed2] },
+    { id: 'mouse', label: 'Mouse', value: mouseSide ? 'Right' : 'Left', cycle: () => { mouseSide = 1 - mouseSide; save(KEY + 'mouse2', mouseSide); }, hint: 'Which player the mouse moves.' },
+    { id: 'pad', label: 'One controller', value: padSide ? 'Right' : 'Left', cycle: () => { padSide = 1 - padSide; save(KEY + 'pad2', padSide); },
+      hint: 'Which player a single controller moves. With two, controller 1 is left, 2 is right.' },
+    { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
+  ];
+}
+function pauseItems() {
+  const items = [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: 'Restart match' }];
+  if (!M.target) items.push({ id: 'end', label: 'End match' });
+  items.push(soundItem(), { id: 'quit', label: 'Quit to menu' });
+  return items;
+}
+function resultItems() {
+  return [{ id: 'again', label: 'Rematch' }, { id: 'setup', label: M.mode === 'cpu' ? 'Change opponent' : 'Change settings' }, { id: 'menu', label: 'Main menu' }];
+}
+
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  switch (state) {
+    case 'title': {
+      stepGame(dt);
+      const id = menuInput(titleItems());
+      if (id === 'cpu') setState('setup');
+      else if (id === 'two') setState('setup2');
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      stepGame(dt);
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 2; Sfx.blip(); }
+      break;
+    case 'setup': case 'setup2': {
+      stepGame(dt);
+      const from = state === 'setup' ? 'cpu' : 'two';
+      if (Input.back) { toTitle(from); Sfx.blip(); break; }
+      const id = menuInput(state === 'setup' ? setupItems() : setup2Items());
+      if (id === 'start') startMatch(from);
+      else if (id === 'back') toTitle(from);
+      break;
+    }
+    case 'play': {
+      let p = Input.pause;
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) p = true;
+        else if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+      }
+      if (p) { pauseGame(); break; }
+      stepGame(dt);
+      break;
+    }
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 8))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') startMatch(M.mode);
+      else if (id === 'end') finishMatch(true);
+      else if (id === 'quit') toTitle(M.mode);
+      break;
+    }
+    case 'result':
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'again') startMatch(M.mode);
+        else if (id === 'setup') { const s = M.mode === 'cpu' ? 'setup' : 'setup2'; toTitle(); setState(s); }
+        else if (id === 'menu' || Input.back) toTitle(M.mode);
+      }
+      break;
+  }
+  Sfx.ambience(state === 'play');
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the table
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function bigText(s, x, y, size, color) { // the big words: dark outline, glow and fill
+  const a = ctx.globalAlpha;
+  ctx.font = `900 ${size}px ${SANS}`; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.85; ctx.strokeStyle = '#05070f'; ctx.lineWidth = size * 0.16; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.3; ctx.strokeStyle = color; ctx.lineWidth = size * 0.2; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function drawSprite(a, x, y, k = 1) { const s = a.s * k; ctx.drawImage(a.c, x - s / 2, y - s / 2, s, s); }
+
+// ============================================================
+// Rendering: the table
+// ============================================================
+function drawTable(menus) {
+  const C = CFG.color, sh = G.shake > 0 ? G.shake * 14 : 0;
+  ctx.save();
+  if (sh) ctx.translate(rand(-sh, sh), rand(-sh, sh) * 0.6);
+  ctx.drawImage(tableArt().c, 0, 0, W, H);
+  // A goal mouth lights up when the puck goes in
+  for (const s of [0, 1]) {
+    const k = G.goalGlow[s];
+    if (k < 0.02) continue;
+    const col = M.colors[s], x = s ? T.r : T.l - GOAL_DEPTH;
+    ctx.globalAlpha = k * 0.55; ctx.fillStyle = col; ctx.fillRect(x, CY - GOAL_HALF, GOAL_DEPTH, GOAL_HALF * 2);
+    ctx.globalAlpha = k; slotPath(ctx, s); ctx.lineJoin = 'round'; glowStroke(col, 4);
+    ctx.globalAlpha = 1;
+  }
+  // Rail lights where the puck just hit
+  ctx.lineCap = 'round';
+  for (const f of flashes.items) {
+    if (!f.active) continue;
+    ctx.globalAlpha = clamp(f.t, 0, 1) * f.k;
+    ctx.beginPath();
+    if (f.kind === 'h') { ctx.moveTo(f.x - 44, f.y); ctx.lineTo(f.x + 44, f.y); }
+    else if (f.kind === 'v') { ctx.moveTo(f.x, f.y - 44); ctx.lineTo(f.x, f.y + 44); }
+    else { ctx.arc(f.x, f.y, 10, 0, TAU); }
+    glowStroke('#e9eeff', 4);
+    ctx.globalAlpha *= 0.6; glowStroke(C.rail, 9);
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  // Fingers driving the mallets (touch)
+  if (!menus) {
+    for (const f of Input.fingers.values()) {
+      if (f.btn) continue;
+      ctx.globalAlpha = 0.28; ctx.beginPath(); ctx.arc(f.x, f.y, 24, 0, TAU); glowStroke(M.colors[f.side] || C.text, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  drawPuck();
+  for (const m of mallets) drawMallet(m);
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.globalAlpha = (1 - k) * 0.8; ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * ease(k), 0, TAU); glowStroke(r.color, 2.5);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+function drawMallet(m) {
+  const col = M.colors[m.side];
+  ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(m.x + 4, m.y + 6, MALLET_R - 2, 0, TAU); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1;
+  drawSprite(malletArt(col), m.x, m.y);
+  if (m.pulse > 0.05) { ctx.globalAlpha = m.pulse; ctx.beginPath(); ctx.arc(m.x, m.y, MALLET_R + 4 + (1 - m.pulse) * 10, 0, TAU); glowStroke(col, 2); ctx.globalAlpha = 1; }
+}
+function drawPuck() {
+  const p = puck, C = CFG.color;
+  if (G.sink) { // sliding into the goal
+    const k = 1 - G.sink.t / 0.4;
+    ctx.globalAlpha = clamp(k, 0, 1); drawSprite(puckArt(), G.sink.x, G.sink.y, 0.7 + 0.3 * k); ctx.globalAlpha = 1;
+  }
+  if (!p.on) return;
+  // The motion trail, in the colour of whoever hit it last
+  if (trailN > 2) {
+    const col = G.lastHit >= 0 ? M.colors[G.lastHit] : C.puckRim, sp = Math.hypot(p.vx, p.vy), k = clamp((sp - 120) / 600, 0, 1);
+    if (k > 0) {
+      ctx.lineCap = 'round'; ctx.strokeStyle = col;
+      for (let i = 1; i < trailN; i++) {
+        const a = trailAt(i - 1), b = trailAt(i), f = i / trailN;
+        ctx.globalAlpha = f * 0.45 * k; ctx.lineWidth = PUCK_R * 1.7 * f;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+    }
+  }
+  ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(p.x + 3, p.y + 4, PUCK_R - 1, 0, TAU); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1;
+  if (G.serveT < 0.5) { // dropped onto the table: a quick shrink and a ring
+    const k = ease(G.serveT / 0.5);
+    ctx.globalAlpha = 0.3 + 0.7 * k; drawSprite(puckArt(), p.x, p.y, 1 + (1 - k) * 0.7);
+    ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.arc(p.x, p.y, PUCK_R + 6 + k * 34, 0, TAU); glowStroke(C.puckRim, 2);
+    ctx.globalAlpha = 1;
+  } else drawSprite(puckArt(), p.x, p.y);
+}
+
+// ============================================================
+// Rendering: HUD, messages and celebrations
+// ============================================================
+function controlHint() {
+  switch (Input.device) {
+    case 'pad': return 'Move your mallet with the left stick';
+    case 'mouse': return 'Move the mouse to move your mallet';
+    case 'touch': return 'Drag anywhere to move your mallet';
+    default: return 'Move your mallet with W A S D or the arrow keys';
+  }
+}
+function drawHUD() {
+  const C = CFG.color, pw = 430, px = W / 2 - pw / 2;
+  rrPath(px, 12, pw, 60, 16); ctx.fillStyle = 'rgba(6,8,20,0.8)'; ctx.fill();
+  ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'middle';
+  for (const s of [0, 1]) {
+    const k = 1 + ease(G.bump[s]) * 0.45;
+    ctx.save(); ctx.translate(W / 2 + (s ? 42 : -42), 43); ctx.scale(k, k);
+    ctx.textAlign = 'center'; glowText(String(M.score[s]), 0, 1, `800 34px ${MONO}`, M.colors[s]);
+    ctx.restore();
+    ctx.textAlign = s ? 'left' : 'right';
+    text(M.names[s].toUpperCase(), W / 2 + (s ? 84 : -84), 43, `800 16px ${SANS}`, M.colors[s]);
+  }
+  ctx.textAlign = 'center'; text('–', W / 2, 42, `800 26px ${MONO}`, C.faint);
+  ctx.textAlign = 'left';
+  text(M.target ? `FIRST TO ${M.target}` : 'FREE PLAY', 22, 31, `800 14px ${SANS}`, C.dim);
+  text(M.mode === 'cpu' ? `${DIFF_LABEL[M.diff]}` : `${SPEED_LABEL[M.diff]} puck`, 22, 53, `600 14px ${SANS}`, C.faint);
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+}
+function drawIntro() {
+  if (G.phase !== 'intro') return;
+  const C = CFG.color, a = clamp(Math.min(G.t * 4, (CFG.introTime - G.t) * 4), 0, 1);
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const two = M.mode === 'two', h = two ? 104 : 150, y = CY - h / 2;
+  rrPath(W / 2 - 230, y, 460, h, 22); ctx.fillStyle = 'rgba(6,9,22,0.86)'; ctx.fill();
+  glowStroke(C.title, 1.4);
+  glowText(targetLabel(M.target).toUpperCase(), W / 2, y + 36, `800 32px ${SANS}`, C.title);
+  if (!two) {
+    text(`You vs ${M.rival.name}   ·   ${DIFF_LABEL[M.diff]}`, W / 2, y + 74, `600 16px ${SANS}`, C.text);
+    text(controlHint(), W / 2, y + 102, `600 14px ${SANS}`, C.warn);
+    text('Score in the goal on the right →', W / 2, y + 126, `600 14px ${SANS}`, C.dim);
+  } else {
+    text('Player 1 on the left, Player 2 on the right', W / 2, y + 74, `600 15px ${SANS}`, C.text);
+    for (const s of [0, 1]) { // what moves each mallet, in its own half
+      const x = s ? (CX + T.r) / 2 : (T.l + CX) / 2, list = sideDevices(s);
+      text(s ? 'PLAYER 2' : 'PLAYER 1', x, CY + 84, `800 14px ${SANS}`, M.colors[s]);
+      text(list.map(d => d[0]).join('  ·  '), x, CY + 108, `600 13px ${SANS}`, C.text);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawGoalText() {
+  if (G.phase !== 'goal' || state === 'result') return;
+  const C = CFG.color, t = G.t, s = G.scorer, col = M.colors[s];
+  const pop = t < 0.2 ? 0.4 + 0.75 * ease(t / 0.2) : 1.15 - 0.15 * Math.min(1, (t - 0.2) * 4);
+  ctx.globalAlpha = clamp(Math.min(t * 8, (CFG.goalPause - t) * 4 + (M.over ? 1 : 0)), 0, 1);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.save(); ctx.translate(W / 2, CY - 26); ctx.scale(pop, pop); bigText('GOAL!', 0, 0, 100, col); ctx.restore();
+  const who = M.mode === 'cpu' ? (s === 0 ? 'You score!' : `${M.rival.name} scores`) : `Player ${s + 1} scores!`;
+  shadowText(who, W / 2, CY + 46, `800 24px ${SANS}`, C.text);
+  const top = Math.max(M.score[0], M.score[1]);
+  const extra = M.over ? "That's the match!" : M.target && top === M.target - 1 ? 'Match point!' : '';
+  if (extra) shadowText(extra, W / 2, CY + 80, `800 18px ${SANS}`, C.gold);
+  ctx.globalAlpha = 1;
+}
+function drawFloaters() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters.items) {
+    if (!f.active) continue;
+    ctx.globalAlpha = clamp(Math.min(f.t * 8, (1.1 - f.t) * 3), 0, 1);
+    shadowText(f.text, f.x, f.y - f.t * 30, `800 18px ${SANS}`, f.color);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParts() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.76, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 520);
+  shade.addColorStop(0, 'rgba(4,5,14,0.88)'); shade.addColorStop(1, 'rgba(4,5,14,0.5)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 62px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON HOCKEY', W / 2, 64);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON HOCKEY', W / 2, 64);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON HOCKEY', W / 2, 64);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('glowing air hockey for one or two players', W / 2, 106);
+  return L;
+}
+function drawTitle() {
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 164, gap = 44;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, n = Input.pads.length;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Won ${record.w}  ·  Lost ${record.l}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  overlay(0.92);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 38, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Move your mallet', 'Left stick or D-pad', 'W A S D or arrows', 'Move the mouse', 'Drag your finger'],
+    ['Pause', N.start, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+    ['Menus', `D-pad, ${N.a} choose, ${N.b} back`, 'Arrows, Enter, Esc', 'Click', 'Tap'],
+  ];
+  const cx = [190, 206, 398, 562, 724], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 66, (cx[active + 2] || 870) - cx[active + 1] - 4, 124, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 82, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 108 + i * 23;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 14px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 206, W - 120, 1);
+  // Two players
+  ctx.textAlign = 'center';
+  text('TWO PLAYERS ON ONE DEVICE', W / 2, 226, `800 11px ${SANS}`, C.faint);
+  const two = [
+    ['PLAYER 1 · LEFT', C.left, ['W A S D', 'Controller 1', 'The mouse (you can switch it)', 'Touch: the left half of the screen']],
+    ['PLAYER 2 · RIGHT', C.right, ['Arrow keys', 'Controller 2 (or a single controller)', '', 'Touch: the right half of the screen']],
+  ];
+  two.forEach(([h, col, lines], i) => {
+    const x = i ? 540 : 150;
+    ctx.textAlign = 'left';
+    text(h, x, 252, `800 13px ${SANS}`, col);
+    lines.filter(Boolean).forEach((s, j) => text(s, x, 274 + j * 20, `500 14px ${SANS}`, C.text));
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 360, W - 120, 1);
+  const col = (title, x, lines) => {
+    ctx.textAlign = 'left';
+    text(title, x, 380, `800 11px ${SANS}`, C.faint);
+    lines.forEach((s, i) => text(s, x, 402 + i * 21, `500 14px ${SANS}`, C.text));
+  };
+  col('SCORING', 70, ['Get the puck into the glowing goal', 'on the other side. Each mallet stays', 'in its own half of the table.']);
+  col('HITTING', 370, ['A moving mallet hits harder:', 'swing right through the puck.', 'Bounce it off the rails, too!']);
+  col('DEFENDING', 660, ['Stay between the puck and', 'your goal. After a goal, the', 'puck goes to who let it in.']);
+  ctx.textAlign = 'center';
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 24, `600 13px ${SANS}`, C.dim);
+}
+
+function drawSetup() {
+  overlay(0.9);
+  const C = CFG.color, items = setupItems(), R = RIVALS[rivalIdx];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PLAY VS CPU', W / 2, 54, `800 42px ${SANS}`, C.title);
+  drawSprite(malletArt(C.left), W / 2 - 170, 116, 0.9);
+  drawSprite(malletArt(R.color), W / 2 + 170, 116, 0.9);
+  text('You', W / 2 - 92, 116, `800 22px ${SANS}`, C.left);
+  text('vs', W / 2, 116, `600 15px ${SANS}`, C.dim);
+  text(R.name, W / 2 + 92, 116, `800 22px ${SANS}`, R.color);
+  const y0 = 182, gap = 50;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+}
+
+function sidePanel(s, x, y, w, h) {
+  const C = CFG.color, col = s ? C.right : C.left;
+  rrPath(x, y, w, h, 18); ctx.fillStyle = 'rgba(6,8,20,0.82)'; ctx.fill();
+  ctx.globalAlpha = 0.6; glowStroke(col, 1.2); ctx.globalAlpha = 1;
+  ctx.textAlign = 'center';
+  drawSprite(malletArt(col), x + w / 2, y + 46, 0.85);
+  text(s ? 'PLAYER 2 · RIGHT' : 'PLAYER 1 · LEFT', x + w / 2, y + 96, `800 14px ${SANS}`, col);
+  sideDevices(s).forEach(([label, ready], i) => text(label, x + w / 2, y + 130 + i * 28, `600 15px ${SANS}`, ready ? C.text : C.faint));
+}
+function drawSetup2() {
+  overlay(0.9);
+  const C = CFG.color, items = setup2Items();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('2 PLAYERS', W / 2, 54, `800 42px ${SANS}`, C.title);
+  text('Two players on one device. Each mallet stays in its own half.', W / 2, 96, `500 14px ${SANS}`, C.dim);
+  sidePanel(0, 28, 136, 244, 268);
+  sidePanel(1, W - 272, 136, 244, 268);
+  const y0 = 152, gap = 46;
+  drawMenu(items, y0, true, gap, 352);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 6, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 30, `500 12px ${SANS}`, C.faint);
+}
+
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems();
+  card(W / 2 - 240, 78, 480, 388);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 132, `800 46px ${SANS}`, C.text);
+  const what = M.mode === 'cpu' ? `You ${M.score[0]} – ${M.score[1]} ${M.rival.name}   ·   ${DIFF_LABEL[M.diff]}`
+    : `Player 1 ${M.score[0]} – ${M.score[1]} Player 2`;
+  text(what, W / 2, 174, `600 15px ${SANS}`, C.dim);
+  drawMenu(items, items.length > 4 ? 222 : 230, true, items.length > 4 ? 44 : 50);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 444, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawResult() {
+  overlay(Math.min(0.62, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems();
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 270, 46, 540, 470, r.color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(r.title, W / 2, 94, `800 42px ${SANS}`, r.color);
+  text(r.sub, W / 2, 132, `600 16px ${SANS}`, C.text);
+  for (const s of [0, 1]) {
+    const x = W / 2 + (s ? 110 : -110);
+    glowText(String(M.score[s]), x, 180, `800 52px ${MONO}`, M.colors[s]);
+    text(M.names[s], x, 218, `700 15px ${SANS}`, C.dim);
+  }
+  text('–', W / 2, 180, `800 40px ${MONO}`, C.faint);
+  const S = M.stats, rows = [
+    ['Fastest shot', `${kmh(S[0].fastest)} km/h`, `${kmh(S[1].fastest)} km/h`],
+    ['Saves', `${S[0].saves}`, `${S[1].saves}`],
+    ['Hits', `${S[0].hits}`, `${S[1].hits}`],
+  ];
+  rows.forEach((row, i) => {
+    const y = 252 + i * 24;
+    text(row[0], W / 2, y, `600 13px ${SANS}`, C.faint);
+    text(row[1], W / 2 - 110, y, `700 15px ${MONO}`, C.text);
+    text(row[2], W / 2 + 110, y, `700 15px ${MONO}`, C.text);
+  });
+  text(`Longest rally: ${plural(M.bestRally, 'hit')}`, W / 2, 330, `600 14px ${SANS}`, C.warn);
+  if (r.note) text(r.note, W / 2, 353, `500 13px ${SANS}`, C.dim);
+  drawMenu(items, 396, stateT > 0.8, 42);
+  ctx.globalAlpha = 1;
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? H - 44 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60, cursor = '';
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  const menus = state === 'title' || state === 'howto' || state === 'setup' || state === 'setup2';
+  drawTable(menus);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'setup') drawSetup();
+  else if (state === 'setup2') drawSetup2();
+  else {
+    drawHUD();
+    drawFloaters();
+    drawIntro();
+    drawGoalText();
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawParts();
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+  // The mouse pointer hides over the table while your mallet follows it
+  const want = state === 'play' && Input.device === 'mouse' ? 'none' : '';
+  if (want !== cursor) { cursor = want; canvas.style.cursor = want; }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+startDemo();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-hockey', title: 'Neon Hockey', label: 'Wins', kind: 'total', color: '#ff3d33' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

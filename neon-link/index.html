@@ -1,0 +1,2429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Link</title>
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const LOW_RES = QS.has('low');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-link-';                     // prefix for everything saved in the browser
+
+// Board sizes. Each has its own name and LEVELS puzzles. pairs: how many pairs of dots the first
+// and the last puzzle of the size have (fewer pairs make longer, twistier paths, so later ones are harder).
+const SIZES = [
+  { n: 5, name: "Shubu's Garden",  pairs: [5, 4],  blurb: 'The smallest boards: a gentle start for little hands.' },
+  { n: 6, name: "Tuktuk's Pond",   pairs: [6, 5],  blurb: 'A little bigger, still nice and relaxed.' },
+  { n: 7, name: "Aryan's Orchard", pairs: [8, 6],  blurb: 'Longer paths that wind around each other.' },
+  { n: 8, name: 'Firefly Park',    pairs: [9, 7],  blurb: 'Big boards with long, twisting paths.' },
+  { n: 9, name: 'Starlight Field', pairs: [11, 8], blurb: 'The biggest boards, for a long, calm think.' },
+];
+const LEVELS = 40;                            // puzzles in each size
+const OPEN_AHEAD = 3;                         // how many unsolved puzzles are open at once in each size
+const MAX_CELL = 92;                          // board squares never grow bigger than this
+const BOARD_MAX = 520;                        // the board fits in a square this big, in the middle of the screen
+
+const CFG = {
+  solverBudget: 6000,   // steps the "only one answer?" check may take per try; a try that needs more is dropped
+  maxTries: 120,        // tries before a puzzle settles for one with more than one answer (none has needed it)
+  sliceMs: 10,          // time per frame spent making a puzzle, so the screen never freezes
+  idleMs: 4,            // ... while making the next one early, in the background
+  cascadeStep: 0.065,   // seconds between diagonals when a finished board lights up
+  resultDelay: 0.9,     // seconds after the light-up before the result card
+  color: {
+    text: '#e8f0ff', dim: '#8d98c4', faint: '#5a6490', title: '#ff9d4d', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd166', undo: '#7cc4ff', tile: '#0c1129', edge: 'rgba(120,140,230,0.16)',
+  },
+};
+
+// The colours of the pairs, each with a small symbol shown on its dots when Symbols is on, so colours
+// that look alike are still easy to tell apart. The first ones are the most different from each other.
+const PALETTE = [
+  { c: '#ff4f64', s: 'dot' },       // red
+  { c: '#4d8dff', s: 'square' },    // blue
+  { c: '#ffe14d', s: 'triangle' },  // yellow
+  { c: '#3dff8b', s: 'diamond' },   // green
+  { c: '#ff9a3c', s: 'plus' },      // orange
+  { c: '#3ff0ff', s: 'star' },      // cyan
+  { c: '#ff6ad5', s: 'heart' },     // pink
+  { c: '#a77bff', s: 'cross' },     // purple
+  { c: '#f2f5ff', s: 'ring' },      // white
+  { c: '#b8ff4d', s: 'moon' },      // lime
+  { c: '#d0915a', s: 'chevron' },   // tan
+  { c: '#2ec4b6', s: 'hourglass' }, // teal
+];
+// A soft rising note each time a pair links: the more pairs are linked, the higher it goes
+const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093, 2349.32];
+const WIN_WORDS = ['Solved!', 'All linked!', 'Lovely!', 'Nicely done!', 'Beautiful!'];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+function radial(x, y, dz, out) {
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function drop(key) { try { localStorage.removeItem(key); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mixHex(a, b, t) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const m = s => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
+  return `rgb(${m(16)},${m(8)},${m(0)})`;
+}
+// A small seeded random generator (mulberry32), so each puzzle number always makes the same board
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// 2. Puzzles: the maker and the checker
+// ============================================================
+// A puzzle starts as a grid filled with random paths that never run alongside themselves. Only the two
+// ends of each path are kept, as a pair of dots. Because those paths filled the whole grid, every puzzle
+// can be solved with every square filled. Then a small solver checks that there is only one way to do
+// it, and a board with more than one answer is dropped for another try. Everything comes from the
+// puzzle's own seed, so "Puzzle 12 of 7 × 7" is always the same board, on every device.
+const NBS = new Map();
+// The neighbours of every square (up, right, down, left), for a C x R grid
+function neighbours(C, R) {
+  const k = C * 100 + R;
+  let NB = NBS.get(k);
+  if (NB) return NB;
+  NB = [];
+  for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) {
+    const a = [];
+    if (y > 0) a.push((y - 1) * C + x);
+    if (x < C - 1) a.push(y * C + x + 1);
+    if (y < R - 1) a.push((y + 1) * C + x);
+    if (x > 0) a.push(y * C + x - 1);
+    NB.push(a);
+  }
+  NBS.set(k, NB);
+  return NB;
+}
+
+// Fills a C x R grid with about `target` paths, each at least minLen squares long. Paths start as single
+// squares and join end to end at random; when nothing more can join, a path's end takes over part of a
+// neighbouring path, which frees up new joins. Returns the paths (lists of squares) or null.
+function fillPaths(C, R, rng, target, minLen = 3) {
+  const n = C * R, NB = neighbours(C, R);
+  const pid = new Int16Array(n), mark = new Int32Array(n);
+  let stamp = 0, live = n;
+  const paths = [];
+  for (let i = 0; i < n; i++) { pid[i] = i; paths.push([i]); }
+  const isEnd = (p, c) => p[0] === c || p[p.length - 1] === c;
+  // Would `seg` touch path A anywhere except at the new link e-x?
+  const touches = (A, seg, e, x) => {
+    stamp++;
+    for (const c of seg) mark[c] = stamp;
+    for (const c of A) for (const y of NB[c]) if (mark[y] === stamp && !(c === e && y === x)) return true;
+    return false;
+  };
+  const cands = [], order = [];
+  function tryJoin() {
+    cands.length = 0;
+    for (let a = 0; a < n; a++) {
+      const A = paths[a];
+      if (!A) continue;
+      const ends = A.length === 1 ? 1 : 2;
+      for (let k = 0; k < ends; k++) {
+        const e = k ? A[A.length - 1] : A[0];
+        for (const x of NB[e]) {
+          const b = pid[x];
+          if (b > a && isEnd(paths[b], x)) cands.push(a, e, b, x);
+        }
+      }
+    }
+    const m = cands.length / 4;
+    order.length = 0;
+    for (let i = 0; i < m; i++) order.push(i);
+    for (let i = m - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; const t = order[i]; order[i] = order[j]; order[j] = t; }
+    for (const k of order) {
+      const a = cands[k * 4], e = cands[k * 4 + 1], b = cands[k * 4 + 2], x = cands[k * 4 + 3];
+      const A = paths[a], Bp = paths[b];
+      if (touches(A, Bp, e, x)) continue;
+      const A2 = A[0] === e && A.length > 1 ? A.slice().reverse() : A.slice();
+      const B2 = Bp[Bp.length - 1] === x && Bp.length > 1 ? Bp.slice().reverse() : Bp;
+      paths[a] = A2.concat(B2); paths[b] = null; live--;
+      for (const c of Bp) pid[c] = a;
+      return true;
+    }
+    return false;
+  }
+  // A path's end steps into the middle of another path: that one is cut there and one piece joins on
+  function tryShift() {
+    const a = pid[(rng() * n) | 0], A = paths[a];
+    const e = rng() < 0.5 ? A[0] : A[A.length - 1];
+    const nb = NB[e], x = nb[(rng() * nb.length) | 0], b = pid[x];
+    if (b === a) return false;
+    const Bp = paths[b];
+    if (isEnd(Bp, x)) return false;
+    const i = Bp.indexOf(x);
+    let seg, rest;
+    if (rng() < 0.5) { seg = Bp.slice(0, i + 1).reverse(); rest = Bp.slice(i + 1); } else { seg = Bp.slice(i); rest = Bp.slice(0, i); }
+    if (touches(A, seg, e, x)) return false;
+    const A2 = A[0] === e && A.length > 1 ? A.slice().reverse() : A.slice();
+    paths[a] = A2.concat(seg); paths[b] = rest;
+    for (const c of seg) pid[c] = a;
+    return true;
+  }
+  const budget = n * 40;
+  let shifts = 0;
+  while (live > target) {
+    if (tryJoin()) continue;
+    if (shifts >= budget) break;
+    for (let k = 0; k < 20 && shifts < budget; k++) { shifts++; if (tryShift()) break; }
+  }
+  // Paths still too short join a neighbour's end, or take a piece of a neighbour (touching is allowed here)
+  for (let guard = 0; guard < n; guard++) {
+    let s = -1;
+    for (let a = 0; a < n; a++) if (paths[a] && paths[a].length < minLen) { s = a; break; }
+    if (s < 0) break;
+    const S = paths[s], opts = [];
+    const ends = S.length === 1 ? [S[0]] : [S[0], S[S.length - 1]];
+    for (const e of ends) for (const x of NB[e]) {
+      const b = pid[x];
+      if (b === s) continue;
+      const Bp = paths[b];
+      if (isEnd(Bp, x)) opts.push(0, e, b, x);
+      else {
+        const i = Bp.indexOf(x);
+        if (i + 1 + S.length >= minLen && Bp.length - i - 1 >= minLen) opts.push(1, e, b, x);
+        if (Bp.length - i + S.length >= minLen && i >= minLen) opts.push(2, e, b, x);
+      }
+    }
+    if (!opts.length) return null;
+    const k = ((rng() * opts.length / 4) | 0) * 4;
+    const kind = opts[k], e = opts[k + 1], b = opts[k + 2], x = opts[k + 3], Bp = paths[b];
+    const S2 = S[S.length - 1] === e ? S.slice() : S.slice().reverse(); // ends at e
+    if (kind === 0) {
+      paths[b] = S2.concat(Bp[0] === x ? Bp : Bp.slice().reverse()); paths[s] = null;
+      for (const c of S) pid[c] = b;
+    } else {
+      const i = Bp.indexOf(x);
+      const keep = kind === 1 ? Bp.slice(0, i + 1).reverse() : Bp.slice(i), rest = kind === 1 ? Bp.slice(i + 1) : Bp.slice(0, i);
+      paths[b] = S2.concat(keep); paths[s] = rest;
+      for (const c of S) pid[c] = b;
+      for (const c of rest) pid[c] = s;
+    }
+  }
+  const out = paths.filter(Boolean);
+  for (const p of out) if (p.length < minLen) return null;
+  return out;
+}
+
+// Counts the ways (up to `limit`) to join every pair with the whole n x n board filled.
+// Both ends of every pair grow, the most hemmed-in end first; dead ends and cut-off areas are spotted early.
+// Gives up after `budget` steps (aborted: true).
+function countSolutions(n, ends, limit, budget) {
+  const N = n * n, K = ends.length, NB = neighbours(n, n);
+  const owner = new Int8Array(N).fill(-1), front = new Int16Array(K * 2), done = new Uint8Array(K);
+  const frontOf = new Int16Array(N).fill(-1);  // square -> which growing end sits on it
+  let empty = N;
+  for (let c = 0; c < K; c++) {
+    const a = ends[c][0], b = ends[c][1];
+    owner[a] = c; owner[b] = c; empty -= 2;
+    front[2 * c] = a; front[2 * c + 1] = b; frontOf[a] = 2 * c; frontOf[b] = 2 * c + 1;
+  }
+  const comp = new Int16Array(N), queue = new Int16Array(N), compOk = new Uint8Array(N + 1);
+  let steps = 0, count = 0, aborted = false;
+  function feasible() {
+    // Every empty square needs two ways in, and can't sit between the ends of two different colours
+    for (let i = 0; i < N; i++) {
+      if (owner[i] >= 0) continue;
+      let k = 0, e = 0, f1 = -1, f2 = -1;
+      for (const x of NB[i]) {
+        if (owner[x] < 0) { k++; e++; } else {
+          const f = frontOf[x];
+          if (f >= 0 && !done[f >> 1]) { k++; if (f1 < 0) f1 = f; else f2 = f; }
+        }
+      }
+      if (k < 2 || (k === 2 && !e && (f1 ^ 1) !== f2)) return false;
+    }
+    // Each unfinished pair's two ends must still reach each other, and every empty area needs a pair to fill it
+    comp.fill(0);
+    let nc = 0;
+    for (let i = 0; i < N; i++) {
+      if (owner[i] >= 0 || comp[i]) continue;
+      nc++;
+      let qh = 0, qt = 0;
+      queue[qt++] = i; comp[i] = nc;
+      while (qh < qt) { const c = queue[qh++]; for (const x of NB[c]) if (owner[x] < 0 && !comp[x]) { comp[x] = nc; queue[qt++] = x; } }
+    }
+    compOk.fill(0, 0, nc + 1);
+    for (let c = 0; c < K; c++) {
+      if (done[c]) continue;
+      const h = front[2 * c], t = front[2 * c + 1];
+      let linked = false;
+      for (const x of NB[h]) {
+        if (x === t) { linked = true; continue; }
+        if (owner[x] >= 0) continue;
+        const cx = comp[x];
+        for (const y of NB[t]) if (owner[y] < 0 && comp[y] === cx) { linked = true; compOk[cx] = 1; }
+      }
+      if (!linked) return false;
+    }
+    for (let k = 1; k <= nc; k++) if (!compOk[k]) return false;
+    return true;
+  }
+  function dfs() {
+    if (++steps > budget) { aborted = true; return; }
+    let best = -1, bestM = 9;
+    for (let f = 0; f < 2 * K; f++) {
+      if (done[f >> 1]) continue;
+      const h = front[f], other = front[f ^ 1];
+      let m = 0;
+      for (const x of NB[h]) if (owner[x] < 0 || x === other) m++;
+      if (m === 0) return;
+      if (m < bestM) { bestM = m; best = f; if (m === 1) break; }
+    }
+    if (best < 0) { if (empty === 0) count++; return; }
+    const f = best, c = f >> 1, h = front[f], other = front[f ^ 1];
+    for (const x of NB[h]) {
+      if (x === other) {
+        done[c] = 1;
+        if (feasible()) dfs();
+        done[c] = 0;
+      } else if (owner[x] < 0) {
+        owner[x] = c; front[f] = x; frontOf[h] = -1; frontOf[x] = f; empty--;
+        if (feasible()) dfs();
+        owner[x] = -1; front[f] = h; frontOf[x] = -1; frontOf[h] = f; empty++;
+      }
+      if (count >= limit || aborted) return;
+    }
+  }
+  if (feasible()) dfs();
+  return { count, aborted, steps };
+}
+
+function levelSeed(si, lv) { return (Math.imul(si + 1, 0x9e3779b1) ^ Math.imul(lv + 7, 0x85ebca6b) ^ 0x2c1b3c6d) >>> 0; }
+function pairsFor(si, lv) { const p = SIZES[si].pairs; return Math.round(p[0] + (p[1] - p[0]) * lv / (LEVELS - 1)); }
+
+// Makes puzzles a few tries per frame, so even the biggest board never freezes the screen.
+// A puzzle: { si, lv, n, K, ends: [[a, b]], sol: [[squares from a to b]], col: [palette index], solOwner, unique }
+const Gen = {
+  cache: new Map(), job: null,
+  get(si, lv) { return this.cache.get(si * 1000 + lv) || null; },
+  want(si, lv) {
+    if (this.get(si, lv) || (this.job && this.job.si === si && this.job.lv === lv)) return;
+    this.job = { si, lv, rng: mulberry32(levelSeed(si, lv)), target: pairsFor(si, lv), tries: 0, fallback: null };
+  },
+  busy() { return !!this.job; },
+  // Works on the current job for up to ms milliseconds (at least one try). Returns a finished puzzle, if any.
+  work(ms) {
+    const j = this.job;
+    if (!j) return null;
+    const t0 = nowMs();
+    do { const pz = this.attempt(j); if (pz) return pz; } while (nowMs() - t0 < ms);
+    return null;
+  },
+  attempt(j) {
+    const n = SIZES[j.si].n;
+    j.tries++;
+    const P = fillPaths(n, n, j.rng, j.target);
+    if (P) {
+      if (P.length === j.target) {
+        const r = countSolutions(n, P.map(p => [p[0], p[p.length - 1]]), 2, CFG.solverBudget);
+        if (!r.aborted && r.count === 1) return this.finish(j, P, true);
+      }
+      if (!j.fallback || (j.fallback.length !== j.target && P.length === j.target)) j.fallback = P;
+    }
+    if (j.tries >= CFG.maxTries && j.fallback) return this.finish(j, j.fallback, false);
+    return null;
+  },
+  finish(j, P, unique) {
+    const n = SIZES[j.si].n, rng = j.rng;
+    // Each path runs from its first square in reading order; pairs are listed in reading order too
+    const paths = P.map(p => (p[0] < p[p.length - 1] ? p.slice() : p.slice().reverse())).sort((a, b) => a[0] - b[0]);
+    const K = paths.length, col = [];
+    for (let i = 0; i < K; i++) col.push(i);
+    for (let i = K - 1; i > 0; i--) { const k = (rng() * (i + 1)) | 0; const t = col[i]; col[i] = col[k]; col[k] = t; }
+    const solOwner = new Int8Array(n * n).fill(-1);
+    paths.forEach((p, c) => { for (const x of p) solOwner[x] = c; });
+    const pz = { si: j.si, lv: j.lv, n, K, ends: paths.map(p => [p[0], p[p.length - 1]]), sol: paths, col, solOwner, unique };
+    this.cache.set(j.si * 1000 + j.lv, pz);
+    if (this.cache.size > 40) this.cache.delete(this.cache.keys().next().value);
+    this.job = null;
+    return pz;
+  },
+  // The whole puzzle at once (tests, and anything that can't wait)
+  make(si, lv) {
+    let pz = this.get(si, lv);
+    if (pz) return pz;
+    const keep = this.job;
+    this.job = null; this.want(si, lv);
+    while (!pz) pz = this.work(1e9);
+    if (keep && !(keep.si === si && keep.lv === lv)) this.job = keep;
+    return pz;
+  },
+};
+
+// ============================================================
+// Canvas and the cached pictures (backdrops, the empty board and the dots are drawn once, then copied)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { fill: null, title: null, board: null, boardKey: '', dots: null, dotKey: '' };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = LOW_RES ? 1 : clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.fill = null; art.title = null; art.board = null; art.boardKey = ''; art.dots = null; art.dotKey = ''; // redrawn when next needed
+}
+
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+// The night-blue backdrop behind everything
+function paintBg(g) {
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#080b1c'); grad.addColorStop(1, '#03040b');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W / 2, H * 0.45, 40, W / 2, H * 0.45, 560);
+  glow.addColorStop(0, 'rgba(255,157,77,0.06)'); glow.addColorStop(1, 'rgba(255,157,77,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+}
+
+// The menus' backdrop: a big finished board across the whole screen (16 x 9 squares of 60 px), softly lit
+const TITLE_GRID = { C: 16, R: 9, T: 60 };
+let titlePaths = null;
+function getTitlePaths() {
+  if (!titlePaths) {
+    const rng = mulberry32(20261129);
+    for (let k = 0; k < 20 && !titlePaths; k++) titlePaths = fillPaths(TITLE_GRID.C, TITLE_GRID.R, rng, 20);
+    if (!titlePaths) titlePaths = [];
+  }
+  return titlePaths;
+}
+function titleXY(c) { const T = TITLE_GRID.T; return [(c % TITLE_GRID.C) * T + T / 2, ((c / TITLE_GRID.C) | 0) * T + T / 2]; }
+function buildFill() {
+  const L = layer(W, H), g = L.g, T = TITLE_GRID.T;
+  paintBg(g);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  getTitlePaths().forEach((p, i) => {
+    const col = PALETTE[i % 11].c;
+    g.fillStyle = hexA(col, 0.06);
+    for (const c of p) { const [x, y] = titleXY(c); g.fillRect(x - T / 2 + 2, y - T / 2 + 2, T - 4, T - 4); }
+    g.beginPath();
+    p.forEach((c, k) => { const [x, y] = titleXY(c); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.strokeStyle = col;
+    g.globalAlpha = 0.1; g.lineWidth = 34; g.stroke();
+    g.globalAlpha = 0.42; g.lineWidth = 13; g.stroke();
+    g.globalAlpha = 0.65;
+    for (const e of [p[0], p[p.length - 1]]) { const [x, y] = titleXY(e); g.beginPath(); g.arc(x, y, 17, 0, TAU); g.fillStyle = col; g.fill(); }
+    g.globalAlpha = 1;
+  });
+  return L;
+}
+function fillArt() { return art.fill || (art.fill = buildFill()); }
+// The title: the backdrop, a shade where the menu sits, and the name
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  g.drawImage(fillArt().c, 0, 0, W, H);
+  const shade = g.createRadialGradient(W / 2, H / 2, 90, W / 2, H / 2, 560);
+  shade.addColorStop(0, 'rgba(4,5,14,0.9)'); shade.addColorStop(1, 'rgba(4,5,14,0.55)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 64px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 10; g.strokeText('NEON LINK', W / 2, 66);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON LINK', W / 2, 66);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON LINK', W / 2, 66);
+  g.font = `500 15px ${SANS}`; g.fillStyle = C.dim; g.fillText('a calm puzzle: join the glowing dots and fill every square', W / 2, 108);
+  return L;
+}
+
+// Where the board sits on screen
+const Geo = { n: 5, cell: 80, size: 400, x0: 280, y0: 70 };
+function setGeometry(n) {
+  Geo.n = n;
+  Geo.cell = Math.min(MAX_CELL, Math.floor(BOARD_MAX / n));
+  Geo.size = Geo.cell * n;
+  Geo.x0 = Math.round(W / 2 - Geo.size / 2);
+  Geo.y0 = Math.round(H / 2 - Geo.size / 2);
+}
+const cx = c => Geo.x0 + (c % Geo.n) * Geo.cell + Geo.cell / 2;
+const cy = c => Geo.y0 + ((c / Geo.n) | 0) * Geo.cell + Geo.cell / 2;
+// The square under (x, y), or -1. slop: how far outside the board still counts (pulled onto the edge).
+function cellAt(x, y, slop = 0) {
+  const s = Geo.size, lx = x - Geo.x0, ly = y - Geo.y0;
+  if (lx < -slop || ly < -slop || lx > s + slop || ly > s + slop) return -1;
+  const gx = clamp(Math.floor(lx / Geo.cell), 0, Geo.n - 1), gy = clamp(Math.floor(ly / Geo.cell), 0, Geo.n - 1);
+  return gy * Geo.n + gx;
+}
+
+// The play screen without anything on the board: backdrop, side panels, the board's frame and squares
+function buildBoard() {
+  const L = layer(W, H), g = L.g, C = CFG.color, T = Geo.cell;
+  paintBg(g);
+  for (const x of [12, W - 204]) {
+    rr(g, x, 76, 192, 428, 20); g.fillStyle = 'rgba(8,10,26,0.55)'; g.fill();
+    g.strokeStyle = 'rgba(120,140,230,0.1)'; g.lineWidth = 1; g.stroke();
+  }
+  const pad = 10;
+  rr(g, Geo.x0 - pad, Geo.y0 - pad, Geo.size + pad * 2, Geo.size + pad * 2, 16);
+  g.fillStyle = '#05071a'; g.fill();
+  g.strokeStyle = hexA(C.title, 0.1); g.lineWidth = 10; g.stroke();
+  g.strokeStyle = hexA(C.title, 0.45); g.lineWidth = 2; g.stroke();
+  const m = Math.max(2, T * 0.04), rad = Math.max(4, T * 0.12);
+  for (let c = 0; c < Geo.n * Geo.n; c++) {
+    const x = Geo.x0 + (c % Geo.n) * T, y = Geo.y0 + ((c / Geo.n) | 0) * T;
+    rr(g, x + m, y + m, T - m * 2, T - m * 2, rad);
+    g.fillStyle = C.tile; g.fill();
+    g.strokeStyle = C.edge; g.lineWidth = 1; g.stroke();
+  }
+  return L;
+}
+function boardArt() {
+  const k = `${Geo.n}:${rs}`;
+  if (!art.board || art.boardKey !== k) { art.board = buildBoard(); art.boardKey = k; }
+  return art.board;
+}
+
+// The dots: one glowing ball per colour, with its symbol (when Symbols is on), drawn once per square size
+function drawSymbol(g, kind, x, y, s) {
+  g.fillStyle = 'rgba(8,10,28,0.85)'; g.strokeStyle = 'rgba(8,10,28,0.85)';
+  g.lineWidth = s * 0.42; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  switch (kind) {
+    case 'dot': g.arc(x, y, s * 0.55, 0, TAU); g.fill(); break;
+    case 'square': g.rect(x - s * 0.6, y - s * 0.6, s * 1.2, s * 1.2); g.fill(); break;
+    case 'triangle': g.moveTo(x, y - s * 0.82); g.lineTo(x + s * 0.82, y + s * 0.6); g.lineTo(x - s * 0.82, y + s * 0.6); g.closePath(); g.fill(); break;
+    case 'diamond': g.moveTo(x, y - s * 0.88); g.lineTo(x + s * 0.68, y); g.lineTo(x, y + s * 0.88); g.lineTo(x - s * 0.68, y); g.closePath(); g.fill(); break;
+    case 'plus': g.moveTo(x - s * 0.72, y); g.lineTo(x + s * 0.72, y); g.moveTo(x, y - s * 0.72); g.lineTo(x, y + s * 0.72); g.stroke(); break;
+    case 'cross': g.moveTo(x - s * 0.58, y - s * 0.58); g.lineTo(x + s * 0.58, y + s * 0.58); g.moveTo(x + s * 0.58, y - s * 0.58); g.lineTo(x - s * 0.58, y + s * 0.58); g.stroke(); break;
+    case 'star':
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? s * 0.4 : s * 0.92;
+        if (i) g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); else g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      g.closePath(); g.fill(); break;
+    case 'heart':
+      g.moveTo(x, y + s * 0.78);
+      g.bezierCurveTo(x - s * 1.1, y - s * 0.05, x - s * 0.5, y - s * 0.98, x, y - s * 0.36);
+      g.bezierCurveTo(x + s * 0.5, y - s * 0.98, x + s * 1.1, y - s * 0.05, x, y + s * 0.78);
+      g.fill(); break;
+    case 'ring': g.lineWidth = s * 0.3; g.arc(x, y, s * 0.6, 0, TAU); g.stroke(); break;
+    case 'moon': {
+      const R = s * 0.78, d = R * 0.9, th = Math.acos(d / (2 * R));
+      g.arc(x - d * 0.3, y, R, th, TAU - th);
+      g.arc(x - d * 0.3 + d, y, R, Math.PI + th, Math.PI - th, true);
+      g.closePath(); g.fill(); break;
+    }
+    case 'chevron': g.moveTo(x - s * 0.7, y + s * 0.38); g.lineTo(x, y - s * 0.42); g.lineTo(x + s * 0.7, y + s * 0.38); g.stroke(); break;
+    case 'hourglass': g.moveTo(x - s * 0.6, y - s * 0.72); g.lineTo(x + s * 0.6, y - s * 0.72); g.lineTo(x - s * 0.6, y + s * 0.72); g.lineTo(x + s * 0.6, y + s * 0.72); g.closePath(); g.fill(); break;
+  }
+  g.lineCap = 'butt'; g.lineJoin = 'miter';
+}
+function paintDot(g, x, y, r, p, sym) {
+  const glow = g.createRadialGradient(x, y, r * 0.6, x, y, r * 1.5);
+  glow.addColorStop(0, hexA(p.c, 0.5)); glow.addColorStop(1, hexA(p.c, 0));
+  g.fillStyle = glow; g.beginPath(); g.arc(x, y, r * 1.5, 0, TAU); g.fill();
+  const body = g.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+  body.addColorStop(0, mixHex(p.c, '#ffffff', 0.6)); body.addColorStop(0.55, p.c); body.addColorStop(1, mixHex(p.c, '#000000', 0.2));
+  g.fillStyle = body; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  if (sym) drawSymbol(g, p.s, x, y, r * 0.5);
+}
+// A row of dot pictures, each S wide with a 2-unit gap so they never bleed into each other
+function buildDots(S, sym) {
+  const L = layer((S + 2) * PALETTE.length, S);
+  PALETTE.forEach((p, i) => paintDot(L.g, (S + 2) * i + S / 2, S / 2, S * 0.33, p, sym));
+  return { L, S };
+}
+function dotArt() {
+  const k = `${Geo.cell}:${rs}:${symbols}`;
+  if (!art.dots || art.dotKey !== k) { art.dots = buildDots(Geo.cell, symbols); art.dotKey = k; }
+  return art.dots;
+}
+function blitDot(sheet, i, x, y, k = 1) {
+  const S = sheet.S, sx = Math.round((S + 2) * i * rs), sw = Math.round(S * rs), s = S * k;
+  ctx.drawImage(sheet.L.c, sx, 0, sw, sw, x - s / 2, y - s / 2, s, s);
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files. Soft bells and plucks only.
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {},
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 1);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  // Picking up a dot or a path: a soft pluck
+  pick() { if (this.ok('pick', 0.05)) { this.tone(392, 523.25, 0.09, 'sine', 0.05); this.tone(1046.5, 1046.5, 0.05, 'sine', 0.012, 0.02); } },
+  // The path grows by a square: a tiny tick that climbs a little as it gets longer
+  step(len) { if (this.ok('step', 0.03)) { const f = 330 + Math.min(len, 40) * 9; this.tone(f, f * 1.02, 0.05, 'triangle', 0.02, 0, 0.004); } },
+  // Drawing over another path cuts it back: a soft swish
+  cut() { if (this.ok('cut', 0.09)) { this.tone(420, 240, 0.13, 'sine', 0.04); this.noise(0.1, 0.018, 1500, 0, 0.01); } },
+  bump() { if (this.ok('bump', 0.14)) this.tone(170, 130, 0.08, 'sine', 0.06, 0, 0.004); },
+  move() { if (this.ok('move', 0.03)) this.tone(760, 760, 0.03, 'sine', 0.014, 0, 0.003); },
+  // A pair links: a soft rising note (k: how many pairs are linked now)
+  link(k) {
+    if (!this.ok('link', 0.04)) return;
+    const f = NOTES[clamp(k - 1, 0, NOTES.length - 1)];
+    this.bell(f, 0.075, 0, 1.0);
+    this.bell(f * 1.5, 0.022, 0.07, 0.7);
+  },
+  unlink() { if (this.ok('unlink', 0.12)) this.tone(587.33, 440, 0.16, 'sine', 0.028); },
+  hint() { if (this.ok('hint', 0.25)) [880, 1174.66, 1567.98].forEach((f, i) => this.bell(f, 0.04, i * 0.075, 0.6)); },
+  undo() { if (this.ok('undo', 0.05)) this.tone(660, 440, 0.11, 'sine', 0.04); },
+  clear() { if (this.ok('clear', 0.2)) { this.tone(700, 260, 0.3, 'sine', 0.04); this.noise(0.25, 0.02, 1100, 0, 0.04); } },
+  // The board is complete: notes climb with the light-up, then a soft chord (with a sparkle when perfect)
+  cascade(n, perfect) {
+    if (!this.ok()) return;
+    const up = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+    const diags = 2 * n - 1, step = CFG.cascadeStep;
+    for (let d = 0; d < diags; d += 2) this.bell(up[Math.min(d >> 1, up.length - 1)], 0.04, d * step, 0.7);
+    const end = diags * step + 0.05;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.bell(f, 0.045, end + i * 0.02, 1.6));
+    if (perfect) [1567.98, 2093, 2637.02].forEach((f, i) => this.bell(f, 0.022, end + 0.25 + i * 0.09, 0.8));
+  },
+  tick()   { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select() { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()   { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  nope()   { if (this.ok('nope', 0.15)) { this.tone(300, 240, 0.12, 'sine', 0.05); } },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
+const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+// The big buttons beside the board: easy to reach with a thumb on a phone held sideways
+const UNDO_BTN = { x: 22, y: 336, w: 172, h: 66 };
+const RESET_BTN = { x: 22, y: 418, w: 172, h: 66 };
+const HINT_BTN = { x: W - 194, y: 336, w: 172, h: 66 };
+const BACK_BTN = { x: 16, y: 14, w: 104, h: 44 };   // the puzzle list: back to the title (mouse and touch)
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(),
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false, down: false, trail: [] }, // trail: every position since the last frame
+  taps: [],                // presses this frame: { x, y, touch, id }
+  fingers: new Map(),      // touch fingers held down: id -> { x, y, trail }
+  pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  ls: { x: 0, y: 0, m: 0 },
+  draw: false, drawHeld: false, undo: false, hint: false, restart: false, sizePrev: false, sizeNext: false,
+  pause: false, mute: false, select: false, back: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.keys.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.fingers.clear(); this.mouse.down = false; });
+    // Mouse, on the canvas: press on a dot or a path and drag. Letting go anywhere ends the drag.
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      e.preventDefault();
+      this.toWorld(e, this.mouse);
+      this.taps.push({ x: this.mouse.x, y: this.mouse.y, touch: false, id: -1 });
+      this.mouse.clicked = true; this.mouse.moved = true; this.mouse.down = true; this.mouse.trail.length = 0;
+      this.device = 'mouse';
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      this.toWorld(e, this.mouse); this.mouse.moved = true;
+      if (this.mouse.down && this.mouse.trail.length < 120) this.mouse.trail.push({ x: this.mouse.x, y: this.mouse.y });
+      if (this.device !== 'pad') this.device = 'mouse';
+    });
+    addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0) this.mouse.down = false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Touch and pen, on the whole window so thumbs on the black bars beside the game still count
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0, trail: [] };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary && this.fingers.size) this.fingers.clear(); // a lost pointerup
+      this.fingers.set(e.pointerId, p);
+      this.taps.push({ x: p.x, y: p.y, touch: true, id: e.pointerId, f: p }); // f: even if it lifts this frame
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.fingers.get(e.pointerId);
+      if (f && this.toWorld(e, f) && f.trail.length < 120) f.trail.push({ x: f.x, y: f.y });
+    });
+    const up = e => {
+      if (e.pointerType === 'mouse') return;
+      const f = this.fingers.get(e.pointerId);
+      if (f && this.toWorld(e, f) && f.trail.length < 120) f.trail.push({ x: f.x, y: f.y });
+      this.fingers.delete(e.pointerId);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
+      showToast('Controller connected');
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys, KD = this.keys;
+    let draw = P.has('Space') || P.has('Enter');
+    let drawHeld = KD.has('Space') || KD.has('Enter');
+    let undo = P.has('KeyZ') || P.has('KeyU') || P.has('Backspace');
+    let hint = P.has('KeyH');
+    let restart = P.has('KeyR');
+    let sizePrev = P.has('KeyQ') || P.has('PageUp'), sizeNext = P.has('KeyE') || P.has('PageDown');
+    let pause = P.has('Escape') || P.has('KeyP');
+    let mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space');
+    let back = P.has('Escape') || P.has('Backspace');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.2, this.ls);
+      if (tap(0)) { draw = true; select = true; }      // A: pick up a dot (hold it to draw), choose
+      if (on(0) && !fresh) drawHeld = true;
+      if (tap(1)) { undo = true; back = true; }        // B: undo, back
+      if (tap(3)) hint = true;                         // Y: hint
+      if (tap(2)) restart = true;                      // X: clear the board
+      if (tap(4)) sizePrev = true;                     // LB / RB: board size on the puzzle list
+      if (tap(5)) sizeNext = true;
+      if (tap(9)) { pause = true; select = true; }
+      if (tap(8)) mute = true;
+      // D-pad or left stick moves one square per push, auto-repeat when held (quicker on the board).
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      const first = state === 'play' ? 0.24 : 0.35, every = state === 'play' ? 0.085 : 0.13;
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir) { this.stickHold += dt; if (this.stickHold > first) { this.stickHold = first - every; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || this.ls.m > 0 || dir) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.draw = draw; this.drawHeld = drawHeld; this.undo = undo; this.hint = hint; this.restart = restart;
+    this.sizePrev = sizePrev; this.sizeNext = sizeNext;
+    this.pause = pause; this.mute = mute; this.select = select; this.back = back;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0;
+    this.mouse.clicked = false; this.mouse.moved = false; this.mouse.trail.length = 0;
+    for (const f of this.fingers.values()) f.trail.length = 0;
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  const p = Input.pad;
+  if (!p || !p.vibrationActuator || Input.device !== 'pad') return;
+  try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+}
+
+// ============================================================
+// Game state and saved progress
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let pausedFrom = 'play';
+let sizeIdx = clamp(Number(load(KEY + 'size', 0)) | 0, 0, SIZES.length - 1);
+let symbols = load(KEY + 'symbols', '1') !== '0';
+let played = Number(load(KEY + 'played', 0)) || 0;     // puzzles started on this device (for the first-time hints)
+const toast = { text: '', t: 0 };
+let resultInfo = null;
+function showToast(text) { toast.text = text; toast.t = 2.2; }
+
+// Progress: for every size, one mark per puzzle. 0 not solved yet, 1 solved, 2 solved without a hint.
+const progress = SIZES.map(() => new Uint8Array(LEVELS));
+try {
+  const p = JSON.parse(load(KEY + 'progress', '[]'));
+  if (Array.isArray(p)) p.forEach((s, si) => {
+    if (si < SIZES.length && typeof s === 'string') for (let i = 0; i < LEVELS && i < s.length; i++) progress[si][i] = clamp(Number(s[i]) | 0, 0, 2);
+  });
+} catch (e) { /* ignore a broken save */ }
+function saveProgress() { save(KEY + 'progress', JSON.stringify(progress.map(a => Array.from(a).join('')))); }
+function solvedIn(si) { let k = 0; for (const v of progress[si]) if (v) k++; return k; }
+function perfectIn(si) { let k = 0; for (const v of progress[si]) if (v === 2) k++; return k; }
+function totalSolved() { let k = 0; for (let si = 0; si < SIZES.length; si++) k += solvedIn(si); return k; }
+// A puzzle is open once it's solved, or while it's among the first OPEN_AHEAD unsolved ones
+function isOpen(si, lv) { return !!progress[si][lv] || lv < solvedIn(si) + OPEN_AHEAD; }
+// The first open puzzle not solved yet (the one the list and "Play" pick), or the first one if all are solved
+function nextOpen(si, after = -1) {
+  for (let lv = after + 1; lv < LEVELS; lv++) if (!progress[si][lv] && isOpen(si, lv)) return lv;
+  for (let lv = 0; lv < LEVELS; lv++) if (!progress[si][lv] && isOpen(si, lv)) return lv;
+  return 0;
+}
+
+// The leaderboard counts each puzzle once per player (picked on the game list), however often it's replayed.
+function countFirstSolve(si, lv) {
+  let all = {};
+  try { all = JSON.parse(load(KEY + 'counted', '{}')) || {}; } catch (e) { all = {}; }
+  if (typeof all !== 'object' || Array.isArray(all)) all = {};
+  const name = zuzuPlayer(), id = si * 100 + lv;
+  const list = Array.isArray(all[name]) ? all[name] : [];
+  if (list.includes(id)) return false;
+  list.push(id); all[name] = list;
+  save(KEY + 'counted', JSON.stringify(all));
+  return true;
+}
+
+let menuSel = 0;
+const menuRects = [];
+let armed = '';   // a menu choice waiting for a second press to confirm
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; armed = ''; }
+function pauseGame() { if (state !== 'play') return; finishDrag(); saveBoard(); pausedFrom = state; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; armed = ''; Sfx.blip(); }
+function toTitle(sel) {
+  finishDrag(); saveBoard(); clearFx(); setState('title');
+  if (sel) menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel));
+}
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+function toggleSymbols() {
+  symbols = !symbols; save(KEY + 'symbols', symbols ? '1' : '0');
+  showToast(symbols ? 'Symbols on: a little shape on every dot' : 'Symbols off: colours only');
+}
+
+// ============================================================
+// 3. The board: drawing paths, cutting, undo, hints and the finish
+// ============================================================
+// paths[c]: the squares of pair c's path, starting at one of its dots ([] if not drawn). A path that runs
+// from one dot to the other is linked. locked[c]: the path was laid by a hint, so it stays put.
+const B = {
+  pz: null, si: 0, lv: 0, n: 5, K: 0, want: null, restore: null,
+  dot: new Int8Array(81), owner: new Int8Array(81),
+  paths: [], locked: [], linked: [], nLinked: 0, filled: 0,
+  undo: [], hints: 0, won: false, wonT: 0, perfect: false, counted: false, waveDiag: -1,
+  cur: 0, drag: null, flash: [], t: 0, msg: '', msgT: 0, bumpT: 0, words: '',
+};
+const STAMP = new Int32Array(81);
+let stampN = 0;
+
+// Opens a puzzle. It may take a moment to make (big boards); the play screen shows a little animation meanwhile.
+function openPuzzle(si, lv, restore = null) {
+  finishDrag();
+  clearFx();
+  sizeIdx = si; save(KEY + 'size', si);
+  B.pz = null; B.want = { si, lv }; B.restore = restore; B.drag = null;
+  setGeometry(SIZES[si].n);
+  Gen.want(si, lv);
+  setState('play');
+  const pz = Gen.get(si, lv);
+  if (pz) setupBoard(pz);
+}
+function setupBoard(pz) {
+  const n = pz.n, N = n * n;
+  B.pz = pz; B.si = pz.si; B.lv = pz.lv; B.n = n; B.K = pz.K; B.want = null;
+  setGeometry(n);
+  B.dot = new Int8Array(N).fill(-1); B.owner = new Int8Array(N).fill(-1);
+  pz.ends.forEach((e, c) => { B.dot[e[0]] = c; B.dot[e[1]] = c; });
+  B.paths = pz.ends.map(() => []); B.locked = pz.ends.map(() => false);
+  B.linked = pz.ends.map(() => false); B.flash = pz.ends.map(() => 0);
+  B.undo = []; B.hints = 0; B.won = false; B.wonT = 0; B.perfect = false; B.counted = false; B.waveDiag = -1;
+  B.drag = null; B.t = 0; B.msg = ''; B.msgT = 0; B.words = WIN_WORDS[(pz.si * 7 + pz.lv) % WIN_WORDS.length];
+  B.cur = pz.ends[0][0];
+  const r = B.restore;
+  B.restore = null;
+  if (r && r.si === pz.si && r.lv === pz.lv) restoreBoard(r);
+  refresh();
+  played++; save(KEY + 'played', played);
+  saveBoard();
+}
+const adjacent = (a, b) => { const n = B.n, d = Math.abs(a - b); return (d === n) || (d === 1 && ((a / n) | 0) === ((b / n) | 0)); };
+function isLinkedPath(c, p) {
+  const e = B.pz.ends[c], L = p.length;
+  return L >= 2 && ((p[0] === e[0] && p[L - 1] === e[1]) || (p[0] === e[1] && p[L - 1] === e[0]));
+}
+// Works out who owns each square, which pairs are linked and how much of the board is filled
+function refresh() {
+  const N = B.n * B.n;
+  B.owner.fill(-1);
+  let filled = 0, linked = 0;
+  for (let c = 0; c < B.K; c++) {
+    const p = B.paths[c];
+    for (const x of p) B.owner[x] = c;
+    if (p.length >= 2) filled += p.length;
+    B.linked[c] = isLinkedPath(c, p);
+    if (B.linked[c]) linked++;
+  }
+  B.filled = Math.min(filled, N); B.nLinked = linked;
+}
+const isWon = () => !!B.pz && B.nLinked === B.K && B.filled === B.n * B.n;
+function snapshot() { return { paths: B.paths.map(p => p.slice()), locked: B.locked.slice() }; }
+function pushUndo(s) { B.undo.push(s); if (B.undo.length > 300) B.undo.shift(); }
+function sameAs(s) {
+  for (let c = 0; c < B.K; c++) {
+    const a = B.paths[c], b = s.paths[c];
+    if (a.length !== b.length || B.locked[c] !== s.locked[c]) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+function say(msg, t = 2.6) { B.msg = msg; B.msgT = t; }
+
+// Pressing a square picks up its colour: a dot, or any square of a path. Nothing changes until the pen moves.
+function pressCell(cell, src, id = -1) {
+  if (!B.pz || B.won || cell < 0) return false;
+  let c = B.dot[cell];
+  if (c < 0) c = B.owner[cell];
+  if (c < 0) return false;
+  if (B.locked[c]) { say('That path came from a hint, so it stays put.'); Sfx.nope(); return false; }
+  B.drag = { c, src, id, at: cell, started: false, base: snapshot() };
+  B.flash[c] = Math.max(B.flash[c], 0.35);
+  Sfx.pick();
+  return true;
+}
+// The first move: start fresh from a dot (or carry on from the path's loose end), or cut the path where it was picked up
+function startDrag() {
+  const d = B.drag, c = d.c, p = B.paths[c], at = d.at;
+  d.started = true;
+  if (B.dot[at] === c) {
+    if (!(p.length && p[p.length - 1] === at && !B.linked[c])) B.paths[c] = [at];
+  } else {
+    B.paths[c] = p.slice(0, p.indexOf(at) + 1);
+  }
+  refresh();
+}
+// Other paths are cut where the pen's path crosses them. They are worked out from how they were when
+// the drag began, so a path that was cut comes back if the pen backs off again.
+function recut() {
+  const d = B.drag, mine = B.paths[d.c];
+  stampN++;
+  for (const x of mine) STAMP[x] = stampN;
+  for (let k = 0; k < B.K; k++) {
+    if (k === d.c) continue;
+    const base = d.base.paths[k];
+    let j = 0;
+    while (j < base.length && STAMP[base[j]] !== stampN) j++;
+    B.paths[k] = j === base.length ? base.slice() : j >= 2 ? base.slice(0, j) : [];
+  }
+}
+// One step of the pen onto a neighbouring square. Returns true if the pen moved.
+function penStep(to) {
+  const d = B.drag;
+  if (!d || to < 0 || B.won) return false;
+  if (!d.started) startDrag();
+  const c = d.c, p = B.paths[c], head = p[p.length - 1];
+  if (!adjacent(head, to)) return false;
+  const before = B.paths.map(q => q.length), wasLinked = B.linked.slice();
+  const i = p.indexOf(to);
+  if (i >= 0) B.paths[c] = p.slice(0, i + 1);           // back along its own path
+  else {
+    if (B.linked[c]) return false;                       // already joined: it can only go back
+    const dc = B.dot[to];
+    if (dc >= 0 && dc !== c) return false;               // another colour's dot
+    const oc = B.owner[to];
+    if (oc >= 0 && oc !== c && B.locked[oc]) return false; // a hint's path
+    p.push(to);
+  }
+  recut();
+  refresh();
+  // How it sounds and looks
+  let cut = false, unlinked = false;
+  for (let k = 0; k < B.K; k++) {
+    if (k === c) continue;
+    if (B.paths[k].length < before[k]) cut = true;
+    if (wasLinked[k] && !B.linked[k]) unlinked = true;
+  }
+  if (B.linked[c] && !wasLinked[c]) onLink(c);
+  else if (unlinked) Sfx.unlink();
+  else if (cut) Sfx.cut();
+  else Sfx.step(B.paths[c].length);
+  if (isWon()) { finishDrag(); winBoard(); }
+  return true;
+}
+// Mouse and touch: walk the pen square by square toward the square under the pointer
+function penToward(target) {
+  const d = B.drag;
+  if (!d || target < 0) return;
+  for (let guard = 0; guard < 4 * B.n && B.drag; guard++) {
+    const p = d.started ? B.paths[d.c] : null, head = p ? p[p.length - 1] : d.at;
+    if (head === target) return;
+    const n = B.n, hx = head % n, hy = (head / n) | 0, tx = target % n, ty = (target / n) | 0;
+    const sx = Math.sign(tx - hx), sy = Math.sign(ty - hy), xFirst = Math.abs(tx - hx) >= Math.abs(ty - hy);
+    const a = xFirst ? head + sx : head + sy * n, b = xFirst ? (sy ? head + sy * n : -1) : (sx ? head + sx : -1);
+    if (penStep(a)) continue;
+    if (b >= 0 && penStep(b)) continue;
+    if (B.bumpT <= 0) { Sfx.bump(); B.bumpT = 0.35; }
+    return;
+  }
+}
+// Mouse and touch: follow the pointer from where it was to (x, y) in small steps, so a quick drag
+// still goes through every square it passed over
+function penFollow(x, y) {
+  const d = B.drag;
+  if (!d) return;
+  if (d.lx == null) { d.lx = x; d.ly = y; }
+  const steps = Math.max(1, Math.ceil(Math.hypot(x - d.lx, y - d.ly) / (Geo.cell * 0.3)));
+  for (let i = 1; i <= steps && B.drag; i++) penToward(cellAt(d.lx + ((x - d.lx) * i) / steps, d.ly + ((y - d.ly) * i) / steps, 60));
+  d.lx = x; d.ly = y;
+}
+// The drag ends: keep the result as one step for Undo
+function finishDrag() {
+  const d = B.drag;
+  if (!d) return;
+  B.drag = null;
+  if (!d.started) return;   // just a press: nothing changed
+  for (let k = 0; k < B.K; k++) if (B.paths[k].length === 1) B.paths[k] = []; // a dot on its own isn't a path
+  refresh();
+  if (!sameAs(d.base)) { pushUndo(d.base); saveBoard(); }
+}
+function onLink(c) {
+  B.flash[c] = 1;
+  Sfx.link(B.nLinked);
+  rumble(0.15, 0.3, 70);
+  const col = PALETTE[B.pz.col[c]].c;
+  for (const e of B.pz.ends[c]) { ring(cx(e), cy(e), col, Geo.cell * 0.3, Geo.cell * 0.75, 0.55); sparks(cx(e), cy(e), 7, [col, '#ffffff']); }
+}
+
+function doUndo() {
+  finishDrag();
+  if (!B.pz || B.won) return;
+  const s = B.undo.pop();
+  if (!s) { say('Nothing to undo yet.'); Sfx.nope(); return; }
+  B.paths = s.paths; B.locked = s.locked;
+  refresh(); Sfx.undo(); saveBoard();
+}
+function doRestart() {
+  finishDrag();
+  if (!B.pz || B.won) return;
+  if (!B.paths.some(p => p.length)) { say('The board is already clear.'); Sfx.nope(); return; }
+  pushUndo(snapshot());
+  B.paths = B.paths.map(() => []); B.locked = B.locked.map(() => false);
+  refresh(); Sfx.clear();
+  const N = padNames();
+  say(`Board cleared. ${usingPad() ? N.b : Input.device === 'kb' ? 'Z' : 'Undo'} brings it back.`);
+  saveBoard();
+}
+// A hint lays the right path for one pair, starting with a pair drawn the wrong way, else the longest one left
+function doHint() {
+  finishDrag();
+  if (!B.pz || B.won) return;
+  const pz = B.pz;
+  let pick = -1, pickWrong = false, pickLen = -1;
+  for (let c = 0; c < B.K; c++) {
+    if (B.locked[c]) continue;
+    const p = B.paths[c], s = pz.sol[c];
+    const right = B.linked[c] && p.length === s.length && p.every(x => pz.solOwner[x] === c);
+    if (right) continue;
+    const wrong = p.some(x => pz.solOwner[x] !== c) || B.linked[c];
+    if (pick < 0 || (wrong && !pickWrong) || (wrong === pickWrong && s.length > pickLen)) { pick = c; pickWrong = wrong; pickLen = s.length; }
+  }
+  if (pick < 0) return;
+  pushUndo(snapshot());
+  const sol = pz.sol[pick];
+  for (let k = 0; k < B.K; k++) {
+    if (k === pick) continue;
+    const p = B.paths[k];
+    let j = 0;
+    while (j < p.length && pz.solOwner[p[j]] !== pick) j++;
+    if (j < p.length) B.paths[k] = j >= 2 ? p.slice(0, j) : [];
+  }
+  B.paths[pick] = sol.slice(); B.locked[pick] = true; B.hints++;
+  refresh();
+  B.flash[pick] = 1;
+  Sfx.hint();
+  const col = PALETTE[pz.col[pick]].c;
+  for (const x of sol) sparks(cx(x), cy(x), 2, [col, '#ffffff'], 90);
+  say(B.hints === 1 ? 'Here is one path. It stays put, so build around it.' : `Here is another path (${plural(B.hints, 'hint')} so far).`);
+  saveBoard();
+  if (isWon()) winBoard();
+}
+
+function winBoard() {
+  B.won = true; B.wonT = 0; B.waveDiag = -1; B.perfect = B.hints === 0;
+  const si = B.si, lv = B.lv, mark = B.perfect ? 2 : 1;
+  if (progress[si][lv] < mark) { progress[si][lv] = mark; saveProgress(); }
+  // The leaderboard: one more puzzle solved, the first time this player solves this one (B.counted: once per board)
+  if (!B.counted) { B.counted = true; if (countFirstSolve(si, lv)) zuzuScore(1); }
+  clearSave();
+  Sfx.cascade(B.n, B.perfect);
+  rumble(0.3, 0.5, 160);
+}
+// After puzzle (si, lv): the next open unsolved one in the same size, or the next size once a size is done
+function nextPuzzle(si, lv) {
+  for (let k = lv + 1; k < LEVELS; k++) if (!progress[si][k] && isOpen(si, k)) return { si, lv: k };
+  for (let k = 0; k < lv; k++) if (!progress[si][k] && isOpen(si, k)) return { si, lv: k };
+  if (solvedIn(si) >= LEVELS && si + 1 < SIZES.length) return { si: si + 1, lv: nextOpen(si + 1) };
+  return { si, lv: (lv + 1) % LEVELS };
+}
+function showResult() {
+  const S = SIZES[B.si];
+  resultInfo = {
+    title: B.perfect ? 'Perfect!' : B.words,
+    color: B.perfect ? CFG.color.gold : CFG.color.title,
+    sub: `${S.name}  ·  ${S.n} × ${S.n}  ·  Puzzle ${B.lv + 1}`,
+    rows: [
+      ['Pairs linked', String(B.K)],
+      ['Hints', B.hints ? String(B.hints) : 'none'],
+      [`Solved in ${S.name}`, `${solvedIn(B.si)} of ${LEVELS}`],
+    ],
+    note: B.perfect ? 'Solved without a hint: this puzzle gets a gold star.' : 'Solve it again without a hint for a gold star.',
+  };
+  setState('result');
+  const nx = nextPuzzle(B.si, B.lv);
+  Gen.want(nx.si, nx.lv);   // make the next puzzle while the card is up
+}
+
+// ------------------------------------------------------------
+// Saving the board in progress, so Play takes you back to it
+// ------------------------------------------------------------
+let saved = null;   // { si, lv, any (a path is drawn), data }
+function saveBoard() {
+  if (!B.pz || B.won) return;
+  const data = { si: B.si, lv: B.lv, p: B.paths.map(p => (p.length >= 2 ? p : [])), l: B.locked.map(v => (v ? 1 : 0)), h: B.hints };
+  save(KEY + 'board', JSON.stringify(data));
+  saved = { si: B.si, lv: B.lv, any: data.p.some(p => p.length), data };
+}
+function clearSave() { drop(KEY + 'board'); saved = null; }
+function readSave() {
+  try {
+    const d = JSON.parse(load(KEY + 'board', 'null'));
+    if (!d || typeof d !== 'object' || !Array.isArray(d.p)) return null;
+    const si = d.si | 0, lv = d.lv | 0;
+    if (si !== d.si || lv !== d.lv || si < 0 || si >= SIZES.length || lv < 0 || lv >= LEVELS) return null;
+    return { si, lv, any: d.p.some(p => Array.isArray(p) && p.length), data: d };
+  } catch (e) { return null; }
+}
+// Puts back a saved board. Every path is checked; anything odd is simply left out.
+function restoreBoard(s) {
+  const d = s.data, pz = B.pz, N = B.n * B.n, used = new Int8Array(N).fill(-1);
+  for (let c = 0; c < B.K; c++) {
+    const p = d.p[c];
+    if (!Array.isArray(p) || p.length < 2) continue;
+    const e = pz.ends[c];
+    let ok = (p[0] === e[0] || p[0] === e[1]);
+    for (let i = 0; ok && i < p.length; i++) {
+      const x = p[i];
+      if (!Number.isInteger(x) || x < 0 || x >= N || used[x] >= 0 || (B.dot[x] >= 0 && B.dot[x] !== c)) ok = false;
+      else if (i && !adjacent(p[i - 1], x)) ok = false;
+      else if (B.dot[x] === c && i > 0 && i < p.length - 1) ok = false;
+    }
+    const lock = !!(d.l && d.l[c]);
+    if (ok && lock) ok = p.length === pz.sol[c].length && p.every(x => pz.solOwner[x] === c);
+    if (!ok) continue;
+    for (const x of p) used[x] = c;
+    B.paths[c] = p.slice(); B.locked[c] = lock;
+  }
+  B.hints = clamp(Number(d.h) | 0, 0, 99);
+}
+
+// ============================================================
+// Effects: sparks and rings
+// ============================================================
+const parts = new Pool(320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 3, color: '#fff' }));
+const rings = new Pool(24, () => ({ x: 0, y: 0, r0: 0, r1: 0, t: 0, max: 0.5, color: '#fff' }));
+function sparks(x, y, n, cols, speed = 160) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get();
+    if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    p.x = x; p.y = y; p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s - 30;
+    p.life = rand(0.45, 0.9); p.max = 0.9; p.size = rand(2, 4.5); p.color = cols[i % cols.length];
+  }
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) { o.x = x; o.y = y; o.color = color; o.r0 = r0; o.r1 = r1; o.max = max; o.t = 0; } }
+function clearFx() { parts.clear(); rings.clear(); }
+function updateFx(dt) {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.vx *= 1 - 2.2 * dt; p.vy = p.vy * (1 - 2.2 * dt) + 40 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Soft plucks and chimes on or off.' }; }
+function symbolsItem() { return { id: 'symbols', label: 'Symbols', value: symbols ? 'On' : 'Off', cycle: () => toggleSymbols(), hint: 'Little shapes on the dots, so every colour is easy to tell apart.' }; }
+// What Play opens: the board in progress, or the next open puzzle of the last size played
+function playTarget() { return saved ? { si: saved.si, lv: saved.lv } : { si: sizeIdx, lv: nextOpen(sizeIdx) }; }
+function titleItems() {
+  const t = playTarget(), S = SIZES[t.si];
+  return [
+    { id: 'play', label: saved && saved.any ? 'Continue' : 'Play', hint: `${S.name} (${S.n} × ${S.n})  ·  Puzzle ${t.lv + 1}` },
+    { id: 'levels', label: 'Choose a Puzzle', hint: `${SIZES.length} board sizes, ${LEVELS} puzzles each. Pick any open one.` },
+    symbolsItem(),
+    { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function pauseItems() {
+  return [
+    { id: 'resume', label: 'Resume' },
+    { id: 'restart', label: 'Restart puzzle', hint: 'Clears the board. Undo brings it back.' },
+    { id: 'levels', label: 'Choose a Puzzle', hint: 'Your board is kept, so you can come back to it.' },
+    symbolsItem(), soundItem(),
+    { id: 'quit', label: 'Quit to menu', hint: 'Your board is kept: Continue picks it up again.' },
+  ];
+}
+function resultItems() {
+  const nx = nextPuzzle(B.si, B.lv), same = nx.si === B.si;
+  return [
+    { id: 'next', label: same ? `Next: Puzzle ${nx.lv + 1}` : `Next: ${SIZES[nx.si].name}` },
+    { id: 'levels', label: 'Choose a Puzzle' },
+    { id: 'menu', label: 'Main menu' },
+  ];
+}
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ------------------------------------------------------------
+// The puzzle list: a tab per board size, and a grid of puzzles
+// ------------------------------------------------------------
+const LV = { cols: 10, w: 74, h: 64, gap: 10, y0: 150 };
+LV.x0 = Math.round((W - (LV.cols * LV.w + (LV.cols - 1) * LV.gap)) / 2);
+const TAB = { w: 170, h: 58, gap: 10, y: 74 };
+TAB.x0 = Math.round((W - (SIZES.length * TAB.w + (SIZES.length - 1) * TAB.gap)) / 2);
+let lvSel = 0, lvTabs = false, lvHold = 0;   // lvHold: how long the choice has stayed put
+const tabRect = i => ({ x: TAB.x0 + i * (TAB.w + TAB.gap), y: TAB.y, w: TAB.w, h: TAB.h });
+const tileRect = i => ({ x: LV.x0 + (i % LV.cols) * (LV.w + LV.gap), y: LV.y0 + ((i / LV.cols) | 0) * (LV.h + LV.gap), w: LV.w, h: LV.h });
+function enterLevels() { finishDrag(); clearFx(); lvSel = nextOpen(sizeIdx); lvTabs = false; setState('levels'); }
+function setSize(si) {
+  si = (si + SIZES.length) % SIZES.length;
+  if (si === sizeIdx) return;
+  sizeIdx = si; save(KEY + 'size', si);
+  lvSel = nextOpen(si);
+  Sfx.tick();
+}
+function tryOpen(lv) {
+  if (isOpen(sizeIdx, lv)) {
+    Sfx.select();
+    openPuzzle(sizeIdx, lv, saved && saved.si === sizeIdx && saved.lv === lv ? saved : null);
+    return;
+  }
+  Sfx.nope();
+  const more = lv - (solvedIn(sizeIdx) + OPEN_AHEAD) + 1;
+  showToast(`Solve ${more === 1 ? 'one more puzzle' : `${more} more puzzles`} in ${SIZES[sizeIdx].name} to open this one`);
+}
+function updateLevels(dt) {
+  const I = Input, was = lvSel + sizeIdx * 1000;
+  for (const t of I.taps) {
+    if (inRect(t, padRect(BACK_BTN, 6))) { toTitle('levels'); Sfx.blip(); return; }
+    for (let i = 0; i < SIZES.length; i++) if (inRect(t, tabRect(i))) { setSize(i); lvTabs = false; }
+    for (let i = 0; i < LEVELS; i++) if (inRect(t, tileRect(i))) { lvSel = i; lvTabs = false; tryOpen(i); return; }
+  }
+  if (I.back) { toTitle('levels'); Sfx.blip(); return; }
+  if (I.sizePrev) setSize(sizeIdx - 1);
+  if (I.sizeNext) setSize(sizeIdx + 1);
+  if (I.device === 'mouse' && I.mouse.moved) {
+    for (let i = 0; i < LEVELS; i++) if (inRect(I.mouse, tileRect(i)) && (lvSel !== i || lvTabs)) { lvSel = i; lvTabs = false; Sfx.tick(); }
+  }
+  const rows = Math.ceil(LEVELS / LV.cols);
+  if (lvTabs) {
+    if (I.navLeft) setSize(sizeIdx - 1);
+    if (I.navRight) setSize(sizeIdx + 1);
+    if (I.navDown || I.select) { lvTabs = false; Sfx.tick(); }
+  } else {
+    const x = lvSel % LV.cols, y = (lvSel / LV.cols) | 0;
+    if (I.navLeft && lvSel > 0) { lvSel--; Sfx.tick(); }
+    if (I.navRight && lvSel < LEVELS - 1) { lvSel++; Sfx.tick(); }
+    if (I.navUp) { if (y === 0) lvTabs = true; else lvSel -= LV.cols; Sfx.tick(); }
+    if (I.navDown && y < rows - 1) { lvSel = Math.min(LEVELS - 1, lvSel + LV.cols); Sfx.tick(); }
+    if (I.select) tryOpen(lvSel);
+    else if (x !== lvSel % LV.cols || I.navUp || I.navDown) { /* moved */ }
+  }
+  // Start making the chosen puzzle once the choice settles, so it's ready when it's picked
+  lvHold = was === lvSel + sizeIdx * 1000 ? lvHold + dt : 0;
+  if (state === 'levels' && lvHold > 0.25 && isOpen(sizeIdx, lvSel)) Gen.want(sizeIdx, lvSel);
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  // Making puzzles: quickly while a board waits for one, gently in the background otherwise
+  const waiting = state === 'play' && !B.pz && B.want;
+  if (waiting) Gen.want(B.want.si, B.want.lv);
+  if (Gen.busy()) Gen.work(waiting ? CFG.sliceMs : CFG.idleMs);
+  if (waiting) { const pz = Gen.get(B.want.si, B.want.lv); if (pz) setupBoard(pz); }
+  switch (state) {
+    case 'title': {
+      const t = playTarget();
+      Gen.want(t.si, t.lv);
+      const id = menuInput(titleItems());
+      if (id === 'play') { const s = playTarget(); openPuzzle(s.si, s.lv, saved); }
+      else if (id === 'levels') enterLevels();
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'howto'); Sfx.blip(); }
+      break;
+    case 'levels': updateLevels(dt); break;
+    case 'play': updatePlay(dt); break;
+    case 'paused': {
+      for (const t of Input.taps) {
+        if (inRect(t, padRect(PAUSE_BTN, 6))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 6))) toggleSound();
+      }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') { resumeGame(); doRestart(); }
+      else if (id === 'levels') enterLevels();
+      else if (id === 'quit') toTitle('play');
+      break;
+    }
+    case 'result':
+      if (stateT > 0.6) {
+        const id = menuInput(resultItems());
+        if (id === 'next') { const nx = nextPuzzle(B.si, B.lv); openPuzzle(nx.si, nx.lv); }
+        else if (id === 'levels') enterLevels();
+        else if (id === 'menu' || Input.back) toTitle();
+      }
+      break;
+  }
+}
+
+function updatePlay(dt) {
+  const I = Input;
+  if (I.pause) { pauseGame(); return; }
+  for (const t of I.taps) {
+    if (inRect(t, padRect(PAUSE_BTN, 6))) { pauseGame(); return; }
+    if (inRect(t, padRect(SOUND_BTN, 6))) toggleSound();
+  }
+  if (!B.pz) return;   // still making the puzzle
+  B.t += dt;
+  if (B.msgT > 0) B.msgT -= dt;
+  if (B.bumpT > 0) B.bumpT -= dt;
+  for (let c = 0; c < B.K; c++) if (B.flash[c] > 0) B.flash[c] = Math.max(0, B.flash[c] - dt * 1.3);
+  if (B.won) { updateWin(dt); return; }
+  // The buttons beside the board, then presses on the board
+  for (const t of I.taps) {
+    if (inRect(t, padRect(PAUSE_BTN, 6)) || inRect(t, padRect(SOUND_BTN, 6))) continue;
+    if (inRect(t, UNDO_BTN)) { doUndo(); continue; }
+    if (inRect(t, RESET_BTN)) { doRestart(); continue; }
+    if (inRect(t, HINT_BTN)) { doHint(); if (B.won) return; continue; }
+    const c = cellAt(t.x, t.y, 8);
+    if (c < 0) continue;
+    finishDrag();
+    B.cur = c;
+    if (pressCell(c, t.touch ? 'touch' : 'mouse', t.id)) {
+      B.drag.lx = t.x; B.drag.ly = t.y;
+      if (t.touch) B.drag.f = t.f;
+    }
+  }
+  // Mouse and touch: the pen follows the pointer through every position since the last frame; letting go ends the drag
+  let d = B.drag;
+  if (d && d.src === 'mouse') {
+    for (const q of I.mouse.trail) penFollow(q.x, q.y);
+    if (B.drag) penFollow(I.mouse.x, I.mouse.y);
+    if (B.drag && !I.mouse.down) finishDrag();
+  } else if (d && d.src === 'touch') {
+    for (const q of d.f.trail) penFollow(q.x, q.y);
+    d.f.trail.length = 0;
+    if (B.drag) penFollow(d.f.x, d.f.y);
+    if (B.drag && !I.fingers.has(d.id)) finishDrag();
+  }
+  if (B.won) return;
+  if (I.device === 'mouse' && I.mouse.moved && !B.drag) { const c = cellAt(I.mouse.x, I.mouse.y); if (c >= 0) B.cur = c; }
+  // Keyboard and controller: hold Space / A on a dot or a path and steer
+  d = B.drag;
+  if (I.draw && !(d && d.src !== 'key')) {
+    finishDrag();
+    if (!pressCell(B.cur, 'key') && B.dot[B.cur] < 0 && B.owner[B.cur] < 0) { say(usingPad() ? `Move onto a dot, then hold ${padNames().a}.` : 'Move onto a dot, then hold Space.'); Sfx.nope(); }
+  }
+  const dx = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0), dy = dx ? 0 : (I.navDown ? 1 : 0) - (I.navUp ? 1 : 0);
+  if (dx || dy) {
+    const n = B.n, x = (B.cur % n) + dx, y = ((B.cur / n) | 0) + dy;
+    if (x < 0 || y < 0 || x >= n || y >= n) Sfx.bump();
+    else {
+      const t = y * n + x;
+      if (B.drag && B.drag.src === 'key') { if (penStep(t)) B.cur = t; else Sfx.bump(); }
+      else { B.cur = t; Sfx.move(); }
+    }
+  }
+  if (B.drag && B.drag.src === 'key' && !I.drawHeld) finishDrag();
+  if (B.won) return;
+  if (I.undo) doUndo();
+  if (I.hint) doHint();
+  if (I.restart) doRestart();
+}
+
+// The finished board lights up in a wave from the top-left corner, then the result card appears
+function updateWin(dt) {
+  B.wonT += dt;
+  const n = B.n, step = CFG.cascadeStep, last = 2 * n - 2;
+  const reach = Math.min(last, Math.floor(B.wonT / step));
+  while (B.waveDiag < reach) {
+    B.waveDiag++;
+    for (let x = 0; x < n; x++) {
+      const y = B.waveDiag - x;
+      if (y < 0 || y >= n) continue;
+      const c = y * n + x, k = B.owner[c];
+      if (k >= 0) sparks(cx(c), cy(c), 2, [PALETTE[B.pz.col[k]].c, '#ffffff'], 110);
+    }
+  }
+  const end = (last + 1) * step + CFG.resultDelay;
+  if (B.wonT > end || (B.wonT > 0.6 && (Input.select || Input.taps.length))) showResult();
+}
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the busy backdrop
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05070f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(7,9,22,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function drawButton(r, icon) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 12);
+  ctx.fillStyle = hover ? hexA(CFG.color.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+// Shrinks a line of text until it fits in maxW (down to 11 px). Returns the font size.
+function fitFont(s, weight, size, maxW) {
+  ctx.font = `${weight} ${size}px ${SANS}`;
+  const w = ctx.measureText(s).width;
+  return w <= maxW ? size : Math.max(11, Math.floor((size * maxW) / w));
+}
+// Splits text into lines no wider than maxW (remembered, so it's only measured once)
+const wrapCache = new Map();
+function wrapLines(s, font, maxW) {
+  const k = font + '|' + maxW + '|' + s;
+  let lines = wrapCache.get(k);
+  if (lines) return lines;
+  ctx.font = font;
+  lines = [];
+  let line = '';
+  for (const w of s.split(' ')) {
+    const t = line ? line + ' ' + w : w;
+    if (line && ctx.measureText(t).width > maxW) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  if (wrapCache.size > 200) wrapCache.clear();
+  wrapCache.set(k, lines);
+  return lines;
+}
+const TINT = PALETTE.map(p => hexA(p.c, 0.12)), TINT_LIT = PALETTE.map(p => hexA(p.c, 0.2)), TINT_WAVE = PALETTE.map(p => hexA(p.c, 0.16));
+
+// ============================================================
+// Rendering: the board
+// ============================================================
+function tilePath(c, m, r) {
+  const T = Geo.cell, x = Geo.x0 + (c % Geo.n) * T, y = Geo.y0 + ((c / Geo.n) | 0) * T;
+  const w = T - m * 2;
+  ctx.moveTo(x + m + r, y + m);
+  ctx.arcTo(x + m + w, y + m, x + m + w, y + m + w, r);
+  ctx.arcTo(x + m + w, y + m + w, x + m, y + m + w, r);
+  ctx.arcTo(x + m, y + m + w, x + m, y + m, r);
+  ctx.arcTo(x + m, y + m, x + m + w, y + m, r);
+  ctx.closePath();
+}
+// Squares on a path take on a soft tint of its colour
+function drawFills() {
+  const T = Geo.cell, m = Math.max(2, T * 0.04), r = Math.max(4, T * 0.12);
+  for (let c = 0; c < B.K; c++) {
+    const p = B.paths[c];
+    if (p.length < 2) continue;
+    ctx.beginPath();
+    for (const x of p) tilePath(x, m, r);
+    ctx.fillStyle = (B.linked[c] ? TINT_LIT : TINT)[B.pz.col[c]];
+    ctx.fill();
+  }
+}
+// All pairs linked but squares left empty: the empty squares glow gently, to show what's missing
+function drawEmptyPulse() {
+  if (B.won || B.nLinked !== B.K || B.filled >= B.n * B.n) return;
+  const T = Geo.cell, m = Math.max(2, T * 0.04) + 2, r = Math.max(4, T * 0.12);
+  ctx.beginPath();
+  for (let c = 0; c < B.n * B.n; c++) if (B.owner[c] < 0) tilePath(c, m, r);
+  ctx.globalAlpha = 0.35 + 0.3 * Math.sin(time * 4);
+  glowStroke(CFG.color.warn, 1.5);
+  ctx.globalAlpha = 1;
+}
+function tracePath(p) {
+  ctx.beginPath();
+  ctx.moveTo(cx(p[0]), cy(p[0]));
+  for (let i = 1; i < p.length; i++) ctx.lineTo(cx(p[i]), cy(p[i]));
+}
+// The paths: a wide soft glow, the bright tube, and a light core (dashed on a hint's path)
+function drawPaths() {
+  const T = Geo.cell;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let c = 0; c < B.K; c++) {
+    const p = B.paths[c];
+    if (p.length < 2) continue;
+    const col = PALETTE[B.pz.col[c]].c, f = B.flash[c], lit = B.linked[c];
+    tracePath(p);
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.15 + f * 0.25; ctx.lineWidth = T * (0.62 + f * 0.18); ctx.stroke();
+    ctx.globalAlpha = lit ? 1 : 0.82; ctx.lineWidth = T * 0.3; ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    if (B.locked[c]) { ctx.setLineDash([T * 0.12, T * 0.16]); ctx.globalAlpha = 0.85; ctx.lineWidth = T * 0.07; ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.globalAlpha = lit ? 0.3 + f * 0.5 : 0.16; ctx.lineWidth = T * 0.08; ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function drawDots() {
+  const sheet = dotArt(), T = Geo.cell, held = B.drag ? B.drag.c : -1;
+  for (let c = 0; c < B.K; c++) {
+    const ci = B.pz.col[c], col = PALETTE[ci].c, f = B.flash[c];
+    for (const e of B.pz.ends[c]) {
+      const x = cx(e), y = cy(e);
+      if (B.linked[c] || c === held) {
+        ctx.globalAlpha = c === held ? 0.55 + 0.35 * Math.sin(time * 8) : 0.5 + f * 0.5;
+        ctx.beginPath(); ctx.arc(x, y, T * 0.43, 0, TAU); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      blitDot(sheet, ci, x, y, 1 + f * 0.12);
+    }
+  }
+}
+// The light-up wave when the board is finished: each square flashes white, then keeps a brighter tint
+function drawWave() {
+  if (!B.won) return;
+  const T = Geo.cell, n = B.n, step = CFG.cascadeStep, m = Math.max(2, T * 0.04), r = Math.max(4, T * 0.12);
+  for (let c = 0; c < n * n; c++) {
+    const k = B.wonT - ((c % n) + ((c / n) | 0)) * step;
+    if (k <= 0 || B.owner[c] < 0) continue;
+    ctx.beginPath(); tilePath(c, m, r);
+    ctx.fillStyle = TINT_WAVE[B.pz.col[B.owner[c]]]; ctx.fill();
+    const fl = 1 - k * 2.4;
+    if (fl > 0) { ctx.globalAlpha = fl * 0.5; ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
+  }
+}
+// The keyboard / controller cursor: a soft square (in the colour being drawn)
+function drawCursor() {
+  if (B.won || !(Input.device === 'kb' || usingPad())) return;
+  const T = Geo.cell, c = B.cur, x = cx(c) - T / 2, y = cy(c) - T / 2;
+  const d = B.drag, col = d ? PALETTE[B.pz.col[d.c]].c : '#ffffff';
+  ctx.globalAlpha = 0.6 + 0.3 * Math.sin(time * 5);
+  rrPath(x + 2, y + 2, T - 4, T - 4, Math.max(5, T * 0.16));
+  glowStroke(col, 2.5);
+  ctx.globalAlpha = 1;
+}
+function drawRings() {
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.globalAlpha = (1 - k) * 0.8;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * ease(k), 0, TAU);
+    glowStroke(r.color, 2.5);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParts() {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+// While a big puzzle is being made: a little ring of dots in the middle of the board
+function drawLoading() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 8; i++) {
+    const a = time * 3 + (i * TAU) / 8;
+    ctx.globalAlpha = 0.25 + 0.75 * ((i / 8 + time * 0.6) % 1);
+    ctx.beginPath(); ctx.arc(W / 2 + Math.cos(a) * 26, H / 2 - 12 + Math.sin(a) * 26, 6, 0, TAU);
+    ctx.fillStyle = PALETTE[i].c; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  text('Making the puzzle…', W / 2, H / 2 + 44, `600 15px ${SANS}`, CFG.color.dim);
+}
+
+// ============================================================
+// Rendering: the side panels (status, messages and the big buttons)
+// ============================================================
+function drawIcon(kind, x, y, col) {
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (kind === 'undo') {
+    ctx.arc(x + 2, y + 3, 9, Math.PI * 1.05, Math.PI * 2.3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 12, y - 1); ctx.lineTo(x - 2, y - 1); ctx.lineTo(x - 7, y + 6); ctx.closePath(); ctx.fill();
+  } else if (kind === 'restart') {
+    ctx.arc(x, y, 9, -Math.PI * 0.35, Math.PI * 1.45); ctx.stroke();
+    const a = -Math.PI * 0.35, px = x + Math.cos(a) * 9, py = y + Math.sin(a) * 9;
+    ctx.beginPath(); ctx.moveTo(px - 6, py - 4); ctx.lineTo(px + 4, py - 6); ctx.lineTo(px + 1, py + 4); ctx.closePath(); ctx.fill();
+  } else if (kind === 'hint') {
+    ctx.arc(x, y - 4, 8, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(x + 3.5, y + 7); ctx.lineTo(x - 3.5, y + 7); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 3, y + 11); ctx.lineTo(x + 3, y + 11); ctx.stroke();
+  }
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function actionButton(r, icon, label, key, col, enabled) {
+  const C = CFG.color, hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+  rrPath(r.x, r.y, r.w, r.h, 18);
+  ctx.fillStyle = hover && enabled ? hexA(col, 0.16) : 'rgba(10,12,30,0.75)'; ctx.fill();
+  ctx.globalAlpha = enabled ? (hover ? 1 : 0.7) : 0.25; glowStroke(col, 1.4);
+  ctx.globalAlpha = enabled ? 1 : 0.4;
+  const my = r.y + r.h / 2;
+  drawIcon(icon, r.x + 32, my, col);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  text(label, r.x + 56, my + 1, `700 17px ${SANS}`, C.text);
+  if (key) {
+    ctx.font = `800 13px ${SANS}`;
+    const kw = Math.max(26, ctx.measureText(key).width + 12), kx = r.x + r.w - kw - 12;
+    rrPath(kx, my - 12, kw, 24, 7); ctx.fillStyle = hexA(col, 0.18); ctx.fill();
+    ctx.textAlign = 'center'; text(key, kx + kw / 2, my + 1, `800 13px ${SANS}`, col);
+  }
+  ctx.globalAlpha = 1;
+}
+function keyGlyphs() {
+  const N = padNames();
+  if (usingPad()) return { undo: N.b, reset: N.x, hint: N.y };
+  if (Input.device === 'kb') return { undo: 'Z', reset: 'R', hint: 'H' };
+  return { undo: '', reset: '', hint: '' };
+}
+// The right panel's words: what's happening, a first-time tip, or a gentle reminder of the goal
+function panelMessage() {
+  const C = CFG.color, N = padNames();
+  if (!B.pz) return { s: '', col: C.dim };
+  if (B.won) return { s: B.perfect ? 'Perfect! Every square filled without a hint.' : `${B.words} Every square is filled.`, col: B.perfect ? C.gold : C.good, big: true };
+  if (B.msgT > 0) return { s: B.msg, col: C.text };
+  if (B.nLinked === B.K && B.filled < B.n * B.n) return { s: 'Every pair is linked! Now fill the empty squares too.', col: C.warn, big: true };
+  if (played <= 3 && !B.undo.length && B.t < 30) {
+    const how = usingPad() ? `Hold ${N.a} on a dot and steer with the D-pad to draw a path to its twin.`
+      : Input.device === 'kb' ? 'Hold Space on a dot and use the arrow keys to draw a path to its twin.'
+      : 'Drag from a dot to the dot of the same colour.';
+    return { s: how, col: C.text, tip: 'Paths can\'t cross. Fill every square!' };
+  }
+  return { s: 'Join each pair of dots, and fill every square.', col: C.dim };
+}
+function drawHUD() {
+  const C = CFG.color, want = B.pz ? B : (B.want || { si: sizeIdx, lv: 0 }), S = SIZES[want.si];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('NEON LINK', 108, 40, `800 24px ${SANS}`, C.title);
+  // Left panel: where you are and how far along
+  const lx = 108;
+  text(S.name, lx, 104, `800 ${fitFont(S.name, 800, 18, 172)}px ${SANS}`, C.text);
+  text(`${S.n} × ${S.n}  ·  Puzzle ${want.lv + 1}`, lx, 128, `600 14px ${SANS}`, C.dim);
+  if (B.pz) {
+    text('LINKED', lx, 164, `800 11px ${SANS}`, C.faint);
+    text(`${B.nLinked} / ${B.K}`, lx, 191, `800 26px ${MONO}`, B.nLinked === B.K ? C.good : C.text);
+    const gap = Math.min(15, 160 / B.K), x0 = lx - (gap * (B.K - 1)) / 2;
+    for (let c = 0; c < B.K; c++) {
+      const col = PALETTE[B.pz.col[c]].c;
+      ctx.beginPath(); ctx.arc(x0 + c * gap, 218, 4.5, 0, TAU);
+      if (B.linked[c]) { ctx.fillStyle = col; ctx.fill(); } else { ctx.strokeStyle = hexA(col, 0.6); ctx.lineWidth = 1.5; ctx.stroke(); }
+    }
+    const N = B.n * B.n, pct = Math.round((B.filled / N) * 100);
+    text('FILLED', lx, 250, `800 11px ${SANS}`, C.faint);
+    text(`${pct}%`, lx, 276, `800 22px ${MONO}`, pct === 100 ? C.good : C.text);
+    rrPath(lx - 74, 296, 148, 6, 3); ctx.fillStyle = 'rgba(120,140,230,0.15)'; ctx.fill();
+    if (pct > 0) { rrPath(lx - 74, 296, Math.max(6, 148 * (B.filled / N)), 6, 3); ctx.fillStyle = pct === 100 ? C.good : C.title; ctx.fill(); }
+  }
+  const K = keyGlyphs(), live = !!B.pz && !B.won;
+  actionButton(UNDO_BTN, 'undo', 'Undo', K.undo, C.undo, live && B.undo.length > 0);
+  actionButton(RESET_BTN, 'restart', 'Restart', K.reset, C.title, live && B.paths.some(p => p.length));
+  actionButton(HINT_BTN, 'hint', 'Hint', K.hint, C.good, live);
+  // Right panel: messages, and how many hints so far
+  const rx = W - 108, m = panelMessage();
+  ctx.textAlign = 'center';
+  const font = `${m.big ? 700 : 600} ${m.big ? 16 : 15}px ${SANS}`, lines = wrapLines(m.s, font, 168);
+  const lh = 21, total = lines.length * lh + (m.tip ? 30 : 0);
+  let y = 214 - total / 2;
+  for (const l of lines) { text(l, rx, y, font, m.col); y += lh; }
+  if (m.tip) { y += 9; for (const l of wrapLines(m.tip, `700 14px ${SANS}`, 168)) { text(l, rx, y, `700 14px ${SANS}`, C.warn); y += 19; } }
+  if (B.pz) {
+    text('HINTS', rx, 432, `800 11px ${SANS}`, C.faint);
+    if (B.hints) text(String(B.hints), rx, 458, `800 20px ${MONO}`, C.text);
+    else text('★ none yet', rx, 458, `700 15px ${SANS}`, C.gold);
+  }
+  drawButton(SOUND_BTN, 'sound');
+  drawButton(PAUSE_BTN, 'pause');
+}
+function renderPlay() {
+  ctx.drawImage(boardArt().c, 0, 0, W, H);
+  if (B.pz) {
+    drawFills();
+    drawWave();
+    drawEmptyPulse();
+    drawPaths();
+    drawDots();
+    drawCursor();
+    drawRings();
+  } else drawLoading();
+  drawHUD();
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    ctx.globalAlpha = enabled ? 1 : 0.4;
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.76, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = 1;
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+// Little lights travel along the backdrop's paths (kept away from the menu in the middle)
+function drawRunners() {
+  const P = getTitlePaths(), T = TITLE_GRID.T;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i], L = p.length, u = (time * 2.2 + i * 3.7) % (L + 10);
+    if (u >= L - 1) continue;
+    const k = Math.floor(u), f = u - k, [x1, y1] = titleXY(p[k]), [x2, y2] = titleXY(p[k + 1]);
+    const x = x1 + (x2 - x1) * f, y = y1 + (y2 - y1) * f;
+    if (x > 230 && x < 730 && y > 130 && y < 480) continue;
+    const col = PALETTE[i % 11].c;
+    ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(x, y, T * 0.22, 0, TAU); ctx.fillStyle = col; ctx.fill();
+    ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(x, y, T * 0.09, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function titleArt() { return art.title || (art.title = buildTitle()); }
+function drawTitle() {
+  ctx.drawImage(titleArt().c, 0, 0, W, H);
+  drawRunners();
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 162, gap = 44;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+
+  const yb = H - 22, pad = Input.pad;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  shadowText(`Puzzles solved ${totalSolved()}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+
+// The How to Play example: a small puzzle before and after, drawn once
+const EX = { n: 4, paths: [[0, 1, 2, 6, 10], [3, 7, 11, 15], [9, 13, 14], [5, 4, 8, 12]] };  // palette 0..3
+let howArt = null;
+function buildHowArt() {
+  const T = 34, n = EX.n, L = layer(330, 176), g = L.g, C = CFG.color;
+  [0, 1].forEach(side => {
+    const x0 = 14 + side * 170, y0 = 6;
+    rr(g, x0 - 6, y0 - 6, T * n + 12, T * n + 12, 10); g.fillStyle = '#05071a'; g.fill();
+    g.strokeStyle = hexA(C.title, 0.45); g.lineWidth = 1.5; g.stroke();
+    for (let c = 0; c < n * n; c++) {
+      rr(g, x0 + (c % n) * T + 2, y0 + ((c / n) | 0) * T + 2, T - 4, T - 4, 5); g.fillStyle = C.tile; g.fill();
+      g.strokeStyle = C.edge; g.lineWidth = 1; g.stroke();
+    }
+    const at = c => [x0 + (c % n) * T + T / 2, y0 + ((c / n) | 0) * T + T / 2];
+    EX.paths.forEach((p, i) => {
+      const col = PALETTE[i].c;
+      if (side) {
+        g.fillStyle = hexA(col, 0.18);
+        for (const c of p) g.fillRect(x0 + (c % n) * T + 2, y0 + ((c / n) | 0) * T + 2, T - 4, T - 4);
+        g.beginPath(); p.forEach((c, k) => { const [x, y] = at(c); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
+        g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col;
+        g.globalAlpha = 0.2; g.lineWidth = T * 0.62; g.stroke();
+        g.globalAlpha = 1; g.lineWidth = T * 0.3; g.stroke();
+      }
+      for (const e of [p[0], p[p.length - 1]]) { const [x, y] = at(e); paintDot(g, x, y, T * 0.33, PALETTE[i], true); }
+    });
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 13px ${SANS}`; g.fillStyle = side ? C.good : C.dim;
+    g.fillText(side ? 'Solved!' : 'The start', x0 + (T * n) / 2, y0 + T * n + 22);
+  });
+  g.strokeStyle = C.dim; g.lineWidth = 2; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(160, 74); g.lineTo(174, 74); g.moveTo(169, 68); g.lineTo(175, 74); g.lineTo(169, 80); g.stroke();
+  return L;
+}
+function drawHowTo() {
+  ctx.drawImage(fillArt().c, 0, 0, W, H);
+  overlay(0.86);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 34, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Draw from a dot', `Hold ${N.a}, steer with D-pad`, 'Hold Space, steer with arrows', 'Press and drag', 'Press and drag'],
+    ['Move the cursor', 'D-pad or left stick', 'Arrows or W A S D', '—', '—'],
+    ['Cut a path back', 'Draw over it', 'Draw over it', 'Drag over it', 'Drag over it'],
+    ['Undo', N.b, 'Z or Backspace', 'Undo button', 'Undo button'],
+    ['Hint: lay one path', N.y, 'H', 'Hint button', 'Hint button'],
+    ['Clear the board', N.x, 'R', 'Restart button', 'Restart button'],
+    ['Pause', N.start, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+  ];
+  const cx = [168, 184, 384, 586, 744], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx[active + 1] - 10, 60, (cx[active + 2] || 912) - cx[active + 1] - 4, 28 + rows.length * 21 + 6, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 97 + i * 21;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 270, W - 120, 1);
+  if (!howArt || howArt.rs !== rs) { howArt = buildHowArt(); howArt.rs = rs; }
+  ctx.drawImage(howArt.c, 40, 292, 330, 176);
+  const col = (title, x, y, lines) => {
+    ctx.textAlign = 'left';
+    text(title, x, y, `800 11px ${SANS}`, C.faint);
+    lines.forEach((s, i) => text(s, x, y + 22 + i * 20, `500 14px ${SANS}`, C.text));
+  };
+  col('THE GOAL', 420, 296, ['Join each pair of dots that', 'have the same colour.', 'Paths can\'t cross or overlap.']);
+  col('FILL EVERY SQUARE', 690, 296, ['A puzzle is solved when every', 'pair is linked and every', 'square has a path through it.']);
+  col('STUCK?', 420, 392, ['Draw over a path to cut it back.', 'Undo and Restart are always', 'there. Hint lays one path.']);
+  col('NO RUSH', 690, 392, ['No timer and no move limit.', 'Solve one without a hint', 'for a gold star.']);
+  ctx.textAlign = 'center';
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+
+// The puzzle list
+function drawLock(x, y, col) {
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y - 4, 5, Math.PI, 0); ctx.stroke();
+  rrPath(x - 7, y - 4, 14, 10, 2); ctx.fill();
+}
+function drawTick(x, y, col) {
+  ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x - 1, y + 4); ctx.lineTo(x + 6, y - 5); ctx.stroke();
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function drawStar(x, y, r, col) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r;
+    if (i) ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); else ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+}
+function drawLevels() {
+  ctx.drawImage(fillArt().c, 0, 0, W, H);
+  overlay(0.8);
+  const C = CFG.color, N = padNames(), kb = Input.device === 'kb' || usingPad();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('CHOOSE A PUZZLE', W / 2, 38, `800 30px ${SANS}`, C.title);
+  // Back (mouse and touch; keys use Esc / B)
+  const bh = Input.device === 'mouse' && inRect(Input.mouse, BACK_BTN);
+  rrPath(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 12);
+  ctx.fillStyle = bh ? hexA(C.title, 0.18) : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = bh ? 1 : 0.55; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+  text('‹ Back', BACK_BTN.x + BACK_BTN.w / 2, BACK_BTN.y + BACK_BTN.h / 2 + 1, `700 16px ${SANS}`, C.text);
+  // Size tabs
+  SIZES.forEach((S, i) => {
+    const r = tabRect(i), sel = i === sizeIdx, done = solvedIn(i);
+    rrPath(r.x, r.y, r.w, r.h, 14);
+    ctx.fillStyle = sel ? hexA(C.title, 0.16) : 'rgba(10,12,30,0.7)'; ctx.fill();
+    ctx.globalAlpha = sel ? (lvTabs && kb ? 0.75 + 0.25 * Math.sin(time * 6) : 1) : 0.35; glowStroke(sel ? C.title : C.dim, sel ? 1.6 : 1); ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+    text(`${S.n} × ${S.n}`, r.x + 14, r.y + 19, `800 17px ${SANS}`, sel ? C.text : C.dim);
+    ctx.textAlign = 'right';
+    text(`${done}/${LEVELS}`, r.x + r.w - 14, r.y + 19, `700 12px ${MONO}`, done ? C.good : C.faint);
+    ctx.textAlign = 'left';
+    text(S.name, r.x + 14, r.y + 39, `600 ${fitFont(S.name, 600, 12, r.w - 28)}px ${SANS}`, sel ? C.warn : C.faint);
+    rrPath(r.x + 14, r.y + r.h - 9, r.w - 28, 3, 1.5); ctx.fillStyle = 'rgba(120,140,230,0.15)'; ctx.fill();
+    if (done) { rrPath(r.x + 14, r.y + r.h - 9, Math.max(3, (r.w - 28) * (done / LEVELS)), 3, 1.5); ctx.fillStyle = C.good; ctx.fill(); }
+  });
+  // The puzzles
+  const next = nextOpen(sizeIdx);
+  for (let i = 0; i < LEVELS; i++) {
+    const r = tileRect(i), mark = progress[sizeIdx][i], open = isOpen(sizeIdx, i), sel = i === lvSel && !lvTabs;
+    rrPath(r.x, r.y, r.w, r.h, 12);
+    ctx.fillStyle = sel ? hexA(C.title, 0.2) : mark ? 'rgba(18,40,44,0.92)' : open ? 'rgba(14,18,40,0.94)' : 'rgba(8,10,24,0.9)';
+    ctx.fill();
+    if (sel) glowStroke(C.title, 1.8);
+    else if (i === next && open && !mark) { ctx.globalAlpha = 0.45 + 0.3 * Math.sin(time * 4); glowStroke(C.title, 1.2); ctx.globalAlpha = 1; }
+    else { ctx.globalAlpha = open ? 0.4 : 0.15; glowStroke(mark ? C.good : C.dim, 1); ctx.globalAlpha = 1; }
+    ctx.textAlign = 'center';
+    const mx = r.x + r.w / 2, my = r.y + r.h / 2;
+    if (open) {
+      text(String(i + 1), mx, my + (mark ? -4 : 1), `800 21px ${MONO}`, sel ? C.text : mark ? C.text : C.dim);
+      if (mark === 2) drawStar(mx, my + 18, 7, C.gold);
+      else if (mark === 1) drawTick(mx, my + 18, C.good);
+    } else {
+      ctx.globalAlpha = 0.45;
+      text(String(i + 1), mx, my - 7, `700 15px ${MONO}`, C.faint);
+      drawLock(mx, my + 15, C.faint);
+      ctx.globalAlpha = 1;
+    }
+  }
+  // About the chosen puzzle, and the keys
+  ctx.textAlign = 'center';
+  const lv = lvSel, mark = progress[sizeIdx][lv], S = SIZES[sizeIdx];
+  const status = !isOpen(sizeIdx, lv) ? 'Locked: solve the open puzzles to unlock more'
+    : mark === 2 ? '★ Solved without a hint' : mark === 1 ? '✓ Solved' : saved && saved.si === sizeIdx && saved.lv === lv && saved.any ? 'In progress' : 'Not solved yet';
+  text(lvTabs ? `${S.name}: ${S.blurb}` : `Puzzle ${lv + 1}  ·  ${pairsFor(sizeIdx, lv)} pairs  ·  ${status}`, W / 2, 470, `600 15px ${SANS}`, C.text);
+  const keys = usingPad() ? `D-pad choose   ·   ${N.a} play   ·   ${N.lb} ${N.rb} board size   ·   ${N.b} back`
+    : Input.device === 'kb' ? 'Arrows choose   ·   Enter play   ·   Q E board size   ·   Esc back'
+    : usingTouch() ? 'Tap a puzzle to play it   ·   tap a size above to switch' : 'Click a puzzle to play it   ·   click a size above to switch';
+  text(keys, W / 2, 498, `500 12px ${SANS}`, C.faint);
+  ctx.textAlign = 'right';
+  shadowText(`★ ${perfectIn(sizeIdx)}   ✓ ${solvedIn(sizeIdx)} of ${LEVELS}`, W - 24, H - 18, `600 12px ${MONO}`, C.dim);
+}
+
+function drawPause() {
+  overlay(0.55);
+  card(W / 2 - 250, 50, 500, 446);
+  const C = CFG.color, items = pauseItems(), S = SIZES[B.pz ? B.si : B.want ? B.want.si : sizeIdx];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 96, `800 44px ${SANS}`, C.text);
+  text(B.pz ? `${S.name}  ·  Puzzle ${B.lv + 1}  ·  ${B.nLinked} of ${B.K} pairs linked` : S.name, W / 2, 134, `500 14px ${SANS}`, C.dim);
+  const y0 = 180, gap = 44;
+  drawMenu(items, y0, true, gap);
+  const it = items[menuSel] || items[0];
+  if (it.hint) text(it.hint, W / 2, y0 + items.length * gap - 2, `500 13px ${SANS}`, C.dim);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
+}
+
+function drawResult() {
+  overlay(Math.min(0.6, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, items = resultItems();
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 250, 60, 500, 420, r.color);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(r.title, W / 2, 110, `800 44px ${SANS}`, r.color);
+  if (B.perfect) { drawStar(W / 2 - 150, 110, 13, C.gold); drawStar(W / 2 + 150, 110, 13, C.gold); }
+  text(r.sub, W / 2, 150, `600 15px ${SANS}`, C.text);
+  r.rows.forEach((row, i) => {
+    const y = 192 + i * 28;
+    ctx.textAlign = 'left'; text(row[0], W / 2 - 170, y, `600 15px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(row[1], W / 2 + 170, y, `800 16px ${MONO}`, C.text);
+  });
+  ctx.textAlign = 'center';
+  text(r.note, W / 2, 288, `500 13px ${SANS}`, B.perfect ? C.gold : C.dim);
+  drawMenu(items, 334, stateT > 0.6, 46);
+  ctx.globalAlpha = 1;
+}
+
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
+  ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
+  ctx.globalAlpha *= 0.5; glowStroke(CFG.color.title, 1); ctx.globalAlpha = Math.min(1, toast.t * 3);
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'levels') drawLevels();
+  else {
+    renderPlay();
+    if (state === 'paused') drawPause();
+    else if (state === 'result') drawResult();
+  }
+  drawParts();
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 6, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pauseGame();
+  if (document.hidden) saveBoard();
+});
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+saved = readSave();
+resize();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
+// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  ctx.fillStyle = '#0a66c2';
+  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
+  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+  ctx.fillText('in', bx + badge / 2, y + 0.5);
+  ctx.textAlign = 'left';
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-link', title: 'Neon Link', label: 'Puzzles solved', kind: 'total', color: '#ff9d4d' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1;
+    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
+    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
+    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+function zuzuToast(text) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
+        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
+        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>
