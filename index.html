@@ -132,6 +132,12 @@
   }
   .install.show { display: inline-block; }
   .install small { display: block; font-weight: 500; font-size: 12px; color: var(--dim); }
+  .ios-hint { max-width: 420px; margin: -6px auto 18px; padding: 10px 16px; border-radius: 14px; text-align: center; font-size: 14px; line-height: 1.5;
+    color: var(--text); background: rgba(59, 232, 255, 0.08); border: 1px solid rgba(59, 232, 255, 0.35); }
+  .ios-hint small { display: block; margin-top: 2px; font-size: 12px; color: var(--dim); }
+  .ios-hint .share { display: inline-block; width: 13px; height: 15px; vertical-align: -2px; border: 2px solid currentColor; border-top: 0; border-radius: 0 0 3px 3px; position: relative; margin: 0 2px; }
+  .ios-hint .share::before { content: ""; position: absolute; left: 50%; top: -6px; width: 2px; height: 11px; margin-left: -1px; background: currentColor; }
+  .ios-hint .share::after { content: ""; position: absolute; left: 50%; top: -6px; width: 6px; height: 6px; margin-left: -4px; border: 2px solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); }
   /* Who's playing: the name each game's leaderboard records */
   .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 0 0 28px; max-width: 920px; }
   .who-label { color: var(--dim); font-size: 14px; font-weight: 600; margin-right: 4px; }
@@ -927,7 +933,7 @@ document.querySelectorAll('a.card[data-new]').forEach(c => {
 
 // The chosen player's best on each card, from the leaderboard (zuzu.board.<folder>)
 function oneOf(label) { // "Puzzles solved" -> "puzzle solved", "Matches won" -> "match won"
-  return label.replace(/^(\S+?)(?:(?<=ch|sh|x)es|s)\b/, '$1');
+  return label.replace(/^(\S*?(?:ch|sh|x))es\b|^(\S+?)s\b/, (m, a, b) => a || b); // no lookbehind: older iPhones can't read it
 }
 function renderBests() {
   const cur = currentPlayer();
@@ -1115,6 +1121,21 @@ installBtn.addEventListener('click', () => {
   installEvent.prompt();
   installEvent.userChoice.finally(() => { installEvent = null; installBtn.classList.remove('show'); });
 });
+// iPhone and iPad have no install prompt: the button shows how to add Giggaboo to the Home Screen instead
+(function () {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = navigator.standalone === true || (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
+  if (!ios || installed) return;
+  const hint = document.createElement('p');
+  hint.className = 'ios-hint';
+  hint.hidden = true;
+  hint.innerHTML = 'Tap the <b>Share</b> button <span class="share" aria-hidden="true"></span> in the browser bar, then <b>Add to Home Screen</b>.' +
+    '<small>Giggaboo then opens without the browser bars, works offline and keeps your scores.</small>';
+  installBtn.firstChild.textContent = 'Add Giggaboo to your Home Screen';
+  installBtn.classList.add('show');
+  installBtn.after(hint);
+  installBtn.addEventListener('click', () => { hint.hidden = !hint.hidden; });
+})();
 if (navigator.serviceWorker && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
