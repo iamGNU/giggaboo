@@ -49,6 +49,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Game | What it is |
 |---|---|
+| [Neon Blaster](neon-blaster/) | A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots, pop their orbs and spare the friendly Pals; Calm mode can't be lost |
 | [Neon Run](neon-run/) | A 3-lane endless runner: switch lanes, jump and slide through three glowing worlds; Cruise mode can't be lost |
 | [Neon Bricks](neon-bricks/) | Brick breaker with 15 picture levels, power-ups and endless mode; Relax mode can't be lost |
 | [Neon Swarm](neon-swarm/) | Twin-stick arena shooter: waves of enemies and a boss every 5th wave |

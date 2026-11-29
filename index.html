@@ -59,7 +59,8 @@
   }
   section h3 span { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--dim); text-shadow: none; }
   section h3::after { content: ""; flex: 1 1 40px; height: 1px; margin-left: 4px; background: linear-gradient(90deg, var(--g), transparent); }
-  /* Six games to a row. Every section holds six, which also splits evenly into rows of 3 and 2, so rows are always full. */
+  /* Six games to a row. Sections hold six, which also splits evenly into rows of 3 and 2, so rows are always full.
+     A section with a seventh game shows it as a wide featured card across the top (1 + 6). */
   .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
   .card {
     --c: #3be8ff; position: relative; scroll-margin: 90px 0 24px;
@@ -88,18 +89,23 @@
   .ludo { --c: #40ffa8; }
   .run { --c: #ffcf3a; }
   .bowling { --c: #56d6ff; }
+  .blaster { --c: #e8ff1f; }
   .card .by { display: block; margin-top: 8px; color: var(--faint); font-size: 12px; } /* games made by contributors: <span class="by">by Name</span> */
   .card.add { --c: #5dff9e; border-style: dashed; grid-column: 1 / -1; }
-  /* "Add your game": a wide card across the page, picture on the left and words on the right */
-  .card.add {
+  /* Wide cards across the page, picture on the left and words on the right: "Add your game", and a featured game */
+  .card.add, .card.feature {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr repeat(4, auto) 1fr; column-gap: 18px;
+    grid-column: 1 / -1;
   }
   .card.add { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); padding: 12px 22px 12px 12px; }
-  .card.add > svg { grid-column: 1; grid-row: 1 / -1; align-self: center; }
-  .card.add > h2 { grid-column: 2; grid-row: 2; margin-top: 0; }
-  .card.add > p { grid-column: 2; grid-row: 3; }
-  .card.add > .by { grid-column: 2; grid-row: 4; justify-self: start; }
-  .card.add > .best { grid-column: 2; grid-row: 5; justify-self: start; }
+  .card.feature { grid-template-columns: minmax(0, 360px) minmax(0, 1fr); column-gap: 26px; padding: 14px 28px 14px 14px; }
+  .card.add > svg, .card.feature > svg { grid-column: 1; grid-row: 1 / -1; align-self: center; }
+  .card.add > h2, .card.feature > h2 { grid-column: 2; grid-row: 2; margin-top: 0; }
+  .card.add > p, .card.feature > p { grid-column: 2; grid-row: 3; }
+  .card.add > .by, .card.feature > .by { grid-column: 2; grid-row: 4; justify-self: start; }
+  .card.add > .best, .card.feature > .best { grid-column: 2; grid-row: 5; justify-self: start; }
+  .card.feature > h2 { font-size: 28px; }
+  .card.feature > p { font-size: 15.5px; max-width: 62ch; }
   .hint { margin-top: 6px; color: var(--faint); font-size: 13px; text-align: center; line-height: 1.7; }
   .pad { display: inline-flex; align-items: center; gap: 8px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #ffcc4d; }
@@ -231,8 +237,10 @@
     .card h2 { font-size: 16px; margin-top: 8px; }
     .card p { font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .card .by, .best { font-size: 11px; }
-    .card.add { column-gap: 12px; }
-    .card.add { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding: 10px 14px 10px 10px; }
+    .card.add, .card.feature { column-gap: 12px; }
+    .card.add, .card.feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding: 10px 14px 10px 10px; }
+    .card.feature > h2 { font-size: 19px; }
+    .card.feature > p { font-size: 13px; }
     #recentGrid .card { flex-basis: calc((100% - 12px) / 2.3); }
     #recentGrid .card h2 { font-size: 15px; }
     .tab .n { display: none; }
@@ -577,6 +585,30 @@
   <section data-cat="arcade">
     <h3>ARCADE <span>quick reflexes, for when you want to blow off steam</span></h3>
     <div class="grid">
+      <a class="card blaster feature" href="neon-blaster/index.html" data-new>
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <path d="M0 84h300M0 100h300M0 124h300M30 150L120 84M270 150L180 84" stroke="#ff5fd2" stroke-width="1.5" opacity=".35"/>
+          <path d="M22 84V30h38v54M238 84V18h40v66" fill="#150c28" stroke="#3be8ff" stroke-width="2.5"/>
+          <path d="M28 44h26M28 58h26M28 72h26M244 34h28M244 50h28M244 66h28" stroke="#ffd27a" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/>
+          <path d="M104 150L144 84h12l40 66z" fill="#1d1544"/>
+          <path d="M104 150L144 84M196 150L156 84" fill="none" stroke="#e8ff1f" stroke-width="3"/>
+          <path d="M122 120h56M133 102h34M140 91h20" stroke="#e8ff1f" stroke-width="2" opacity=".6"/>
+          <circle cx="98" cy="50" r="27" fill="none" stroke="#ffd23f" stroke-width="2.5" opacity=".9"/>
+          <circle cx="98" cy="50" r="14" fill="#ff5fa2" stroke="#0a0618" stroke-width="2"/>
+          <circle cx="98" cy="50" r="7" fill="#fff"/><circle cx="100" cy="51" r="3.5" fill="#1a1030"/>
+          <path d="M98 36v-7" stroke="#ff5fa2" stroke-width="2"/><circle cx="98" cy="28" r="2.5" fill="#fff"/>
+          <circle cx="160" cy="58" r="7" fill="#ff7a3c" stroke="#fff2c4" stroke-width="2"/>
+          <ellipse cx="212" cy="38" rx="10" ry="11" fill="#5dff8a" stroke="#0a2a14" stroke-width="1.5"/>
+          <path d="M207 40q5 5 10 0" fill="none" stroke="#0a2a14" stroke-width="2" stroke-linecap="round"/>
+          <path d="M212 49q4 6-1 12" fill="none" stroke="#dcffe6" stroke-width="1.5" opacity=".7"/>
+          <g fill="none" stroke="#e8ff1f" stroke-width="2.5" stroke-linecap="round">
+            <circle cx="160" cy="58" r="15"/><path d="M160 38v8M160 70v8M140 58h8M172 58h8"/>
+          </g>
+          <path d="M150 150l8-24" stroke="#fff" stroke-width="2" opacity=".8"/>
+        </svg>
+        <h2>Neon Blaster</h2>
+        <p>A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots and pop their orbs. Just don't zap the friendly Pals!</p>
+      </a>
       <a class="card run" href="neon-run/index.html" data-new>
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <circle cx="250" cy="30" r="10" fill="#b98cff" opacity=".85"/><ellipse cx="250" cy="30" rx="19" ry="5" fill="none" stroke="#ffbef0" stroke-width="1.5" opacity=".7"/>
@@ -917,7 +949,7 @@ function renderRecent() {
     const src = gameCards().find(c => folderOf(c) === g);
     if (!src) continue;
     const copy = src.cloneNode(true);
-    copy.classList.remove('sel', 'picked');
+    copy.classList.remove('sel', 'picked', 'feature'); // a normal-sized card in the strip
     const badge = copy.querySelector('.badge-new');
     if (badge) badge.remove();
     grid.appendChild(copy);
