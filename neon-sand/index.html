@@ -30,7 +30,7 @@
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
 // ============================================================
-const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://www.linkedin.com/in/iamGnu/' };
 const W = 960, H = 540, TAU = Math.PI * 2;
 const QS = new URLSearchParams(location.search);
 const SHOW_FPS = QS.has('fps');
@@ -1243,7 +1243,7 @@ function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 
 function titleItems() {
   return [
     { id: 'play', label: sim.any ? 'Keep playing' : 'Play', hint: sim.any ? 'Back to your jar.' : 'A glowing jar to fill. Nothing to win, nothing to lose.' },
-    { id: 'scenes', label: 'Scenes', hint: "Ready-made jars: Shubu's Garden, Tuktuk's Waterfall, Aryan's Hourglass." },
+    { id: 'scenes', label: 'Scenes', hint: 'Ready-made jars: a garden, a waterfall and an hourglass.' },
     { id: 'howto', label: 'How to Play', hint: 'Controls, and what each element does.' },
     soundItem(),
     { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },

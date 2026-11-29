@@ -1,6 +1,6 @@
 # Giggaboo
 
-*Made with love for Shubu, Tuktuk and Aryan.*
+*Made with love for kids and grown-ups.*
 
 **Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
 
@@ -70,7 +70,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 ## Leaderboard
 
-Pick **who's playing** at the top of the game list (Guest, Shubu, Tuktuk, Aryan, or add your own name), then play anything. Every game saves that player's best: the top score, or the number of wins or puzzles solved. The **Leaderboard** page ranks everyone in every game and hands out gold, silver and bronze medals. It's all kept on the device, so nothing goes online, and it works offline too.
+Pick **who's playing** at the top of the game list (Guest, or add your own name), then play anything. Every game saves that player's best: the top score, or the number of wins or puzzles solved. The **Leaderboard** page ranks everyone in every game and hands out gold, silver and bronze medals. It's all kept on the device, so nothing goes online, and it works offline too.
 
 ## Add your own game
 

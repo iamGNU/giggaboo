@@ -30,7 +30,7 @@
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
 // ============================================================
-const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'Shubu, Tuktuk and Aryan', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://www.linkedin.com/in/iamGnu/' };
 const W = 960, H = 540, TAU = Math.PI * 2;
 const QS = new URLSearchParams(location.search);
 const SHOW_FPS = QS.has('fps');
@@ -1205,7 +1205,7 @@ const targetHint = t => (t ? `The first to score ${t} goals wins.` : 'No score l
 function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Clacks, horns and the table\'s hum on or off.' }; }
 function titleItems() {
   return [
-    { id: 'cpu', label: 'Play vs CPU', hint: record.w + record.l ? `You against a CPU opponent. Won ${record.w}, lost ${record.l}.` : 'You against a CPU opponent: Shubu, Tuktuk, Aryan or Comet.' },
+    { id: 'cpu', label: 'Play vs CPU', hint: record.w + record.l ? `You against a CPU opponent. Won ${record.w}, lost ${record.l}.` : 'You against one of four friendly CPU opponents.' },
     { id: 'two', label: '2 Players', hint: 'Two players on one device: controllers, keyboard, mouse or touch.' },
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
     soundItem(),

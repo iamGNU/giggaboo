@@ -155,14 +155,13 @@
 
   <div class="tools"><button class="nav btn danger" id="clear" type="button">Clear the leaderboard</button></div>
   <p class="hint">Controller: D-pad or stick to move · A to choose · B to go back</p>
-  <footer><span class="love">Made with <span class="heart">&#9829;</span> for Shubu, Tuktuk and Aryan</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
+  <footer><span class="love">Made with <span class="heart">&#9829;</span> for kids and grown-ups</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
 
 <script>
 'use strict';
 // The leaderboard lives in this browser's storage: each game writes zuzu.board.<folder> =
 // { title, label, kind: 'high' | 'low' | 'total', color, players: { name: { v, t } } } (see the end
 // of any game's script). This page only reads those boards, plus the player names.
-const DEFAULT_PLAYERS = ['Shubu', 'Tuktuk', 'Aryan'];
 const PLAYER_COLORS = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#c9a6ff', '#ffb38a', '#9ad0ff', '#f6ff8a'];
 const MAX_PLAYERS = 8, SHOW = 5;
 const $ = id => document.getElementById(id);
@@ -177,7 +176,19 @@ function loadPlayers() {
     const list = JSON.parse(store.get('zuzu.players'));
     if (Array.isArray(list)) return list.filter(n => typeof n === 'string' && n.trim()).slice(0, MAX_PLAYERS);
   } catch (e) { /* first visit */ }
-  return DEFAULT_PLAYERS.slice();
+  return namesOnThisDevice();
+}
+// No list saved yet: start with nobody but Guest, except that names which already have scores
+// on this device (or are picked right now) stay, so nobody loses their place.
+function namesOnThisDevice() {
+  const found = [];
+  const add = n => { if (typeof n === 'string' && n.trim() && n !== 'Guest' && !found.includes(n) && found.length < MAX_PLAYERS) found.push(n); };
+  for (const k of store.keys().sort()) {
+    if (!k.startsWith('zuzu.board.')) continue;
+    try { Object.keys((JSON.parse(store.get(k)) || {}).players || {}).forEach(add); } catch (e) { /* a damaged board */ }
+  }
+  add(store.get('zuzu.player'));
+  return found;
 }
 const savePlayers = list => store.set('zuzu.players', JSON.stringify(list));
 const currentPlayer = () => store.get('zuzu.player') || 'Guest';

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Giggaboo</title>
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
-<meta name="description" content="Small games to unwind with, for every age, made with love for Shubu, Tuktuk and Aryan. Controller, keyboard, mouse or touch.">
+<meta name="description" content="Small games to unwind with, for kids and grown-ups. Controller, keyboard, mouse or touch.">
 <meta name="theme-color" content="#05070f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -768,7 +768,7 @@
           <circle cx="182" cy="60" r="7" fill="#fff4c9" stroke="#ffd166" stroke-width="2"/>
         </svg>
         <h2>Neon Hockey</h2>
-        <p>Glowing air hockey. Take on Shubu, Tuktuk, Aryan or Comet, or a friend on the same device.</p>
+        <p>Glowing air hockey. Take on four friendly CPU opponents, or a friend on the same device.</p>
       </a>
       <a class="card golf" href="neon-golf/index.html">
         <svg viewBox="0 0 300 150" aria-hidden="true">
@@ -845,7 +845,7 @@
     <span class="in" aria-hidden="true">in</span>
     <span>Enjoying Giggaboo? Share your experience with Akash on LinkedIn<small>a comment, a post or a recommendation means a lot</small></span>
   </a>
-  <footer><span class="love">Made with <span class="heart">♥</span> for Shubu, Tuktuk and Aryan</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
+  <footer><span class="love">Made with <span class="heart">♥</span> for kids and grown-ups</span><br>Developer: <a href="https://www.linkedin.com/in/iamGnu/" target="_blank" rel="noopener">Akash</a> · Co-developer: Claude Code</footer>
 
 <script>
 'use strict';
@@ -857,7 +857,21 @@ function loadPlayers() {
     const list = JSON.parse(localStorage.getItem('zuzu.players'));
     if (Array.isArray(list)) return list.filter(n => typeof n === 'string' && n.trim()).slice(0, 8);
   } catch (e) { /* first visit or storage blocked */ }
-  return ['Shubu', 'Tuktuk', 'Aryan'];
+  return namesOnThisDevice();
+}
+// No list saved yet: start with nobody but Guest, except that names which already have scores
+// on this device (or are picked right now) stay, so nobody loses their place.
+function namesOnThisDevice() {
+  const found = [];
+  const add = n => { if (typeof n === 'string' && n.trim() && n !== 'Guest' && !found.includes(n) && found.length < 8) found.push(n); };
+  try {
+    for (const k of Object.keys(localStorage).sort()) {
+      if (!k.startsWith('zuzu.board.')) continue;
+      try { Object.keys((JSON.parse(localStorage.getItem(k)) || {}).players || {}).forEach(add); } catch (e) { /* a damaged board */ }
+    }
+    add(localStorage.getItem('zuzu.player'));
+  } catch (e) { /* storage blocked */ }
+  return found;
 }
 function currentPlayer() { try { return localStorage.getItem('zuzu.player') || 'Guest'; } catch (e) { return 'Guest'; } }
 function renderPlayers() {
