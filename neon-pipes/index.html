@@ -30,7 +30,7 @@
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
 // ============================================================
-const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://www.linkedin.com/in/iamGnu/' };
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://connectakash.com/' };
 const W = 960, H = 540, TAU = Math.PI * 2;
 const QS = new URLSearchParams(location.search);
 const SHOW_FPS = QS.has('fps');
@@ -1833,8 +1833,8 @@ requestAnimationFrame(t => { last = t; frame(t); });
   active();
 })();
 
-// The credits link to the developer's LinkedIn profile: "Akash" is underlined with a small "in"
-// badge, and a click or tap on the credits line on the title screen opens the profile in a new tab.
+// The credits link to the developer's website: "Akash" is underlined with a small globe badge,
+// and a click or tap on the credits line on the title screen opens the website in a new tab.
 let creditsHit = null;
 function drawCreditsLink(draw, y, font, color) {
   const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
@@ -1846,11 +1846,14 @@ function drawCreditsLink(draw, y, font, color) {
   draw(b, x0 + wa, y, font, LINK);
   ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
   const bx = x0 + wa + wb + gap;
-  ctx.fillStyle = '#0a66c2';
-  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx, y - badge / 2, badge, badge, 3); ctx.fill(); } else ctx.fillRect(bx, y - badge / 2, badge, badge);
-  ctx.font = `800 10px ${SANS}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
-  ctx.fillText('in', bx + badge / 2, y + 0.5);
-  ctx.textAlign = 'left';
+  const gx = bx + badge / 2, gr = badge / 2 - 1; // a small globe: the link opens a website
+  ctx.save();
+  ctx.strokeStyle = LINK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(gx, y, gr, 0, Math.PI * 2);
+  ctx.moveTo(gx - gr, y); ctx.lineTo(gx + gr, y);
+  ctx.moveTo(gx, y - gr); ctx.quadraticCurveTo(gx + gr * 0.95, y, gx, y + gr); ctx.quadraticCurveTo(gx - gr * 0.95, y, gx, y - gr);
+  ctx.stroke();
+  ctx.restore();
   draw(c, bx + badge, y, font, color);
   ctx.textAlign = align;
   creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };

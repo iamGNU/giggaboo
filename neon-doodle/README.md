@@ -1,6 +1,6 @@
 # Neon Doodle
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 A glowing paint toy for unwinding. Draw neon lines on a dark canvas, leave trails of sparkles, stamp stars, hearts and flowers, and turn on symmetry to make kaleidoscope patterns. Soft chimes play as you draw, higher towards the top of the screen. There are no timers, no goals and nothing to lose. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

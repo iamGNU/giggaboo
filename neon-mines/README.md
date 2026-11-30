@@ -1,6 +1,6 @@
 # Neon Mines
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 A calm mine-finding logic puzzle in neon. The mines are friendly spiky orbs, the flags are little pennants, and **every board can be solved by logic alone**, so you never have to guess. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

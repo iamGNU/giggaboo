@@ -1,6 +1,6 @@
 # Neon Golf
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 Mini golf under the stars. Roll a glowing ball round neon walls, bumpers, slopes, sand, water, portals and spinning sails, and into the cup. There's no timer and no way to fail. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

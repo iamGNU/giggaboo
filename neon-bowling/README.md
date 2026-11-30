@@ -1,6 +1,6 @@
 # Neon Bowling
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 Glowing ten-pin bowling for the whole family. Line up behind the ball, aim down the lane, fill the power meter and watch the pins fly, up close. One to four players take turns on one device, with real scoring and a scorecard after every frame. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

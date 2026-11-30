@@ -86,7 +86,7 @@ The neon look isn't required, but it helps your game fit in.
 
 ## What happens next
 
-The same checker runs on your pull request automatically. Then a person plays your game on a computer and a phone, and may suggest some changes. Once it's merged, your game goes live at https://iamgnu.github.io/giggaboo/ within a few minutes. People who installed Giggaboo as an app get it the next time they open it online. Then tell everyone! Share your game on LinkedIn and tag [Akash](https://www.linkedin.com/in/iamGnu/).
+The same checker runs on your pull request automatically. Then a person plays your game on a computer and a phone, and may suggest some changes. Once it's merged, your game goes live at https://iamgnu.github.io/giggaboo/ within a few minutes. People who installed Giggaboo as an app get it the next time they open it online. Then tell everyone! Share your game wherever you like, and let [Akash](https://connectakash.com/) know.
 
 Fixing a bug or improving one of the existing games is welcome too. Keep each pull request to one game or one change.
 

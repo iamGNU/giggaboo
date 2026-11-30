@@ -1,6 +1,6 @@
 # Neon Bricks
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 A neon brick breaker. Bounce a glowing ball off your paddle and smash pictures made of bricks: a heart, a smiley, a rocket, a castle, a rainbow and more. Catch the power-ups that fall out. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

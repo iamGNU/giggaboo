@@ -1,6 +1,6 @@
 # Neon Run
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 An endless glowing runner. A little light-sprite dashes down a three-lane neon path at night. Switch lanes, jump over hurdles, slide under light gates and collect stars. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

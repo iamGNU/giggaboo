@@ -1,6 +1,6 @@
 # Neon Blaster
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 A first-person blaster ride in neon. You sit on a hover-sled that glides along a glowing rail through a 3D world by itself. You never steer and you can't get lost: you just aim and zap. It's one HTML file: no install, no downloads, no internet, and no 3D library. A tiny 3D camera draws everything on a plain 2D canvas, so it runs on old laptops and cheap phones.
 

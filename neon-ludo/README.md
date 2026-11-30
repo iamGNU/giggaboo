@@ -1,6 +1,6 @@
 # Neon Ludo
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 The family race board game, glowing in neon. Roll the die, bring your tokens out, race them clockwise round the cross-shaped board and up your own coloured lane, and be the first to get every token home to the centre. Play against friendly CPUs, or pass one device round for up to four players. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

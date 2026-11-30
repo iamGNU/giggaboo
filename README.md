@@ -2,13 +2,13 @@
 
 *Made with love for kids and grown-ups.*
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 Small browser games to unwind with, for every age. Each game is a single HTML file, with no install and no internet needed. Play with a controller, keyboard, mouse or touch.
 
 **Start here:** open `index.html` in Chrome or Firefox and pick a game. With a controller, press any button first so the browser detects it. Each game's menu has an **All Games** item that brings you back to the picker.
 
-> **Enjoying Giggaboo?** Share your experience with Akash on [LinkedIn](https://www.linkedin.com/in/iamGnu/). A comment, a post or a recommendation means a lot.
+> **Enjoying Giggaboo?** Say hello to Akash at [connectakash.com](https://connectakash.com/): share your experience, or see what else Akash builds.
 >
 > **Add your favourite game!** Love a kind of game that isn't here yet? Build your own version and open a pull request: everyone is welcome, and there's a ready-made starter game to copy. See [Add your own game](#add-your-own-game) below.
 

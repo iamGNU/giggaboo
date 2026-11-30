@@ -77,9 +77,9 @@ for (const g of games) {
   }
   for (const l of ALLOWED_LINKS) if (!html.includes(l)) report(where, `missing the app link: ${l}`);
 
-  // No internet: no URLs at all, apart from the SVG namespace and a LinkedIn profile for the credits
+  // No internet: no URLs at all, apart from the SVG namespace and the developer's website for the credits
   const urls = (html.match(/(?:https?:)?\/\/[a-z0-9-]+\.[a-z0-9.-]+[^\s"'`)<]*/gi) || [])
-    .filter(u => !/^https?:\/\/www\.w3\.org\//.test(u) && !/^https:\/\/www\.linkedin\.com\/in\/[\w-]+\/?$/.test(u));
+    .filter(u => !/^https?:\/\/www\.w3\.org\//.test(u) && !/^https:\/\/connectakash\.com\/?$/.test(u));
   if (urls.length) report(where, `no web addresses allowed (the game must work offline): ${[...new Set(urls)].slice(0, 3).join(', ')}`);
   for (const [re, what] of FORBIDDEN) if (re.test(html)) report(where, `not allowed: ${what}`);
   const regs = html.match(/serviceWorker\.register\s*\(/g) || [];

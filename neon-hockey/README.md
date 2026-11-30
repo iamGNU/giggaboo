@@ -1,6 +1,6 @@
 # Neon Hockey
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 Glowing air hockey for one or two players. Swing your mallet through the puck, bank it off the rails and score in the glowing goal. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops and cheap phones.
 

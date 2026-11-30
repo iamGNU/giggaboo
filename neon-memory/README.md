@@ -1,6 +1,6 @@
 # Neon Memory
 
-**Developer:** [Akash](https://www.linkedin.com/in/iamGnu/) · **Co-developer:** Claude Code
+**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 A calm card-matching memory game in neon. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops. There's no timer unless you want one and nothing to lose, so it suits everyone from small kids to grandparents.
 
