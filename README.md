@@ -16,6 +16,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Game | What it is |
 |---|---|
+| [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
 | [Neon Sand](neon-sand/) | A glowing falling-sand toy: pour rainbow sand, water, glitter and seeds, and grow neon flowers. Nothing to lose |
 | [Neon Doodle](neon-doodle/) | A glowing paint toy: neon lines, sparkles and stamps, kaleidoscope mirrors and soft chimes |
 | [Neon Pop](neon-pop/) | Endless bubble wrap to pop: a pure stress-relief toy |
