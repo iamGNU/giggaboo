@@ -29,6 +29,32 @@
 <canvas id="game" width="960" height="540"></canvas>
 <script>
 'use strict';
+// Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+// their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+// axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. This puts them
+// back in the usual order before the game reads them. Other controllers pass through unchanged.
+(function () {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+  var raw = navigator.getGamepads.bind(navigator);
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the pad's button FROM[i]
+  function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function fix(p) {
+    if (!p || p.mapping === 'standard' || !p.buttons || p.buttons.length < 15 || !/2563|shanwan|android/i.test(p.id || '')) return p;
+    var ax = p.axes || [], hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0, b = [], i;
+    for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+    b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+    b.push(btn(p.buttons[12]));
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: 'standard',
+      axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], buttons: b, vibrationActuator: p.vibrationActuator || null };
+  }
+  try {
+    navigator.getGamepads = function () {
+      var list = raw() || [], out = [];
+      for (var i = 0; i < list.length; i++) out.push(fix(list[i]));
+      return out;
+    };
+  } catch (e) { /* read-only here: controllers work as the browser reports them */ }
+})();
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)

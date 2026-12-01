@@ -89,6 +89,7 @@ for (const g of games) {
   const need = [
     [/['"]\.\.\/index\.html['"]/, 'an All Games menu item that goes to ../index.html'],
     [/getGamepads/, 'controller support (navigator.getGamepads)'],
+    [/Controllers the browser doesn't recognise/, 'the controller-layout block from the top of the template\'s script (fixes low-cost Android gamepads)'],
     [/addEventListener\(\s*['"]keydown['"]/, 'keyboard support (a keydown listener)'],
     [/addEventListener\(\s*['"]pointerdown['"]/, 'mouse and touch support (a pointerdown listener)'],
     [/<div id="turn">/, 'the "turn your phone sideways" hint (<div id="turn">)'],
