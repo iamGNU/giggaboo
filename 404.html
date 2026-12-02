@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found | Giggaboo</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#05070f">
+<link rel="icon" type="image/png" href="https://iamgnu.github.io/giggaboo/icons/icon-192.png">
+<!-- Written by tools/make-previews.mjs. GitHub Pages shows this page for any address that doesn't exist. -->
+<style>
+  :root { --bg: #05070f; --text: #e8f0ff; --dim: #8390bd; --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+  html, body { margin: 0; min-height: 100%; }
+  body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px 16px;
+    box-sizing: border-box; text-align: center; color: var(--text); font-family: var(--font);
+    background: radial-gradient(ellipse at 50% 20%, #101a3a 0%, var(--bg) 70%) fixed; }
+  .logo { font-size: clamp(42px, 11vw, 76px); font-weight: 900; letter-spacing: 0.08em; line-height: 1; }
+  .logo span { display: inline-block; }
+  h1 { margin: 10px 0 0; font-size: clamp(22px, 5vw, 30px); }
+  p { margin: 0; color: var(--dim); font-size: 16px; max-width: 34em; }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 10px; }
+  a.btn { display: inline-block; padding: 12px 24px; border-radius: 999px; font-weight: 800; font-size: 17px; text-decoration: none; }
+  a.go { color: #05070f; background: #3be8ff; box-shadow: 0 0 24px -4px #3be8ff; }
+  a.lucky { color: #ffb3ea; border: 2px solid #ff7ad9; background: rgba(255, 122, 217, 0.1); }
+  a.btn:focus-visible, a.btn:hover { outline: 3px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+  <div class="logo"><span style="color:#8ff3ff;text-shadow:0 0 22px rgba(143, 243, 255, 0.6)">G</span><span style="color:#ffa6e6;text-shadow:0 0 22px rgba(255, 166, 230, 0.6)">I</span><span style="color:#ffe08a;text-shadow:0 0 22px rgba(255, 224, 138, 0.6)">G</span><span style="color:#8dffbf;text-shadow:0 0 22px rgba(141, 255, 191, 0.6)">G</span><span style="color:#d4b6ff;text-shadow:0 0 22px rgba(212, 182, 255, 0.6)">A</span><span style="color:#ffbe8f;text-shadow:0 0 22px rgba(255, 190, 143, 0.6)">B</span><span style="color:#9fd4ff;text-shadow:0 0 22px rgba(159, 212, 255, 0.6)">O</span><span style="color:#ffa3b8;text-shadow:0 0 22px rgba(255, 163, 184, 0.6)">O</span></div>
+  <h1>This page wandered off.</h1>
+  <p>The link may be old or mistyped. All the games are still here, free and with no ads.</p>
+  <div class="row">
+    <a class="btn go" id="home" href="https://iamgnu.github.io/giggaboo/">Play Giggaboo</a>
+    <a class="btn lucky" id="lucky" href="https://iamgnu.github.io/giggaboo/">Surprise me</a>
+  </div>
+<script>
+'use strict';
+var GAMES = [{"f":"neon-isle","n":"Neon Isle"},{"f":"neon-sand","n":"Neon Sand"},{"f":"neon-doodle","n":"Neon Doodle"},{"f":"neon-pop","n":"Neon Pop"},{"f":"neon-merge","n":"Neon Merge"},{"f":"neon-jigsaw","n":"Neon Jigsaw"},{"f":"neon-match","n":"Neon Match"},{"f":"neon-link","n":"Neon Link"},{"f":"neon-mines","n":"Neon Mines"},{"f":"neon-sort","n":"Neon Sort"},{"f":"neon-pipes","n":"Neon Pipes"},{"f":"neon-sudoku","n":"Neon Sudoku"},{"f":"neon-trace","n":"Neon Trace"},{"f":"neon-ludo","n":"Neon Ludo"},{"f":"neon-solitaire","n":"Neon Solitaire"},{"f":"neon-mahjong","n":"Neon Mahjong"},{"f":"neon-memory","n":"Neon Memory"},{"f":"neon-slide","n":"Neon Slide"},{"f":"neon-blocks","n":"Neon Blocks"},{"f":"neon-blaster","n":"Neon Blaster"},{"f":"neon-run","n":"Neon Run"},{"f":"neon-bricks","n":"Neon Bricks"},{"f":"neon-swarm","n":"Neon Swarm"},{"f":"neon-breach","n":"Neon Breach"},{"f":"neon-burst","n":"Neon Burst"},{"f":"neon-snake","n":"Neon Snake"},{"f":"neon-bowling","n":"Neon Bowling"},{"f":"neon-cricket","n":"Neon Cricket"},{"f":"neon-hockey","n":"Neon Hockey"},{"f":"neon-golf","n":"Neon Golf"},{"f":"neon-kick","n":"Neon Kick"},{"f":"neon-drive","n":"Neon Drive"}];
+var pick = GAMES[Math.floor(Math.random() * GAMES.length)];
+var lucky = document.getElementById('lucky');
+lucky.href = 'https://iamgnu.github.io/giggaboo/' + pick.f + '/';
+lucky.textContent = 'Surprise me: ' + pick.n;
+document.getElementById('home').focus();
+// A controller: any button goes to the games
+(function poll() {
+  try {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (p && p.buttons) for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b] && p.buttons[b].pressed) { location.href = 'https://iamgnu.github.io/giggaboo/'; return; }
+    }
+  } catch (e) { /* no controllers here */ }
+  requestAnimationFrame(poll);
+})();
+</script>
+</body>
+</html>

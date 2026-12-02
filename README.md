@@ -75,7 +75,7 @@ Pick **who's playing** at the top of the game list (Guest, or add your own name)
 
 ## Privacy
 
-No ads, no accounts and no tracking. The game list counts visits anonymously with [GoatCounter](https://www.goatcounter.com/): one count when the list opens and the name of a game when one is opened from it, so we can see which games people enjoy. There are no cookies and no ID, so nobody can be recognised or followed, and player names and scores never leave the device. The games themselves send nothing and work fully offline. Nothing is counted when the browser asks not to be tracked.
+No ads, no accounts and no tracking. The game list counts visits anonymously with [GoatCounter](https://www.goatcounter.com/): one count when the list opens and the name of a game when one is opened from it, so we can see which games people enjoy. There are no cookies and no ID, so nobody can be recognised or followed, and player names and scores never leave the device. The games themselves send nothing and work fully offline. Nothing is counted when the browser asks not to be tracked. The **Share** buttons (on the game list, and next to a new best in a game) use your device's own share sheet or copy the link; Giggaboo sends nothing when you share, and player names are never included.
 
 ## Add your own game
 

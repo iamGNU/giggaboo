@@ -76,6 +76,8 @@ The neon look isn't required, but it helps your game fit in.
    - **`README.md`**: add a row to the same section's table: `| [Neon Comet](neon-comet/) | One line about your game. By Your Name |`
    - **`sw.js`**: add `'neon-comet'` to the `GAMES` list, so your game is saved for offline play.
 
+   You don't need to make a link preview or search tags: once your game is merged, they're added for it with `node tools/make-previews.mjs`.
+
 6. **Run the checker** and fix anything it lists:
 
    ```bash

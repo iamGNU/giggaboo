@@ -3,7 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Neon Trace</title>
+<title>Neon Trace: One-Line Drawing Puzzle | Giggaboo</title>
+<!-- Search and link previews: written by tools/make-previews.mjs -->
+<meta name="description" content="Draw the whole shape in one line without going over any line twice. Free, no ads, plays in your browser.">
+<link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-trace/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Giggaboo">
+<meta property="og:title" content="Neon Trace: One-Line Drawing Puzzle">
+<meta property="og:description" content="Draw the whole shape in one line without going over any line twice. Free, no ads, plays in your browser.">
+<meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-trace/">
+<meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-trace.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Neon Trace: One-Line Drawing Puzzle. Free on Giggaboo.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Trace","description":"Draw the whole shape in one line without going over any line twice.","url":"https://iamgnu.github.io/giggaboo/neon-trace/","image":"https://iamgnu.github.io/giggaboo/previews/neon-trace.jpg","genre":"Puzzle","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/"}}</script>
+<!-- end of search and link previews -->
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
 <meta name="theme-color" content="#05070f">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2050,13 +2065,36 @@ function zuzuScore(value) {
     else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
     board.players[name] = { v: value, t: Date.now() };
     localStorage.setItem(key, JSON.stringify(board));
-    var rank = rankOf(), others = Object.keys(board.players).length > 1;
-    if (ZUZU_BOARD.kind !== 'total') zuzuToast('★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : ''));
-    else if (!before) zuzuToast('★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard');
-    else if (rank < before) zuzuToast('★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title);
+    var rank = rankOf(), others = Object.keys(board.players).length > 1, msg = '';
+    if (ZUZU_BOARD.kind !== 'total') msg = '★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : '');
+    else if (!before) msg = '★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard';
+    else if (rank < before) msg = '★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title;
+    zuzuOffer(msg, board.players[name].v);
   } catch (e) { /* storage blocked: the game still works */ }
 }
-function zuzuToast(text) {
+// Sharing: when a player on a mouse, touch screen or keyboard sets a new best (and now and then for running
+// totals), a Share button joins the message. It opens the device's own share sheet, or copies the link, with
+// the game's name and the score, never a player's name. The game itself sends nothing anywhere. The button
+// goes away after 7 seconds or as soon as the player taps anywhere else, so it never catches a tap meant
+// for the game, and players on a controller don't see it.
+var zuzuHandsAt = 0, zuzuShareAt = Date.now();
+function zuzuOffer(msg, total) {
+  var now = Date.now(), says = ZUZU_BOARD.title + '  ·  ' + ZUZU_BOARD.label + ': ' + total.toLocaleString();
+  var share = now - zuzuHandsAt < 120000 && /^https?:$/.test(location.protocol) &&
+    (ZUZU_BOARD.kind === 'total' ? now - zuzuShareAt > 240000 : !!msg);
+  if (share) zuzuShareAt = now;
+  if (!msg && share) msg = '★ ' + says;
+  if (msg) zuzuToast(msg, share ? says + (ZUZU_BOARD.kind === 'total' ? '. Come and play! Free, no ads.' : '. Can you beat it? Free to play, no ads.') : '');
+}
+function zuzuShare(text) {
+  var url = String(location.href).split('#')[0].split('?')[0].replace(/index\.html$/, '');
+  try {
+    if (navigator.share) { navigator.share({ title: ZUZU_BOARD.title + ' on Giggaboo', text: text, url: url }).catch(function () {}); return; }
+  } catch (e) { /* no share sheet: copy the link instead */ }
+  var shown = function () { zuzuToast(url); };
+  try { navigator.clipboard.writeText(text + ' ' + url).then(function () { zuzuToast('Link copied. Paste it to a friend!'); }, shown); } catch (e) { shown(); }
+}
+function zuzuToast(text, share) {
   try {
     var el = document.getElementById('zuzu-toast');
     if (!el) {
@@ -2064,19 +2102,54 @@ function zuzuToast(text) {
       el.id = 'zuzu-toast';
       el.setAttribute('role', 'status');
       el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
-        'padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);border:2px solid #ffd166;color:#fff4d6;' +
-        'font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;' +
-        'text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity 0.3s';
+        'display:flex;align-items:center;gap:12px;padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);' +
+        'border:2px solid #ffd166;color:#fff4d6;font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
+        'white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.3s';
       document.body.appendChild(el);
     }
-    el.textContent = text;
+    el.textContent = '';
+    var words = document.createElement('span');
+    words.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    words.textContent = text;
+    el.appendChild(words);
+    if (share) {
+      var btn = document.createElement('button'), busy = false;
+      btn.type = 'button';
+      btn.textContent = 'Share';
+      btn.style.cssText = 'flex:none;margin:-4px -12px -4px 0;padding:7px 18px;border:0;border-radius:999px;cursor:pointer;' +
+        'pointer-events:auto;background:#ffd166;color:#14102a;font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      var stop = function (e) { e.stopPropagation(); };
+      var go = function (e) {
+        e.stopPropagation(); e.preventDefault();
+        if (busy) return;
+        busy = true; setTimeout(function () { busy = false; }, 1000);
+        zuzuShare(share);
+      };
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('mousedown', stop);
+      btn.addEventListener('touchstart', stop);
+      btn.addEventListener('pointerup', go);
+      btn.addEventListener('click', go);
+      el.appendChild(btn);
+    }
     el.style.opacity = '1';
     clearTimeout(zuzuToast.timer);
-    zuzuToast.timer = setTimeout(function () { el.style.opacity = '0'; }, 3500);
+    zuzuToast.timer = setTimeout(function () {
+      el.style.opacity = '0';
+      var b = el.querySelector('button');
+      if (b) b.parentNode.removeChild(b);
+    }, share ? 7000 : 3500);
   } catch (e) { /* no page to show it on */ }
 }
 (function () {
   if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  addEventListener('pointerdown', function (e) {
+    if (e.isTrusted === false) return;
+    zuzuHandsAt = Date.now();
+    var el = document.getElementById('zuzu-toast'), b = el && el.querySelector('button');
+    if (b && !el.contains(e.target)) b.parentNode.removeChild(b); // playing on: the Share button steps aside
+  }, true);
+  addEventListener('keydown', function (e) { if (e.isTrusted !== false) zuzuHandsAt = Date.now(); }, true);
   var name = zuzuPlayer();
   if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
 })();

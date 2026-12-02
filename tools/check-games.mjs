@@ -68,17 +68,28 @@ for (const g of games) {
     if (/author:\s*'Your Name'/.test(html)) report(where, "put your own name in GAME.author");
   }
 
+  // The search and link-preview lines that tools/make-previews.mjs writes into the <head> may only hold
+  // tags and game facts that point at the Giggaboo site itself; everything below is checked without them.
+  const PREVIEW = /<!-- Search and link previews: written by tools\/make-previews\.mjs -->[\s\S]*?<!-- end of search and link previews -->/;
+  const block = (html.match(PREVIEW) || [''])[0], bare = html.replace(PREVIEW, '');
+  if (block) {
+    const odd = block.split('\n').slice(1, -1).filter(l => !/^<(meta (name|property)="[a-z:_]+" content="[^"]*"|link rel="canonical" href="https:\/\/[^"]+")>$/.test(l) && !/^<script type="application\/ld\+json">[^<]*<\/script>$/.test(l));
+    if (odd.length) report(where, `unexpected line in the link-preview block (run node tools/make-previews.mjs again): ${odd[0].slice(0, 80)}`);
+    const away = (block.match(/https?:\/\/[^\s"'\\<]+/g) || []).filter(u => !/^https:\/\/(iamgnu\.github\.io\/giggaboo\/|schema\.org|connectakash\.com\/)/.test(u));
+    if (away.length) report(where, `the link-preview block may only point at the Giggaboo site: ${away[0]}`);
+  }
+
   // Exactly one script, written inline
-  const scripts = html.match(/<script\b[^>]*>/gi) || [];
+  const scripts = bare.match(/<script\b[^>]*>/gi) || [];
   if (scripts.length !== 1) report(where, `use exactly one <script> (found ${scripts.length})`);
   if (scripts.some(s => /\bsrc\s*=/i.test(s))) report(where, 'scripts must be inline, not loaded with src=');
-  for (const l of html.match(/<link\b[^>]*>/gi) || []) {
+  for (const l of bare.match(/<link\b[^>]*>/gi) || []) {
     if (!ALLOWED_LINKS.has(l)) report(where, `unexpected <link>: ${l} (only the three app links from the template)`);
   }
   for (const l of ALLOWED_LINKS) if (!html.includes(l)) report(where, `missing the app link: ${l}`);
 
   // No internet: no URLs at all, apart from the SVG namespace and the developer's website for the credits
-  const urls = (html.match(/(?:https?:)?\/\/[a-z0-9-]+\.[a-z0-9.-]+[^\s"'`)<]*/gi) || [])
+  const urls = (bare.match(/(?:https?:)?\/\/[a-z0-9-]+\.[a-z0-9.-]+[^\s"'`)<]*/gi) || [])
     .filter(u => !/^https?:\/\/www\.w3\.org\//.test(u) && !/^https:\/\/connectakash\.com\/?$/.test(u));
   if (urls.length) report(where, `no web addresses allowed (the game must work offline): ${[...new Set(urls)].slice(0, 3).join(', ')}`);
   for (const [re, what] of FORBIDDEN) if (re.test(html)) report(where, `not allowed: ${what}`);
