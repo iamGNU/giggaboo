@@ -1035,6 +1035,8 @@ function remember(el) {
   const g = folderOf(el);
   if (!/^[a-z0-9-]+$/.test(g) || el.classList.contains('add')) return;
   store.set(RECENT, JSON.stringify([g, ...loadRecent().filter(x => x !== g)].slice(0, 6))); // six fill a row
+  const h = el.querySelector('h2');
+  countVisit('play/' + g, h ? h.textContent : g, true);
 }
 function renderRecent() {
   const grid = document.getElementById('recentGrid');
@@ -1210,6 +1212,29 @@ installBtn.addEventListener('click', () => {
   installBtn.after(hint);
   installBtn.addEventListener('click', () => { hint.hidden = !hint.hidden; });
 })();
+// Anonymous visit counts (giggaboo.goatcounter.com): one count when this page opens, and the name of a
+// game when one is opened from here. No cookies and no ID, so nobody can be recognised or followed, and
+// player names and scores never leave the device. The games themselves send nothing. Skipped on a copy
+// opened from this computer, offline, when the browser asks not to be tracked, and on a device where
+// #nocount was opened once (so the developer's own visits don't count).
+function countVisit(path, title, isEvent) {
+  try {
+    if (!/^https?:$/.test(location.protocol) || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname)) return;
+    if (navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true) return;
+    if (navigator.onLine === false || store.get('zuzu.nocount') === '1') return;
+    const q = new URLSearchParams({ p: path, t: title, e: isEvent ? 'true' : 'false', rnd: String(Math.random()).slice(2, 10) });
+    if (!isEvent) {
+      q.set('r', document.referrer || '');
+      q.set('q', location.search || '');
+      q.set('s', [screen.width, screen.height, window.devicePixelRatio || 1].join(','));
+    }
+    const url = 'https://giggaboo.goatcounter.com/count?' + q;
+    if (window.fetch) fetch(url, { mode: 'no-cors', keepalive: true, credentials: 'omit', cache: 'no-store' }).catch(() => {});
+    else new Image().src = url;
+  } catch (e) { /* counting never gets in the way of playing */ }
+}
+if (location.hash === '#nocount') { store.set('zuzu.nocount', '1'); history.replaceState(null, '', location.pathname + location.search); }
+addEventListener('load', () => setTimeout(() => countVisit(location.pathname.replace(/index\.html$/, ''), document.title, false), 300));
 if (navigator.serviceWorker && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

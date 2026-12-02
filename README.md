@@ -73,6 +73,10 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 Pick **who's playing** at the top of the game list (Guest, or add your own name), then play anything. Every game saves that player's best: the top score, or the number of wins or puzzles solved. The **Leaderboard** page ranks everyone in every game and hands out gold, silver and bronze medals. It's all kept on the device, so nothing goes online, and it works offline too.
 
+## Privacy
+
+No ads, no accounts and no tracking. The game list counts visits anonymously with [GoatCounter](https://www.goatcounter.com/): one count when the list opens and the name of a game when one is opened from it, so we can see which games people enjoy. There are no cookies and no ID, so nobody can be recognised or followed, and player names and scores never leave the device. The games themselves send nothing and work fully offline. Nothing is counted when the browser asks not to be tracked.
+
 ## Add your own game
 
 Giggaboo is open to everyone. If there's a game you love to unwind with, make your own version and send it in, and it will appear here for everyone to play.
