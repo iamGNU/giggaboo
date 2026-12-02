@@ -8,6 +8,7 @@
 // writes, for the game list, the leaderboard page and every game:
 // - a search title and description, and the link-preview tags that WhatsApp, LinkedIn, X and Slack read;
 // - a 1200 x 630 preview picture in previews/ (the card art, the name and a short line about the game);
+// - the game's card art in previews/art/, shown beside each game in README.md's tables;
 // - game facts for search engines (schema.org VideoGame);
 // and also sitemap.xml, robots.txt and the 404 page. Everything it writes in a page sits between two
 // comments, so running it again replaces its own lines and nothing else.
@@ -163,6 +164,13 @@ write('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="htt
 write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
 write('404.html', notFoundPage());
 
+// The README: a small picture of each game (its card art from the game list, on a dark tile) that opens it on the site
+fs.mkdirSync(path.join(ROOT, 'previews', 'art'), { recursive: true });
+for (const f of fs.readdirSync(path.join(ROOT, 'previews', 'art'))) if (/\.svg$/.test(f)) fs.rmSync(path.join(ROOT, 'previews', 'art', f));
+for (const g of games) fs.writeFileSync(path.join(ROOT, 'previews', 'art', g.folder + '.svg'), cardArt(g));
+console.log(`  wrote previews/art/ (${games.length} pictures)`);
+readmePictures();
+
 if (process.argv.includes('--no-images')) { console.log('Skipped the pictures (--no-images).'); process.exit(0); }
 
 console.log('== Preview pictures');
@@ -185,6 +193,24 @@ fs.rmSync(tmp, { recursive: true, force: true });
 console.log('Done.');
 
 // ---------------------------------------------------------------------------------------------------------
+function cardArt(g) {
+  return g.svg.replace(/^<svg[^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150" width="300" height="150">` +
+    `<rect x="1.5" y="1.5" width="297" height="147" rx="16" fill="#0a0f26" stroke="${g.colour}" stroke-width="3"/>`) + '\n';
+}
+function readmePictures() {
+  const byFolder = Object.fromEntries(games.map(g => [g.folder, g]));
+  const lines = read('README.md').split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const row = l.match(/^\|(?:\s*(?:<a [^|]*?<\/a>)?\s*\|)?\s*\[([^\]]+)\]\(([a-z0-9-]+)\/\)\s*\|\s*(.*?)\s*\|$/);
+    if (row && byFolder[row[2]]) {
+      out.push(`| <a href="${SITE}${row[2]}/"><img src="previews/art/${row[2]}.svg" width="150" alt="${esc(row[1])}"></a> | [${row[1]}](${row[2]}/) | ${row[3]} |`);
+    } else if (l === '| Game | What it is |' && lines[i + 1] === '|---|---|') {
+      out.push('| Play | Game | What it is |', '|---|---|---|'); i++;
+    } else out.push(l);
+  }
+  write('README.md', out.join('\n'));
+}
 function rgba(hex, a) {
   let h = hex.slice(1); if (h.length === 3) h = h.replace(/./g, c => c + c);
   return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${a})`;

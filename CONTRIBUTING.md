@@ -73,7 +73,7 @@ The neon look isn't required, but it helps your game fit in.
 
      Then give the card your game's colour, next to the others in the `<style>` block: `.comet { --c: #7fd8ff; }`
      Add `data-new` to the card's `<a>` to give it a NEW badge for a while. The counts on the page update by themselves.
-   - **`README.md`**: add a row to the same section's table: `| [Neon Comet](neon-comet/) | One line about your game. By Your Name |`
+   - **`README.md`**: add a row to the same section's table: `| | [Neon Comet](neon-comet/) | One line about your game. By Your Name |` (leave the first cell empty: your game's picture goes there once it's merged)
    - **`sw.js`**: add `'neon-comet'` to the `GAMES` list, so your game is saved for offline play.
 
    You don't need to make a link preview or search tags: once your game is merged, they're added for it with `node tools/make-previews.mjs`.

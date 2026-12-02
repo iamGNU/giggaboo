@@ -2,6 +2,10 @@
 
 *Made with love for kids and grown-ups.*
 
+<a href="https://iamgnu.github.io/giggaboo/"><img src="previews/giggaboo.jpg" alt="Giggaboo: small games to unwind with, free, no ads, works offline" width="100%"></a>
+
+**▶ Play now: [iamgnu.github.io/giggaboo](https://iamgnu.github.io/giggaboo/)**: free, no ads, no download. Tap any picture below to jump straight into that game.
+
 **Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
 Small browser games to unwind with, for every age. Each game is a single HTML file, with no install and no internet needed. Play with a controller, keyboard, mouse or touch.
@@ -14,61 +18,61 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 ## Relax: gentle games to unwind with, no rush
 
-| Game | What it is |
-|---|---|
-| [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
-| [Neon Sand](neon-sand/) | A glowing falling-sand toy: pour rainbow sand, water, glitter and seeds, and grow neon flowers. Nothing to lose |
-| [Neon Doodle](neon-doodle/) | A glowing paint toy: neon lines, sparkles and stamps, kaleidoscope mirrors and soft chimes |
-| [Neon Pop](neon-pop/) | Endless bubble wrap to pop: a pure stress-relief toy |
-| [Neon Merge](neon-merge/) | Drop glowing orbs into a jar; two of a kind merge into a bigger one |
-| [Neon Jigsaw](neon-jigsaw/) | Jigsaws of glowing generated art, from 12 to 70 pieces |
-| [Neon Match](neon-match/) | Swap gems to line up three or more, with an endless Zen mode |
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-isle/"><img src="previews/art/neon-isle.svg" width="150" alt="Neon Isle"></a> | [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
+| <a href="https://iamgnu.github.io/giggaboo/neon-sand/"><img src="previews/art/neon-sand.svg" width="150" alt="Neon Sand"></a> | [Neon Sand](neon-sand/) | A glowing falling-sand toy: pour rainbow sand, water, glitter and seeds, and grow neon flowers. Nothing to lose |
+| <a href="https://iamgnu.github.io/giggaboo/neon-doodle/"><img src="previews/art/neon-doodle.svg" width="150" alt="Neon Doodle"></a> | [Neon Doodle](neon-doodle/) | A glowing paint toy: neon lines, sparkles and stamps, kaleidoscope mirrors and soft chimes |
+| <a href="https://iamgnu.github.io/giggaboo/neon-pop/"><img src="previews/art/neon-pop.svg" width="150" alt="Neon Pop"></a> | [Neon Pop](neon-pop/) | Endless bubble wrap to pop: a pure stress-relief toy |
+| <a href="https://iamgnu.github.io/giggaboo/neon-merge/"><img src="previews/art/neon-merge.svg" width="150" alt="Neon Merge"></a> | [Neon Merge](neon-merge/) | Drop glowing orbs into a jar; two of a kind merge into a bigger one |
+| <a href="https://iamgnu.github.io/giggaboo/neon-jigsaw/"><img src="previews/art/neon-jigsaw.svg" width="150" alt="Neon Jigsaw"></a> | [Neon Jigsaw](neon-jigsaw/) | Jigsaws of glowing generated art, from 12 to 70 pieces |
+| <a href="https://iamgnu.github.io/giggaboo/neon-match/"><img src="previews/art/neon-match.svg" width="150" alt="Neon Match"></a> | [Neon Match](neon-match/) | Swap gems to line up three or more, with an endless Zen mode |
 
 ## Puzzles: calm brain teasers, no timers
 
-| Game | What it is |
-|---|---|
-| [Neon Link](neon-link/) | Join each pair of glowing dots with paths that fill every square: 200 puzzles from 5×5 to 9×9, with hints |
-| [Neon Mines](neon-mines/) | Find the hidden mines by logic: every board is solvable without guessing, with hints and a gentle mode |
-| [Neon Sort](neon-sort/) | Sort coloured balls into tubes until each holds one colour |
-| [Neon Pipes](neon-pipes/) | Rotate tiles until every pipe connects and the network lights up |
-| [Neon Sudoku](neon-sudoku/) | Number logic from Gentle to Hard, with notes and hints |
-| [Neon Trace](neon-trace/) | Draw the whole shape in one line without going over any line twice |
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-link/"><img src="previews/art/neon-link.svg" width="150" alt="Neon Link"></a> | [Neon Link](neon-link/) | Join each pair of glowing dots with paths that fill every square: 200 puzzles from 5×5 to 9×9, with hints |
+| <a href="https://iamgnu.github.io/giggaboo/neon-mines/"><img src="previews/art/neon-mines.svg" width="150" alt="Neon Mines"></a> | [Neon Mines](neon-mines/) | Find the hidden mines by logic: every board is solvable without guessing, with hints and a gentle mode |
+| <a href="https://iamgnu.github.io/giggaboo/neon-sort/"><img src="previews/art/neon-sort.svg" width="150" alt="Neon Sort"></a> | [Neon Sort](neon-sort/) | Sort coloured balls into tubes until each holds one colour |
+| <a href="https://iamgnu.github.io/giggaboo/neon-pipes/"><img src="previews/art/neon-pipes.svg" width="150" alt="Neon Pipes"></a> | [Neon Pipes](neon-pipes/) | Rotate tiles until every pipe connects and the network lights up |
+| <a href="https://iamgnu.github.io/giggaboo/neon-sudoku/"><img src="previews/art/neon-sudoku.svg" width="150" alt="Neon Sudoku"></a> | [Neon Sudoku](neon-sudoku/) | Number logic from Gentle to Hard, with notes and hints |
+| <a href="https://iamgnu.github.io/giggaboo/neon-trace/"><img src="previews/art/neon-trace.svg" width="150" alt="Neon Trace"></a> | [Neon Trace](neon-trace/) | Draw the whole shape in one line without going over any line twice |
 
 ## Table games: cards, tiles and board games to settle into
 
-| Game | What it is |
-|---|---|
-| [Neon Chess](neon-chess/) | Real chess against a computer whose rating you pick (about 400 to 2200), or a friend on the same device, plus a Kids mode that teaches chess from zero |
-| [Neon Ludo](neon-ludo/) | The classic race board game for 2 to 4 players: people or friendly CPUs on one device, with gentle rules for kids |
-| [Neon Solitaire](neon-solitaire/) | The classic patience card game, with unlimited undo, hints and auto-finish |
-| [Neon Mahjong](neon-mahjong/) | Match pairs of free tiles from layered stacks; every deal can be solved |
-| [Neon Memory](neon-memory/) | Flip cards to find the pairs: tiny boards for kids, big ones for a challenge |
-| [Neon Slide](neon-slide/) | Slide tiles and merge equal numbers, one calm move at a time |
-| [Neon Blocks](neon-blocks/) | Fit pieces onto a grid and clear rows and columns, with nothing falling |
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-chess/"><img src="previews/art/neon-chess.svg" width="150" alt="Neon Chess"></a> | [Neon Chess](neon-chess/) | Real chess against a computer whose rating you pick (about 400 to 2200), or a friend on the same device, plus a Kids mode that teaches chess from zero |
+| <a href="https://iamgnu.github.io/giggaboo/neon-ludo/"><img src="previews/art/neon-ludo.svg" width="150" alt="Neon Ludo"></a> | [Neon Ludo](neon-ludo/) | The classic race board game for 2 to 4 players: people or friendly CPUs on one device, with gentle rules for kids |
+| <a href="https://iamgnu.github.io/giggaboo/neon-solitaire/"><img src="previews/art/neon-solitaire.svg" width="150" alt="Neon Solitaire"></a> | [Neon Solitaire](neon-solitaire/) | The classic patience card game, with unlimited undo, hints and auto-finish |
+| <a href="https://iamgnu.github.io/giggaboo/neon-mahjong/"><img src="previews/art/neon-mahjong.svg" width="150" alt="Neon Mahjong"></a> | [Neon Mahjong](neon-mahjong/) | Match pairs of free tiles from layered stacks; every deal can be solved |
+| <a href="https://iamgnu.github.io/giggaboo/neon-memory/"><img src="previews/art/neon-memory.svg" width="150" alt="Neon Memory"></a> | [Neon Memory](neon-memory/) | Flip cards to find the pairs: tiny boards for kids, big ones for a challenge |
+| <a href="https://iamgnu.github.io/giggaboo/neon-slide/"><img src="previews/art/neon-slide.svg" width="150" alt="Neon Slide"></a> | [Neon Slide](neon-slide/) | Slide tiles and merge equal numbers, one calm move at a time |
+| <a href="https://iamgnu.github.io/giggaboo/neon-blocks/"><img src="previews/art/neon-blocks.svg" width="150" alt="Neon Blocks"></a> | [Neon Blocks](neon-blocks/) | Fit pieces onto a grid and clear rows and columns, with nothing falling |
 
 ## Arcade: quick reflexes, for when you want to blow off steam
 
-| Game | What it is |
-|---|---|
-| [Neon Blaster](neon-blaster/) | A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots, pop their orbs and spare the friendly Pals; Calm mode can't be lost |
-| [Neon Run](neon-run/) | A 3-lane endless runner: switch lanes, jump and slide through three glowing worlds; Cruise mode can't be lost |
-| [Neon Bricks](neon-bricks/) | Brick breaker with 15 picture levels, power-ups and endless mode; Relax mode can't be lost |
-| [Neon Swarm](neon-swarm/) | Twin-stick arena shooter: waves of enemies and a boss every 5th wave |
-| [Neon Breach](neon-breach/) | Simple first-person shooter: ten neon levels and two bosses |
-| [Neon Burst](neon-burst/) | Aim and pop matching bubbles; Relax mode never pushes the ceiling down |
-| [Neon Snake](neon-snake/) | The classic, with a Calm mode where you can't lose |
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-blaster/"><img src="previews/art/neon-blaster.svg" width="150" alt="Neon Blaster"></a> | [Neon Blaster](neon-blaster/) | A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots, pop their orbs and spare the friendly Pals; Calm mode can't be lost |
+| <a href="https://iamgnu.github.io/giggaboo/neon-run/"><img src="previews/art/neon-run.svg" width="150" alt="Neon Run"></a> | [Neon Run](neon-run/) | A 3-lane endless runner: switch lanes, jump and slide through three glowing worlds; Cruise mode can't be lost |
+| <a href="https://iamgnu.github.io/giggaboo/neon-bricks/"><img src="previews/art/neon-bricks.svg" width="150" alt="Neon Bricks"></a> | [Neon Bricks](neon-bricks/) | Brick breaker with 15 picture levels, power-ups and endless mode; Relax mode can't be lost |
+| <a href="https://iamgnu.github.io/giggaboo/neon-swarm/"><img src="previews/art/neon-swarm.svg" width="150" alt="Neon Swarm"></a> | [Neon Swarm](neon-swarm/) | Twin-stick arena shooter: waves of enemies and a boss every 5th wave |
+| <a href="https://iamgnu.github.io/giggaboo/neon-breach/"><img src="previews/art/neon-breach.svg" width="150" alt="Neon Breach"></a> | [Neon Breach](neon-breach/) | Simple first-person shooter: ten neon levels and two bosses |
+| <a href="https://iamgnu.github.io/giggaboo/neon-burst/"><img src="previews/art/neon-burst.svg" width="150" alt="Neon Burst"></a> | [Neon Burst](neon-burst/) | Aim and pop matching bubbles; Relax mode never pushes the ceiling down |
+| <a href="https://iamgnu.github.io/giggaboo/neon-snake/"><img src="previews/art/neon-snake.svg" width="150" alt="Neon Snake"></a> | [Neon Snake](neon-snake/) | The classic, with a Calm mode where you can't lose |
 
 ## Sports: ball games and races, on your own or with a friend
 
-| Game | What it is |
-|---|---|
-| [Neon Bowling](neon-bowling/) | Ten-pin bowling for 1 to 4 players taking turns, with real scoring and bumpers so little ones never roll a gutter ball |
-| [Neon Cricket](neon-cricket/) | Arcade cricket under the lights: time your shots for fours and sixes, then bowl to a CPU team |
-| [Neon Hockey](neon-hockey/) | Air hockey against four CPU opponents, or 2 players on one device (two controllers, split keyboard or touch) |
-| [Neon Golf](neon-golf/) | Mini golf on two 9-hole courses with bumpers, slopes, portals and moving parts; no way to fail |
-| [Neon Kick](neon-kick/) | Arcade 5-a-side football against the CPU, plus a penalty shootout mode |
-| [Neon Drive](neon-drive/) | Road racing on three neon tracks: race five rivals, or cruise with no timer |
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-bowling/"><img src="previews/art/neon-bowling.svg" width="150" alt="Neon Bowling"></a> | [Neon Bowling](neon-bowling/) | Ten-pin bowling for 1 to 4 players taking turns, with real scoring and bumpers so little ones never roll a gutter ball |
+| <a href="https://iamgnu.github.io/giggaboo/neon-cricket/"><img src="previews/art/neon-cricket.svg" width="150" alt="Neon Cricket"></a> | [Neon Cricket](neon-cricket/) | Arcade cricket under the lights: time your shots for fours and sixes, then bowl to a CPU team |
+| <a href="https://iamgnu.github.io/giggaboo/neon-hockey/"><img src="previews/art/neon-hockey.svg" width="150" alt="Neon Hockey"></a> | [Neon Hockey](neon-hockey/) | Air hockey against four CPU opponents, or 2 players on one device (two controllers, split keyboard or touch) |
+| <a href="https://iamgnu.github.io/giggaboo/neon-golf/"><img src="previews/art/neon-golf.svg" width="150" alt="Neon Golf"></a> | [Neon Golf](neon-golf/) | Mini golf on two 9-hole courses with bumpers, slopes, portals and moving parts; no way to fail |
+| <a href="https://iamgnu.github.io/giggaboo/neon-kick/"><img src="previews/art/neon-kick.svg" width="150" alt="Neon Kick"></a> | [Neon Kick](neon-kick/) | Arcade 5-a-side football against the CPU, plus a penalty shootout mode |
+| <a href="https://iamgnu.github.io/giggaboo/neon-drive/"><img src="previews/art/neon-drive.svg" width="150" alt="Neon Drive"></a> | [Neon Drive](neon-drive/) | Road racing on three neon tracks: race five rivals, or cruise with no timer |
 
 ## Leaderboard
 
