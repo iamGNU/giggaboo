@@ -39,6 +39,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Game | What it is |
 |---|---|
+| [Neon Chess](neon-chess/) | Real chess against a computer whose rating you pick (about 400 to 2200), or a friend on the same device, plus a Kids mode that teaches chess from zero |
 | [Neon Ludo](neon-ludo/) | The classic race board game for 2 to 4 players: people or friendly CPUs on one device, with gentle rules for kids |
 | [Neon Solitaire](neon-solitaire/) | The classic patience card game, with unlimited undo, hints and auto-finish |
 | [Neon Mahjong](neon-mahjong/) | Match pairs of free tiles from layered stacks; every deal can be solved |
