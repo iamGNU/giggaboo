@@ -6,7 +6,7 @@
 
 Small browser games to unwind with, for every age. Each game is a single HTML file, with no install and no internet needed. Play with a controller, keyboard, mouse or touch.
 
-**Start here:** open `index.html` in Chrome or Firefox and pick a game. With a controller, press any button first so the browser detects it. Each game's menu has an **All Games** item that brings you back to the picker.
+**Start here:** open `index.html` in Chrome or Firefox and pick a game. With a controller, press any button first so the browser detects it. In every game, **R2** (the right trigger) opens the menu and goes back, like Esc on a keyboard. Each game's menu has an **All Games** item that brings you back to the picker.
 
 > **Enjoying Giggaboo?** Say hello to Akash at [connectakash.com](https://connectakash.com/): share your experience, or see what else Akash builds.
 >

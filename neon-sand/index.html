@@ -26,23 +26,43 @@
 <canvas id="game" width="960" height="540"></canvas>
 <script>
 'use strict';
-// Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
-// their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
-// axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. This puts them
-// back in the usual order before the game reads them. Other controllers pass through unchanged.
+// Controllers, the same in every Giggaboo game:
+// - R2 (the right trigger) is the menu button: during play it opens the game's menu, and in menus it goes
+//   back, just like Esc on a keyboard. So the game itself never sees R2 as a play button.
+// - Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+//   their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+//   axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. They are put
+//   back in the usual order before the game reads them.
 (function () {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
-  var raw = navigator.getGamepads.bind(navigator);
-  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the pad's button FROM[i]
+  var raw = navigator.getGamepads.bind(navigator), r2Was = {};
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the Android pad's button FROM[i]
   function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function usual(p) {
+    var b = [], i, ax = p.axes || [];
+    if (p.mapping !== 'standard' && p.buttons && p.buttons.length >= 15 && /2563|shanwan|android/i.test(p.id || '')) {
+      var hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0;
+      for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+      b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+      b.push(btn(p.buttons[12]));
+      return { b: b, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], mapping: 'standard' };
+    }
+    for (i = 0; i < (p.buttons ? p.buttons.length : 0); i++) b.push(btn(p.buttons[i]));
+    return { b: b, axes: Array.prototype.slice.call(ax), mapping: p.mapping };
+  }
+  function esc(type) {
+    try { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); } catch (e) { /* no page */ }
+  }
   function fix(p) {
-    if (!p || p.mapping === 'standard' || !p.buttons || p.buttons.length < 15 || !/2563|shanwan|android/i.test(p.id || '')) return p;
-    var ax = p.axes || [], hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0, b = [], i;
-    for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
-    b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
-    b.push(btn(p.buttons[12]));
-    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: 'standard',
-      axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], buttons: b, vibrationActuator: p.vibrationActuator || null };
+    if (!p) return p;
+    var u = usual(p), r2 = u.mapping === 'standard' && !!u.b[7] && u.b[7].pressed;
+    if (u.mapping === 'standard' && u.b[7]) u.b[7] = btn(null);
+    if (r2 && !r2Was[p.index] && typeof setTimeout === 'function') {
+      setTimeout(function () { esc('keydown'); setTimeout(function () { esc('keyup'); }, 60); }, 0);
+    }
+    r2Was[p.index] = r2;
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: u.mapping,
+      axes: u.axes, buttons: u.b, vibrationActuator: p.vibrationActuator || null };
   }
   try {
     navigator.getGamepads = function () {
@@ -1053,8 +1073,7 @@ const Input = {
       if (held(1)) eraseHeld = true;
       if (tap(2) || tap(4)) acts.add('el-');            // X or LB: the element before
       if (tap(3) || tap(5)) acts.add('el+');            // Y or RB: the next element
-      if (tap(6)) acts.add('size-');                    // LT / RT: brush size
-      if (tap(7)) acts.add('size+');
+      if (tap(6)) acts.add('size~');                    // LT: the next brush size (R2 is the menu)
       if (tap(10) || tap(11)) acts.add('flip');         // press a stick: flip gravity
       if (tap(8)) mute = true;                          // Back / Select: sound
       if (tap(9)) { pause = true; select = true; }      // Start: pause (and choose, in menus)
@@ -1257,6 +1276,7 @@ function doAction(a) {
     case 'el-': setElem(elem - 1); break;
     case 'size+': setSize(size + 1); break;
     case 'size-': setSize(size - 1); break;
+    case 'size~': setSize(size + 1, true); break;
     case 'flip': flipGravity(); break;
     case 'clear': askClear(); break;
   }
@@ -1856,10 +1876,10 @@ function drawHowTo() {
     ['Pour', `Hold ${N.a}`, 'Hold Space', 'Hold the left button', 'Hold a finger down'],
     ['Erase', `Hold ${N.b}`, 'Hold X', 'Hold the right button', 'Pick the Eraser'],
     ['Element', `${N.lb} ${N.rb}, or ${N.x} ${N.y}`, '1 to 7, or Q and E', 'Wheel, or 1 to 7', 'Tap the bar below'],
-    ['Brush size', `${N.lt} and ${N.rt}`, '[ and ]', 'Brush button', 'Brush button'],
+    ['Brush size', `${N.lt}`, '[ and ]', 'Brush button', 'Brush button'],
     ['Flip gravity', 'Click a stick', 'G', 'Gravity button', 'Gravity button'],
     ['Clear the jar', 'Pause menu', 'C', 'Clear button', 'Clear button'],
-    ['Pause · Sound', `${N.start} · ${N.select}`, 'Esc · M', '‖ and speaker', '‖ and speaker'],
+    ['Pause · Sound', `${N.start} or R2 · ${N.select}`, 'Esc · M', '‖ and speaker', '‖ and speaker'],
   ];
   const cx = [190, 206, 398, 562, 724], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
   const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];

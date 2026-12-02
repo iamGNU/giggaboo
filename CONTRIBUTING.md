@@ -22,7 +22,7 @@ You don't need to be an expert. There's a small, complete starter game in [`game
   - make sounds with WebAudio (the template shows how)
   - no libraries, fonts or anything else from the internet, and no network requests, so it works offline
   - under 1 MB
-- **Every way to play:** controller, keyboard, mouse and touch.
+- **Every way to play:** controller, keyboard, mouse and touch. Keep the controller block at the top of the template's script: it makes **R2** the menu and back button in every game (so don't use R2 for play), and it fixes low-cost Android gamepads.
 - **An "All Games" menu item** that goes back to `../index.html`.
 - **Credit yourself.** Put your name in `<meta name="author">` and on the menu screen ("Made by ...").
 - **Keep the shared parts from the template:**
