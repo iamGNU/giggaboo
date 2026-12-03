@@ -59,6 +59,7 @@ const HOOKS = {
   'neon-kick': '5-a-Side Football and Penalties',
   'neon-drive': 'Neon Road Racing',
 };
+const STUDIO = { '@type': 'Organization', name: 'AK Games' }; // Giggaboo is an AK Games collection
 const GENRE = { relax: 'Casual', puzzles: 'Puzzle', table: 'Board and card game', arcade: 'Arcade', sports: 'Sports' };
 const SITE_ART = ['neon-isle', 'neon-blaster', 'neon-cricket', 'neon-pop', 'neon-solitaire', 'neon-golf'];
 const LOGO = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#d4b6ff', '#ffbe8f', '#9fd4ff', '#ffa3b8'];
@@ -134,7 +135,7 @@ for (const g of games) {
       '@context': 'https://schema.org', '@type': 'VideoGame', name: g.name, description: g.words, url, image,
       genre: GENRE[g.cat] || 'Casual', gamePlatform: 'Web browser', applicationCategory: 'Game', operatingSystem: 'Any',
       isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, inLanguage: 'en',
-      author: author(g.folder + '/index.html'), isPartOf: { '@type': 'WebSite', name: 'Giggaboo', url: SITE },
+      author: author(g.folder + '/index.html'), publisher: STUDIO, isPartOf: { '@type': 'WebSite', name: 'Giggaboo', url: SITE, publisher: STUDIO },
     },
   }));
 }
@@ -144,7 +145,7 @@ putHead('index.html', 'Giggaboo: Free Relaxing Games for Kids and Grown-ups, No 
   ogTitle: `Giggaboo: ${count} free games to unwind with`, alt: `Giggaboo: ${count} small games to unwind with. Free, no ads.`,
   data: {
     '@context': 'https://schema.org', '@graph': [
-      { '@type': 'WebSite', name: 'Giggaboo', url: SITE, description: siteWords, inLanguage: 'en' },
+      { '@type': 'WebSite', name: 'Giggaboo', url: SITE, description: siteWords, inLanguage: 'en', publisher: STUDIO },
       { '@type': 'ItemList', name: 'Giggaboo games', numberOfItems: count,
         itemListElement: games.map((g, i) => ({ '@type': 'ListItem', position: i + 1, name: g.name, url: SITE + g.folder + '/' })) },
     ],
@@ -264,7 +265,9 @@ function sitePicture() {
   body { display: flex; align-items: center; gap: 40px; padding: 0 56px 18px;
     background: radial-gradient(ellipse at 25% 45%, rgba(59, 232, 255, 0.13) 0%, transparent 55%), radial-gradient(ellipse at 50% 0%, #142050 0%, #05070f 78%); }
   .text { flex: none; width: 540px; }
-  .tag { margin-top: 26px; font-size: 44px; font-weight: 900; line-height: 1.12; }
+  .studio { margin-top: 12px; font-size: 20px; font-weight: 800; letter-spacing: 0.32em; text-transform: uppercase; color: #8390bd; }
+  .studio b { color: #e8f0ff; font-weight: 900; }
+  .tag { margin-top: 18px; font-size: 44px; font-weight: 900; line-height: 1.12; }
   .sub { margin-top: 10px; font-size: 28px; font-weight: 700; color: #ffa6e6; }
   .pills { margin-top: 30px; }
   .grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -273,6 +276,7 @@ function sitePicture() {
 </style></head><body>
   <div class="text">
     ${logo(84)}
+    <div class="studio">by <b>AK Games</b></div>
     <div class="tag">${count} small games<br>to unwind with</div>
     <div class="sub">for kids and grown-ups</div>
     <div class="pills"><span>Free</span><span>No ads</span><span>No download</span><span>Works offline</span><span>Controller, keys, mouse or touch</span></div>
@@ -301,6 +305,8 @@ function notFoundPage() {
     background: radial-gradient(ellipse at 50% 20%, #101a3a 0%, var(--bg) 70%) fixed; }
   .logo { font-size: clamp(42px, 11vw, 76px); font-weight: 900; letter-spacing: 0.08em; line-height: 1; }
   .logo span { display: inline-block; }
+  .studio { margin: -4px 0 0; color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: 0.32em; text-transform: uppercase; }
+  .studio b { color: var(--text); font-weight: 900; }
   h1 { margin: 10px 0 0; font-size: clamp(22px, 5vw, 30px); }
   p { margin: 0; color: var(--dim); font-size: 16px; max-width: 34em; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 10px; }
@@ -312,6 +318,7 @@ function notFoundPage() {
 </head>
 <body>
   ${logo(0).replace(' style="font-size:0px"', '').replace(/text-shadow:0 0 0px/g, 'text-shadow:0 0 22px')}
+  <p class="studio">by <b>AK Games</b></p>
   <h1>This page wandered off.</h1>
   <p>The link may be old or mistyped. All the games are still here, free and with no ads.</p>
   <div class="row">

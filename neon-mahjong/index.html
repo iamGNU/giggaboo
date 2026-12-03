@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Neon Mahjong: Mahjong Solitaire, Always Solvable. Free on Giggaboo.">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Mahjong","description":"Match pairs of free tiles from layered stacks. Every deal can be solved.","url":"https://iamgnu.github.io/giggaboo/neon-mahjong/","image":"https://iamgnu.github.io/giggaboo/previews/neon-mahjong.jpg","genre":"Board and card game","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Mahjong","description":"Match pairs of free tiles from layered stacks. Every deal can be solved.","url":"https://iamgnu.github.io/giggaboo/neon-mahjong/","image":"https://iamgnu.github.io/giggaboo/previews/neon-mahjong.jpg","genre":"Board and card game","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
 <!-- end of search and link previews -->
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
 <meta name="theme-color" content="#05070f">
@@ -2048,7 +2048,7 @@ requestAnimationFrame(t => { last = t; frame(t); });
 // and a click or tap on the credits line on the title screen opens the website in a new tab.
 let creditsHit = null;
 function drawCreditsLink(draw, y, font, color) {
-  const LINK = '#7cc4ff', a = 'Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  const LINK = '#7cc4ff', a = 'AK Games  ·  Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
   ctx.font = font;
   const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
   const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;

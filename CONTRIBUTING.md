@@ -1,6 +1,6 @@
 # Add your favourite game to Giggaboo
 
-Giggaboo is a free collection of small games to unwind with, for kids and grown-ups. **Everyone is welcome to add one.** If there's a kind of game you love, make your own version of it and send it in. Once it's merged, it appears on [the game picker](https://iamgnu.github.io/giggaboo/) for everyone, on computers and phones.
+Giggaboo is a free collection of small games to unwind with, for kids and grown-ups, from AK Games. **Everyone is welcome to add one.** If there's a kind of game you love, make your own version of it and send it in. Once it's merged, it appears on [the game picker](https://iamgnu.github.io/giggaboo/) for everyone, on computers and phones.
 
 You don't need to be an expert. There's a small, complete starter game in [`game-template/`](game-template/) with the menus, sound, saving and controller, keyboard, mouse and touch controls already working. You change one section of it and the rest takes care of itself.
 
