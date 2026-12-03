@@ -1,0 +1,28 @@
+# Marketing files: kept on this computer only.
+# The repo is public and GitHub Pages publishes everything in it, so this folder is never committed.
+marketing/
+
+# Build output: tools/make-itch.mjs rebuilds the itch.io zip whenever it's needed.
+*.zip
+
+# Passwords and keys, if a tool ever needs one.
+.env
+.env.*
+*.pem
+*.key
+
+# Claude Code's settings for this computer only.
+.claude/settings.local.json
+
+# Packages and logs, if a tool ever installs anything.
+node_modules/
+*.log
+
+# Editor and system clutter.
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

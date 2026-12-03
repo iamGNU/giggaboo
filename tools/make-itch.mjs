@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds Giggaboo for itch.io, as one zip to upload as an HTML project that plays in the browser:
 //
-//   node tools/make-itch.mjs [path/to/giggaboo-itch.zip]     (default: giggaboo-itch.zip next to this project)
+//   node tools/make-itch.mjs [path/to/giggaboo-itch.zip]     (default: marketing/itch/giggaboo-itch.zip)
 //
 // The zip holds the game list (index.html at the top, as itch needs), the leaderboard, every game on the list,
 // the icons and the licence. On itch the games run inside a frame on itch's own web address, so the copy is
@@ -18,7 +18,8 @@ import { spawnSync } from 'node:child_process';
 
 const SITE = 'https://iamgnu.github.io/giggaboo/';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const OUT = path.resolve(process.argv[2] || path.join(ROOT, '..', 'giggaboo-itch.zip'));
+const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'marketing', 'itch', 'giggaboo-itch.zip'));
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 const list = read('index.html');
