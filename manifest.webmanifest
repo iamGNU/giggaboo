@@ -3,7 +3,7 @@
   "name": "Giggaboo",
   "short_name": "Giggaboo",
   "description": "Small neon games to unwind with, for kids and grown-ups. Play by touch, with a controller, a keyboard or a mouse. Works offline.",
-  "start_url": "./",
+  "start_url": "./?utm_source=app",
   "scope": "./",
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],

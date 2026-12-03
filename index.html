@@ -1376,7 +1376,16 @@ function countVisit(path, title, isEvent) {
   } catch (e) { /* counting never gets in the way of playing */ }
 }
 if (location.hash === '#nocount') { store.set('zuzu.nocount', '1'); history.replaceState(null, '', location.pathname + location.search); }
-addEventListener('load', () => setTimeout(() => countVisit(location.pathname.replace(/index\.html$/, ''), document.title, false), 300));
+addEventListener('load', () => setTimeout(() => {
+  countVisit(location.pathname.replace(/index\.html$/, ''), document.title, false);
+  // Once counted, the link tags (?utm_source=linkedin and so on) leave the address bar, so a visitor who copies
+  // the address and passes it on doesn't carry LinkedIn's tag into WhatsApp
+  try {
+    const q = new URLSearchParams(location.search);
+    const tags = [...q.keys()].filter(k => /^(utm_[a-z]+|ref|src|source)$/.test(k));
+    if (tags.length) { tags.forEach(k => q.delete(k)); const rest = q.toString(); history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); }
+  } catch (e) { /* an old browser keeps the tag: nothing breaks */ }
+}, 300));
 if (navigator.serviceWorker && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

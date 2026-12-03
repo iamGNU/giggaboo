@@ -2,9 +2,9 @@
 
 *Made with love for kids and grown-ups.*
 
-<a href="https://iamgnu.github.io/giggaboo/"><img src="previews/giggaboo.jpg" alt="Giggaboo: small games to unwind with, free, no ads, works offline" width="100%"></a>
+<a href="https://iamgnu.github.io/giggaboo/?utm_source=github"><img src="previews/giggaboo.jpg" alt="Giggaboo: small games to unwind with, free, no ads, works offline" width="100%"></a>
 
-**▶ Play now: [iamgnu.github.io/giggaboo](https://iamgnu.github.io/giggaboo/)**: free, no ads, no download. Tap any picture below to jump straight into that game.
+**▶ Play now: [iamgnu.github.io/giggaboo](https://iamgnu.github.io/giggaboo/?utm_source=github)**: free, no ads, no download. Tap any picture below to jump straight into that game.
 
 **Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 

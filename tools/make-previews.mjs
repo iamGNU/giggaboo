@@ -315,7 +315,7 @@ function notFoundPage() {
   <h1>This page wandered off.</h1>
   <p>The link may be old or mistyped. All the games are still here, free and with no ads.</p>
   <div class="row">
-    <a class="btn go" id="home" href="${SITE}">Play Giggaboo</a>
+    <a class="btn go" id="home" href="${SITE}?utm_source=404">Play Giggaboo</a>
     <a class="btn lucky" id="lucky" href="${SITE}">Surprise me</a>
   </div>
 <script>
@@ -332,7 +332,7 @@ document.getElementById('home').focus();
     var pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (var i = 0; i < pads.length; i++) {
       var p = pads[i];
-      if (p && p.buttons) for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b] && p.buttons[b].pressed) { location.href = '${SITE}'; return; }
+      if (p && p.buttons) for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b] && p.buttons[b].pressed) { location.href = '${SITE}?utm_source=404'; return; }
     }
   } catch (e) { /* no controllers here */ }
   requestAnimationFrame(poll);
