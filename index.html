@@ -65,6 +65,9 @@
   }
   @keyframes bob { 50% { translate: 0 -5px; } }
   .sub { margin: 0 0 28px; color: var(--dim); font-size: 16px; text-align: center; }
+  .total { margin: -16px 0 26px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #ffe08a;
+    background: rgba(255, 209, 102, 0.08); border: 1px solid rgba(255, 209, 102, 0.35); }
+  .total b { font-variant-numeric: tabular-nums; }
   section { --a: #aab4d6; --g: rgba(170, 180, 214, 0.35); width: 100%; max-width: 1400px; margin-bottom: 34px; }
   /* Each section's accent, shared with its tab */
   section[data-cat="relax"], .tab[data-tab="relax"] { --a: #ff8fe0; --g: rgba(255, 122, 217, 0.45); }
@@ -292,6 +295,7 @@
     body { padding-top: 14px; }
     h1 { font-size: 40px; margin-bottom: 2px; }
     .sub { margin-bottom: 12px; font-size: 14px; }
+    .total { margin: -4px 0 12px; font-size: 13px; }
     .install { margin: -4px 0 14px; padding: 6px 16px; font-size: 14px; }
     .who { margin-bottom: 10px; gap: 6px; }
     .chip, .lb { padding: 4px 11px; font-size: 13px; }
@@ -304,6 +308,7 @@
 <body>
   <h1 aria-label="Giggaboo"><button class="logo" id="logo" type="button" aria-label="Giggaboo! Tap for a giggle"><span class="l1">G</span><span class="l2">I</span><span class="l3">G</span><span class="l4">G</span><span class="l5">A</span><span class="l6">B</span><span class="l7">O</span><span class="l8">O</span></button></h1>
   <p class="sub"><span id="count">20</span> small games to unwind with. Controller, keyboard, mouse or touch.</p>
+  <p class="total" id="total" hidden>★ <b id="totalN"></b> visits so far</p>
   <button class="install" id="install" type="button">Install Giggaboo as an app<small>full screen, on your home screen, works offline</small></button>
   <div class="who">
     <span class="who-label">Who's playing?</span>
@@ -1343,6 +1348,31 @@ installBtn.addEventListener('click', () => {
   });
   // Enter and Space press the logo itself, rather than opening the selected game
   btn.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') e.stopPropagation(); });
+})();
+// The visit total under the title: GoatCounter's public count for the whole site (it needs "Allow adding visitor
+// counts on your website" switched on in GoatCounter, and GoatCounter refreshes it every few hours). The page keeps
+// it for an hour too, so most visits ask nothing. It stays hidden until the total passes 1,000, so it never looks
+// empty, and it isn't fetched offline, on a copy on this computer, or when the browser asks not to be tracked.
+(function () {
+  const box = document.getElementById('total');
+  if (!box) return;
+  const SHOW_FROM = 1000, KEY = 'zuzu.total', HOUR = 3600000;
+  const show = n => { if (n >= SHOW_FROM) { document.getElementById('totalN').textContent = n.toLocaleString('en'); box.hidden = false; } };
+  let saved = null;
+  try { saved = JSON.parse(store.get(KEY)); } catch (e) { saved = null; }
+  if (saved && typeof saved.n === 'number') show(saved.n);
+  if (saved && Date.now() - saved.t < HOUR) return;
+  if (!/^https?:$/.test(location.protocol) || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname) || navigator.onLine === false || !window.fetch) return;
+  if (navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true) return;
+  fetch('https://giggaboo.goatcounter.com/counter/TOTAL.json', { credentials: 'omit' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      const n = d ? Number(String(d.count).replace(/[^0-9]/g, '')) : NaN;
+      if (!(n >= 0)) return;
+      store.set(KEY, JSON.stringify({ n, t: Date.now() }));
+      show(n);
+    })
+    .catch(() => { /* counter switched off or unreachable: the badge simply stays hidden */ });
 })();
 // Share Giggaboo: the device's own share sheet (phones, Safari, Edge), or the link copied. Nothing is sent by
 // the page; the link carries ?utm_source=share, so the visit counter can tell shared links apart.
