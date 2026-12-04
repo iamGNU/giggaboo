@@ -10,6 +10,10 @@
 
 Small browser games to unwind with, for every age. Each game is a single HTML file, with no install and no internet needed. Play with a controller, keyboard, mouse or touch.
 
+<!-- section links: written by tools/make-previews.mjs -->
+**Sections:** [Adventure](#adventure-bigger-worlds-to-explore-at-your-own-pace) · [Relax](#relax-gentle-games-to-unwind-with-no-rush) · [Puzzles](#puzzles-calm-brain-teasers-no-timers) · [Table games](#table-games-cards-tiles-and-board-games-to-settle-into) · [Arcade](#arcade-quick-reflexes-for-when-you-want-to-blow-off-steam) · [Sports](#sports-ball-games-and-races-on-your-own-or-with-a-friend)
+<!-- end of section links -->
+
 **Start here:** open `index.html` in Chrome or Firefox and pick a game. With a controller, press any button first so the browser detects it. In every game, **R2** (the right trigger) opens the menu and goes back, like Esc on a keyboard. Each game's menu has an **All Games** item that brings you back to the picker.
 
 > **Enjoying Giggaboo?** Say hello to Akash at [connectakash.com](https://connectakash.com/): share your experience, or see what else Akash builds.
@@ -81,6 +85,17 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 | <a href="https://iamgnu.github.io/giggaboo/neon-kick/"><img src="previews/art/neon-kick.svg" width="150" alt="Neon Kick"></a> | [Neon Kick](neon-kick/) | Arcade 5-a-side football against the CPU, plus a penalty shootout mode |
 | <a href="https://iamgnu.github.io/giggaboo/neon-drive/"><img src="previews/art/neon-drive.svg" width="150" alt="Neon Drive"></a> | [Neon Drive](neon-drive/) | Road racing on three neon tracks: race five rivals, or cruise with no timer |
 
+## Good for little ones
+
+Giggaboo is made to be calm, so it suits small children as well as grown-ups:
+
+- **Nothing scary and no pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds.
+- **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
+- **Neon Tales** is a storybook adventure with short sentences, a **Large text** setting and an optional **read-aloud** voice, and every ending is happy.
+- **Neon Chess** has a **Kids mode** that teaches chess one small step at a time, from how each piece moves to a first gentle game.
+- **Neon Temple** has unlimited undo and hints, and most puzzle games have hints or undo too, so nobody stays stuck.
+- Each child can have their own name in **Who's playing?**, with their own saved progress and leaderboard spot.
+
 ## Leaderboard
 
 Pick **who's playing** at the top of the game list (Guest, or add your own name), then play anything. Every game saves that player's best: the top score, or the number of wins or puzzles solved. The **Leaderboard** page ranks everyone in every game and hands out gold, silver and bronze medals. It's all kept on the device, so nothing goes online, and it works offline too.
@@ -123,6 +138,13 @@ From the Home Screen, Giggaboo opens without the browser bars and keeps working 
 - **Scores** saved in Safari and in the Home Screen app are kept separately. Safari can clear a site's saved data after a few days without a visit, so the Home Screen app is the safer place for the family leaderboard.
 - **Controllers:** pair an Xbox, PlayStation or other Bluetooth game controller in **Settings → Bluetooth**, then press any button in a game.
 
+## Controllers
+
+Any controller the browser recognises works: Xbox, PlayStation, Switch Pro and most others, by USB or Bluetooth. Press any button once so the browser notices it.
+
+- **R2** (the right trigger) is the menu and back button in every game, like Esc on a keyboard. Start pauses too.
+- Low-cost "Android" gamepads (ShanWan and similar), which browsers often don't recognise properly, are remapped automatically, so their buttons and D-pad land in the usual places.
+
 ## Playing from your computer's files
 
 If a browser won't detect the controller when you open the files directly, serve the folder instead:
@@ -131,6 +153,14 @@ If a browser won't detect the controller when you open the files directly, serve
 python3 -m http.server 8000
 # then open http://localhost:8000
 ```
+
+## For maintainers
+
+After adding or renaming a game (and listing it in `index.html`, this README and `sw.js`):
+
+- `node tools/check-games.mjs`: checks every game against the rules (the same check runs on every push).
+- `node tools/make-previews.mjs`: writes each game's link-preview picture and search tags, the README pictures and section links, `sitemap.xml` and the 404 page. It needs Chrome to draw the pictures.
+- `node tools/make-itch.mjs`: builds the itch.io upload zip.
 
 ## Licence
 

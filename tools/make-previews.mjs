@@ -8,7 +8,7 @@
 // writes, for the game list, the leaderboard page and every game:
 // - a search title and description, and the link-preview tags that WhatsApp, LinkedIn, X and Slack read;
 // - a 1200 x 630 preview picture in previews/ (the card art, the name and a short line about the game);
-// - the game's card art in previews/art/, shown beside each game in README.md's tables;
+// - the game's card art in previews/art/, shown beside each game in README.md's tables, and the README's section links;
 // - game facts for search engines (schema.org VideoGame);
 // and also sitemap.xml, robots.txt and the 404 page. Everything it writes in a page sits between two
 // comments, so running it again replaces its own lines and nothing else.
@@ -61,6 +61,9 @@ const HOOKS = {
   'neon-kick': '5-a-Side Football and Penalties',
   'neon-drive': 'Neon Road Racing',
 };
+// The README's line of section links, kept up to date between these two comments.
+// It never says how many games there are: a number goes out of date with every new game.
+const LINKS_START = '<!-- section links: written by tools/make-previews.mjs -->', LINKS_END = '<!-- end of section links -->';
 const STUDIO = { '@type': 'Organization', name: 'AK Games' }; // Giggaboo is an AK Games collection
 const GENRE = { adventure: 'Adventure', relax: 'Casual', puzzles: 'Puzzle', table: 'Board and card game', arcade: 'Arcade', sports: 'Sports' };
 const SITE_ART = ['neon-isle', 'neon-blaster', 'neon-cricket', 'neon-pop', 'neon-solitaire', 'neon-golf'];
@@ -85,8 +88,7 @@ for (const sec of list.matchAll(/<section data-cat="([a-z]+)">([\s\S]*?)<\/secti
   }
 }
 if (!games.length) { console.error('No game cards found in index.html'); process.exit(1); }
-const count = games.length;
-console.log(`${count} games found on the game list`);
+console.log(`${games.length} games found on the game list`);
 
 function lastChanged(file) {
   try { return execFileSync('git', ['log', '-1', '--format=%cs', '--', file], { cwd: ROOT, encoding: 'utf8' }).trim() || today(); } catch (e) { return today(); }
@@ -141,14 +143,14 @@ for (const g of games) {
     },
   }));
 }
-const siteWords = `${count} small games to unwind with, for kids and grown-ups: calm puzzles, cards and board games, arcade and sports. Free, no ads, no download. Play with a controller, keyboard, mouse or touch, even offline.`;
+const siteWords = `Small games to unwind with, for kids and grown-ups: gentle adventures, calm puzzles, cards and board games, arcade and sports. Free, no ads, no download. Play with a controller, keyboard, mouse or touch, even offline.`;
 putHead('index.html', 'Giggaboo: Free Relaxing Games for Kids and Grown-ups, No Ads', headBlock({
   description: siteWords, url: SITE, image: SITE + 'previews/giggaboo.jpg',
-  ogTitle: `Giggaboo: ${count} free games to unwind with`, alt: `Giggaboo: ${count} small games to unwind with. Free, no ads.`,
+  ogTitle: 'Giggaboo: free games to unwind with', alt: 'Giggaboo: small games to unwind with. Free, no ads.',
   data: {
     '@context': 'https://schema.org', '@graph': [
       { '@type': 'WebSite', name: 'Giggaboo', url: SITE, description: siteWords, inLanguage: 'en', publisher: STUDIO },
-      { '@type': 'ItemList', name: 'Giggaboo games', numberOfItems: count,
+      { '@type': 'ItemList', name: 'Giggaboo games',
         itemListElement: games.map((g, i) => ({ '@type': 'ListItem', position: i + 1, name: g.name, url: SITE + g.folder + '/' })) },
     ],
   },
@@ -156,7 +158,7 @@ putHead('index.html', 'Giggaboo: Free Relaxing Games for Kids and Grown-ups, No 
 putHead('leaderboard.html', 'Giggaboo Leaderboard', headBlock({
   description: "Who's the Giggaboo champion? Each player's best in every game, kept on this device.",
   url: SITE + 'leaderboard.html', image: SITE + 'previews/giggaboo.jpg', noindex: true,
-  ogTitle: 'The Giggaboo leaderboard', alt: `Giggaboo: ${count} small games to unwind with. Free, no ads.`,
+  ogTitle: 'The Giggaboo leaderboard', alt: 'Giggaboo: small games to unwind with. Free, no ads.',
 }));
 
 console.log('== Sitemap, robots.txt and the 404 page');
@@ -212,7 +214,16 @@ function readmePictures() {
       out.push('| Play | Game | What it is |', '|---|---|---|'); i++;
     } else out.push(l);
   }
-  write('README.md', out.join('\n'));
+  // The line of section links near the top, one link to each section's table
+  const anchor = h => '#' + h.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+  const end = out.indexOf('## Leaderboard');
+  const secs = out.filter((l, i) => i < end && /^## [A-Z][a-z ]+: /.test(l)).map(h => `[${h.slice(3, h.indexOf(':'))}](${anchor(h.slice(3))})`);
+  const links = `${LINKS_START}\n**Sections:** ${secs.join(' · ')}\n${LINKS_END}`;
+  let text = out.join('\n');
+  const quote = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(quote(LINKS_START) + '[\\s\\S]*?' + quote(LINKS_END));
+  if (re.test(text)) text = text.replace(re, links);
+  write('README.md', text);
 }
 function rgba(hex, a) {
   let h = hex.slice(1); if (h.length === 3) h = h.replace(/./g, c => c + c);
@@ -279,7 +290,7 @@ function sitePicture() {
   <div class="text">
     ${logo(84)}
     <div class="studio">by <b>AK Games</b></div>
-    <div class="tag">${count} small games<br>to unwind with</div>
+    <div class="tag">Small games<br>to unwind with</div>
     <div class="sub">for kids and grown-ups</div>
     <div class="pills"><span>Free</span><span>No ads</span><span>No download</span><span>Works offline</span><span>Controller, keys, mouse or touch</span></div>
   </div>
