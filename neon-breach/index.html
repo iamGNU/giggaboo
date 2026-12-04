@@ -1565,30 +1565,90 @@ function glowText(s, x, y, font, color) {
 }
 function overlay(alpha, color = '3,4,12') { ctx.fillStyle = `rgba(${color},${alpha})`; ctx.fillRect(0, 0, W, H); }
 
-const GUN_ANGLE = -0.2;
-function gunTip() {
-  const bx = W / 2 + 170 + P.bob * 8, by = H + 30 + Math.abs(P.bob) * 6 + P.recoil * 20;
-  const lx = -12, ly = -205, c = Math.cos(GUN_ANGLE), s = Math.sin(GUN_ANGLE);
-  return [bx + lx * c - ly * s, by + lx * s + ly * c, bx, by];
+// The blaster: a chunky neon sci-fi zapper held at the lower right. It's a tiny 3D model (a few boxes) seen in
+// perspective, so the barrel runs into the room toward the crosshair and you see its top and inner side, with the
+// grip and a gloved hand below. The energy cell on its side fills up again between shots, the barrel vents glow
+// after a shot, and each shot kicks it back toward you.
+const GUN_F = 640; // the model's focal length, in screen pixels
+let gunShift = [0, 0, 0];
+function gp(x, y, z) { x += gunShift[0]; y += gunShift[1]; z += gunShift[2]; const s = GUN_F / z; return [W / 2 + x * s, H / 2 + y * s]; }
+function gunPoseShift() { gunShift = [0.06 + 0.006 * P.bob, 0.012 + 0.005 * Math.abs(P.bob) - 0.012 * P.recoil, -0.05 * P.recoil]; } // held to the right, a little low
+const GUN_MUZZLE = [0.152, 0.152, 1.3];
+function gunTip() { gunPoseShift(); const t = gp(GUN_MUZZLE[0], GUN_MUZZLE[1], GUN_MUZZLE[2]); return [t[0], t[1], 0, 0]; }
+function quad3(pts) { // a flat face given as 3D corners
+  ctx.beginPath();
+  pts.forEach((p, i) => { const q = gp(p[0], p[1], p[2]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+  ctx.closePath();
+}
+// A box seen from the camera at the origin: the gun sits right of and below the view, so its top, inner (left) side
+// and near end face the camera. top, side and end are fill colours; edge is the outline.
+function box3(x0, x1, y0, y1, z0, z1, top, side, end, edge, w) {
+  quad3([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]); ctx.fillStyle = top; ctx.fill(); glowStroke(edge, w);
+  quad3([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]); ctx.fillStyle = side; ctx.fill(); glowStroke(edge, w);
+  quad3([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]); ctx.fillStyle = end; ctx.fill(); glowStroke(edge, w);
 }
 function drawGun() {
-  const [tx, ty, bx, by] = gunTip();
+  const [tx, ty] = gunTip();
   if (tracer.t > 0) { // shot trail from the barrel to the crosshair
     ctx.globalAlpha = tracer.t / 0.07;
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(W / 2, H / 2);
     ctx.strokeStyle = '#bff6ff'; ctx.lineWidth = 3; ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  const ready = 1 - Math.min(1, P.fireCd / CFG.gun.interval); // 0 just after a shot, 1 when it can fire again
+  const EDGE = '#3be8ff', DEEP = '#0a0f26', TOP = '#2a3a7a', SIDE = '#18235a', END = '#101840', LIGHT = '#8fb3ff';
+  const GLOVE_TOP = '#3a3f78', GLOVE_SIDE = '#2b3061', GLOVE_END = '#22264f', GLOVE_EDGE = '#b48cff';
   ctx.save();
-  ctx.translate(bx, by); ctx.rotate(GUN_ANGLE);
-  poly2([[-70, 0], [-38, -170], [14, -170], [50, 0]]);
-  ctx.fillStyle = '#0b1230'; ctx.fill(); glowStroke('#3be8ff', 2.5);
-  poly2([[-30, -165], [-22, -210], [0, -210], [8, -165]]);
-  ctx.fillStyle = '#101a40'; ctx.fill(); glowStroke('#3be8ff', 2);
-  ctx.beginPath(); ctx.moveTo(-14, -30); ctx.lineTo(-17, -150);
-  ctx.globalAlpha = 0.5 + 0.5 * Math.min(1, P.fireCd / CFG.gun.interval);
-  glowStroke(CFG.color.title, 3);
-  ctx.globalAlpha = 1;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // barrel (furthest first), its cooling shroud, the body, then the grip and the hand nearest
+  box3(0.13, 0.175, 0.13, 0.175, 0.86, 1.3, TOP, SIDE, END, EDGE, 1.6);
+  ctx.beginPath(); // the muzzle ring at the far end
+  const m = gp(GUN_MUZZLE[0], GUN_MUZZLE[1], GUN_MUZZLE[2]), mr = GUN_F * 0.026 / 1.3;
+  ctx.arc(m[0], m[1], mr, 0, TAU); ctx.fillStyle = DEEP; ctx.fill(); glowStroke(EDGE, 2);
+  ctx.beginPath(); ctx.arc(m[0], m[1], mr * 0.5, 0, TAU); ctx.fillStyle = ready > 0.99 ? '#bff6ff' : '#3a4a8a'; ctx.fill();
+  box3(0.143, 0.16, 0.112, 0.13, 1.18, 1.26, TOP, SIDE, END, EDGE, 1.2); // front sight
+  box3(0.12, 0.185, 0.12, 0.185, 0.62, 0.88, TOP, SIDE, END, EDGE, 2);   // shroud
+  for (let i = 0; i < 4; i++) { // vents across the top of the shroud
+    const z = 0.66 + i * 0.055;
+    quad3([[0.13, 0.12, z], [0.175, 0.12, z], [0.175, 0.12, z + 0.022], [0.13, 0.12, z + 0.022]]);
+    ctx.fillStyle = DEEP; ctx.fill();
+    ctx.globalAlpha = 0.3 + 0.7 * (1 - ready); ctx.strokeStyle = EDGE; ctx.lineWidth = 1.4; ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  box3(0.135, 0.165, 0.185, 0.212, 0.72, 1.06, TOP, SIDE, END, EDGE, 1.6); // energy canister under the barrel
+  for (let i = 0; i < 3; i++) { const z = 0.78 + i * 0.09; quad3([[0.135, 0.185, z], [0.135, 0.185, z + 0.03], [0.135, 0.212, z + 0.03], [0.135, 0.212, z]]); ctx.globalAlpha = 0.35 + 0.65 * ready; ctx.fillStyle = EDGE; ctx.fill(); ctx.globalAlpha = 1; }
+  box3(0.118, 0.186, 0.116, 0.2, 0.45, 0.72, TOP, SIDE, END, EDGE, 2.2);    // body
+  box3(0.13, 0.174, 0.107, 0.116, 0.46, 0.71, TOP, SIDE, END, EDGE, 1.3);  // top rail
+  box3(0.133, 0.139, 0.099, 0.107, 0.47, 0.485, TOP, SIDE, END, EDGE, 1); // rear sight, two little posts
+  box3(0.165, 0.171, 0.099, 0.107, 0.47, 0.485, TOP, SIDE, END, EDGE, 1);
+  // the energy cell on the inner side of the body: empty after a shot, full again when it can fire
+  const za = 0.5, zb = 0.68, ya = 0.132, yb = 0.168;
+  quad3([[0.118, ya, za], [0.118, ya, zb], [0.118, yb, zb], [0.118, yb, za]]); ctx.fillStyle = DEEP; ctx.fill(); glowStroke(EDGE, 1.2);
+  if (ready > 0.02) {
+    const zr = za + 0.008 + (zb - za - 0.016) * ready;
+    quad3([[0.118, ya + 0.007, za + 0.008], [0.118, ya + 0.007, zr], [0.118, yb - 0.007, zr], [0.118, yb - 0.007, za + 0.008]]);
+    ctx.globalAlpha = 0.5 + 0.5 * ready; ctx.fillStyle = CFG.color.title; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  quad3([[0.118, 0.178, 0.45], [0.118, 0.178, 0.72], [0.118, 0.186, 0.72], [0.118, 0.186, 0.45]]); // orange stripe
+  ctx.fillStyle = CFG.color.title; ctx.fill();
+  ctx.fillStyle = LIGHT; // bolts
+  for (const b of [[0.118, 0.193, 0.48], [0.118, 0.193, 0.7], [0.118, 0.124, 0.7]]) { const q = gp(b[0], b[1], b[2]); ctx.beginPath(); ctx.arc(q[0], q[1], 2.4, 0, TAU); ctx.fill(); }
+  // trigger guard and trigger under the body
+  ctx.beginPath();
+  let q = gp(0.13, 0.2, 0.64); ctx.moveTo(q[0], q[1]);
+  q = gp(0.13, 0.246, 0.62); const q2 = gp(0.13, 0.25, 0.57); ctx.quadraticCurveTo(q[0], q[1], q2[0], q2[1]);
+  q = gp(0.13, 0.233, 0.54); ctx.lineTo(q[0], q[1]); glowStroke(EDGE, 2);
+  ctx.beginPath(); q = gp(0.14, 0.2, 0.61); ctx.moveTo(q[0], q[1]);
+  q = gp(0.14, 0.228 - 0.01 * P.recoil, 0.595); ctx.lineTo(q[0], q[1]); ctx.strokeStyle = LIGHT; ctx.lineWidth = 3; ctx.stroke();
+  // the grip, slanting back, and the gloved hand round it (fingers across the front, thumb up the side)
+  quad3([[0.13, 0.2, 0.54], [0.13, 0.2, 0.49], [0.13, 0.38, 0.44], [0.13, 0.38, 0.5]]);
+  ctx.fillStyle = SIDE; ctx.fill(); glowStroke(EDGE, 2);
+  box3(0.116, 0.19, 0.228, 0.38, 0.43, 0.54, GLOVE_TOP, GLOVE_SIDE, GLOVE_END, GLOVE_EDGE, 2); // the glove
+  for (let i = 0; i < 3; i++) { // finger lines across the glove's side
+    const y = 0.248 + i * 0.036;
+    quad3([[0.116, y, 0.44], [0.116, y, 0.54], [0.116, y + 0.026, 0.54], [0.116, y + 0.026, 0.44]]);
+    ctx.fillStyle = GLOVE_SIDE; ctx.fill(); glowStroke(GLOVE_EDGE, 1.4);
+  }
+  box3(0.12, 0.152, 0.186, 0.214, 0.54, 0.66, GLOVE_TOP, GLOVE_SIDE, GLOVE_END, GLOVE_EDGE, 1.6); // the thumb along the body
   ctx.restore();
   if (P.flash > 0) {
     const r = 14 * (P.flash / 0.06) + 6;
