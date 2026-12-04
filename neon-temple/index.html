@@ -1,0 +1,3381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Temple: Light-Beam Puzzle Adventure | Giggaboo</title>
+<!-- Search and link previews: written by tools/make-previews.mjs -->
+<meta name="description" content="A calm lantern adventure: bend sunbeams with mirrors, push blocks and light braziers through 40 rooms to wake five sleepy stone guardians. No enemies, no timer. Free, no ads, plays in your browser.">
+<link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-temple/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Giggaboo">
+<meta property="og:title" content="Neon Temple: Light-Beam Puzzle Adventure">
+<meta property="og:description" content="A calm lantern adventure: bend sunbeams with mirrors, push blocks and light braziers through 40 rooms to wake five sleepy stone guardians. No enemies, no timer. Free, no ads, plays in your browser.">
+<meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-temple/">
+<meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-temple.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Neon Temple: Light-Beam Puzzle Adventure. Free on Giggaboo.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Temple","description":"A calm lantern adventure: bend sunbeams with mirrors, push blocks and light braziers through 40 rooms to wake five sleepy stone guardians. No enemies, no timer.","url":"https://iamgnu.github.io/giggaboo/neon-temple/","image":"https://iamgnu.github.io/giggaboo/previews/neon-temple.jpg","genre":"Adventure","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<!-- end of search and link previews -->
+<meta name="author" content="Akash (developer), Claude Code (co-developer)">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+'use strict';
+// Controllers, the same in every Giggaboo game:
+// - R2 (the right trigger) is the menu button: during play it opens the game's menu, and in menus it goes
+//   back, just like Esc on a keyboard. So the game itself never sees R2 as a play button.
+// - Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+//   their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+//   axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. They are put
+//   back in the usual order before the game reads them.
+(function () {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+  var raw = navigator.getGamepads.bind(navigator), r2Was = {};
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the Android pad's button FROM[i]
+  function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function usual(p) {
+    var b = [], i, ax = p.axes || [];
+    if (p.mapping !== 'standard' && p.buttons && p.buttons.length >= 15 && /2563|shanwan|android/i.test(p.id || '')) {
+      var hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0;
+      for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+      b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+      b.push(btn(p.buttons[12]));
+      return { b: b, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], mapping: 'standard' };
+    }
+    for (i = 0; i < (p.buttons ? p.buttons.length : 0); i++) b.push(btn(p.buttons[i]));
+    return { b: b, axes: Array.prototype.slice.call(ax), mapping: p.mapping };
+  }
+  function esc(type) {
+    try { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); } catch (e) { /* no page */ }
+  }
+  function fix(p) {
+    if (!p) return p;
+    var u = usual(p), r2 = u.mapping === 'standard' && !!u.b[7] && u.b[7].pressed;
+    if (u.mapping === 'standard' && u.b[7]) u.b[7] = btn(null);
+    if (r2 && !r2Was[p.index] && typeof setTimeout === 'function') {
+      setTimeout(function () { esc('keydown'); setTimeout(function () { esc('keyup'); }, 60); }, 0);
+    }
+    r2Was[p.index] = r2;
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: u.mapping,
+      axes: u.axes, buttons: u.b, vibrationActuator: p.vibrationActuator || null };
+  }
+  try {
+    navigator.getGamepads = function () {
+      var list = raw() || [], out = [];
+      for (var i = 0; i < list.length; i++) out.push(fix(list[i]));
+      return out;
+    };
+  } catch (e) { /* read-only here: controllers work as the browser reports them */ }
+})();
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://connectakash.com/' };
+const W = 960, H = 540, TAU = Math.PI * 2;
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const KEY = 'neon-temple.';                  // prefix for everything saved in the browser
+
+// The room on screen: 13 x 6 tiles inside a thin outer wall, under a strip for the room's name and the buttons.
+// On a 6-inch phone held sideways a tile is about 46 CSS pixels.
+const TS = 64, BW = 24;
+const GX0 = (W - (13 * TS + 2 * BW)) / 2, GY0 = H - (6 * TS + 2 * BW) - 6;
+const GW_PX = 13 * TS + 2 * BW, GH_PX = 6 * TS + 2 * BW;
+const HUD_H = GY0 - 4;
+
+const CFG = {
+  moveT: 0.12,            // one step takes this long (s)
+  repeat0: 0.26,          // a held direction repeats after this long ...
+  repeat: 0.14,           // ... and then this often
+  turnT: 0.16,            // a mirror turns a quarter in this long
+  fade: 0.2,              // walking through a door fades out, then in, this long each
+  hintBudget: 30000,      // the hint looks through up to this many positions
+  tipT: 7,                // a room's little tip shows this long
+  lantern: 2.7,           // the lantern lights this many tiles around you in a dark room ...
+  brazier: 3.6,           // ... and a lit brazier this many
+  color: {
+    text: '#f3eeff', dim: '#a49cc8', faint: '#6c6592', title: '#ffc857', good: '#7dffc0', warn: '#ffd88a', pink: '#ff9ee0',
+  },
+};
+// Light colours, and the colour of each switch group (shown on its plates, levers, gates and lamps)
+const HUE_COL = { gold: '#ffd25e', red: '#ff5b6e', blue: '#5cb8ff', green: '#5dff9a' };
+const CH_COL = ['#ffc857', '#7cf0ff', '#ff8ad8', '#a6ff7a'];
+// The three explorers: pick one on the temple screen or in the menu
+const EXPLORERS = [
+  { name: 'Shubu', cloak: '#ff6fc8', trim: '#ffd1ef' },
+  { name: 'Tuktuk', cloak: '#3fdc9a', trim: '#d2ffe9' },
+  { name: 'Aryan', cloak: '#5f9dff', trim: '#d9e7ff' },
+];
+// Each temple's colours: the night sky behind, floor, walls, the neon edge of the walls, water
+const PALS = {
+  sunrise: { sky: ['#140b28', '#2c1238'], floor: '#1d1638', floor2: '#211a40', wall: '#30264f', wallHi: '#3f3368', edge: '#ffad6b', water: '#10264f', accent: '#ffb46e' },
+  mirror: { sky: ['#0a0f26', '#162048'], floor: '#151b38', floor2: '#192040', wall: '#25305a', wallHi: '#33406e', edge: '#8fd3ff', water: '#0f2a58', accent: '#9ad8ff' },
+  moon: { sky: ['#070b1e', '#121a3c'], floor: '#121832', floor2: '#151c3a', wall: '#1f2850', wallHi: '#2b3664', edge: '#9db0ff', water: '#0c2a5e', accent: '#b8c6ff' },
+  prism: { sky: ['#120a26', '#251442'], floor: '#1a1534', floor2: '#1f193c', wall: '#2d2352', wallHi: '#3c2f68', edge: '#d39bff', water: '#10285a', accent: '#e0b4ff' },
+  summit: { sky: ['#0c0820', '#1e1240'], floor: '#18132f', floor2: '#1d1737', wall: '#2c2150', wallHi: '#3b2d66', edge: '#ffd36a', water: '#0f2656', accent: '#ffe08a' },
+};
+
+// ============================================================
+// 2. The rules: rooms, light and moves. Pure functions with no drawing, so the game, the hints
+// and the tests all use exactly the same code.
+// ============================================================
+// A room is 15 x 8 tiles. Tiles are numbered i = y * 15 + x. Directions: 0 up, 1 right, 2 down, 3 left.
+const GW = 15, GH = 8, GN = GW * GH;
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+const DIRS = 'URDL';
+// Ground: what a tile is made of. Things standing on it (blocks, mirrors, crystals) are kept apart.
+const T_WALL = 0, T_FLOOR = 1, T_WATER = 2, T_PLATE = 3, T_GATE = 4, T_BRIDGE = 5, T_LOCK = 6, T_IN = 7, T_OUT = 8;
+const HUES = ['gold', 'red', 'blue', 'green'];  // light colours: sun crystals shine gold, coloured glass tints it
+// Events a move can make
+const EV = { NONE: 0, WALK: 1, PUSH: 2, TURN: 3, LEVER: 4, BRAZIER: 5, EXIT: 8, BACK: 9 };
+
+// Room maps, one character per tile:
+//   #  wall          .  floor         ~  water           _  pressure plate     *  gem (optional)
+//   G  gate: open while its switches are on (g: the other way round)      =  bridge: there while its switches are on
+//   B  stone block (push it)       / \  mirror (turn it with Use)       p q  a mirror you can also push (/ and \)
+//   > < ^ v  sun crystal shining that way      R  eye crystal (lit by light)      +  prism (splits light in two)
+//   F  coloured glass      L  lever      Y  brazier (light it with the lantern)      k K  key and its door (c C: blue)
+//   S  the stone guardian (2 x 2)      I  the door you come in by      O  the way on (opens when the room is solved)
+// Extras, per tile "x,y": a colour (red, blue, green), a switch group (ch1, ch2, ...), 'on' (a lever that starts on),
+// 'lit' (a brazier that starts lit) or 'free' (a brazier that only gives light and opens nothing).
+function parseRoom(def) {
+  const lines = def.map.split('\n').map(s => s.trim()).filter(s => s.length);
+  if (lines.length !== GH || lines.some(l => l.length !== GW)) throw new Error('room ' + def.id + ': the map must be 15 x 8');
+  const R = {
+    id: def.id, name: def.name, tip: def.tip || '', dark: !!def.dark, par: def.par || 0, sol: def.sol || '',
+    ground: new Uint8Array(GN), thing: new Array(GN).fill(null),
+    emit: [], recv: [], prism: [], filter: [], lever: [], brazier: [], plate: [], gate: [], bridge: [], lock: [], key: [], gem: [],
+    mir: [], blocks: [], src: [], guard: null, inI: -1, outI: -1, start: -1, startF: 1, outStart: -1, outF: 3, exitCh: 0, chans: 1,
+  };
+  const ex = def.x || {};
+  const opt = (x, y) => String(ex[x + ',' + y] || '').split(/\s+/).filter(Boolean);
+  const hueOf = o => { for (const h of HUES) if (o.indexOf(h) >= 0) return h; return null; };
+  const chOf = o => { for (const s of o) { const m = /^ch(\d)$/.exec(s); if (m) return +m[1]; } return 0; };
+  const addSrc = (k, i, ch, ref) => { R.src.push({ k, i, ch, ref }); R.chans = Math.max(R.chans, ch + 1); };
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const c = lines[y][x], i = y * GW + x, o = opt(x, y);
+    let g = T_FLOOR;
+    switch (c) {
+      case '#': g = T_WALL; break;
+      case '~': g = T_WATER; break;
+      case '_': g = T_PLATE; R.plate.push({ i, ch: chOf(o) }); addSrc('plate', i, chOf(o), R.plate.length - 1); break;
+      case 'G': case 'g': g = T_GATE; R.gate.push({ i, ch: chOf(o), inv: c === 'g' }); R.chans = Math.max(R.chans, chOf(o) + 1); break;
+      case '=': g = T_BRIDGE; R.bridge.push({ i, ch: chOf(o) }); R.chans = Math.max(R.chans, chOf(o) + 1); break;
+      case 'K': case 'C': g = T_LOCK; R.lock.push({ i, hue: c === 'K' ? 'gold' : 'blue' }); break;
+      case 'k': case 'c': R.key.push({ i, hue: c === 'k' ? 'gold' : 'blue' }); break;
+      case '*': R.gem.push(i); break;
+      case 'B': R.blocks.push(i); break;
+      case '/': case '\\': R.mir.push({ i, o: c === '/' ? 0 : 1, push: false }); break;
+      case 'p': case 'q': R.mir.push({ i, o: c === 'p' ? 0 : 1, push: true }); break;
+      case '^': case '>': case 'v': case '<':
+        R.thing[i] = { k: 'emit', d: '^>v<'.indexOf(c), hue: hueOf(o) || 'gold' }; R.emit.push(i); break;
+      case 'R': R.thing[i] = { k: 'recv', hue: hueOf(o), n: R.recv.length }; R.recv.push(i); addSrc('recv', i, chOf(o), R.recv.length - 1); break;
+      case '+': R.thing[i] = { k: 'prism' }; R.prism.push(i); break;
+      case 'F': R.thing[i] = { k: 'filter', hue: hueOf(o) || 'red' }; R.filter.push(i); break;
+      case 'L': R.thing[i] = { k: 'lever', n: R.lever.length }; R.lever.push({ i, ch: chOf(o), on: o.indexOf('on') >= 0 }); addSrc('lever', i, chOf(o), R.lever.length - 1); break;
+      case 'Y': {
+        R.thing[i] = { k: 'brazier', n: R.brazier.length };
+        const free = o.indexOf('free') >= 0;
+        R.brazier.push({ i, ch: free ? -1 : chOf(o), lit: o.indexOf('lit') >= 0 });
+        if (!free) addSrc('brazier', i, chOf(o), R.brazier.length - 1);
+        break;
+      }
+      case 'S':
+        R.thing[i] = { k: 'guard' };
+        if (!R.guard) R.guard = { i, ch: chOf(o) };
+        break;
+      case 'I': g = T_IN; R.inI = i; break;
+      case 'O': g = T_OUT; R.outI = i; break;
+      case '.': break;
+      default: throw new Error('room ' + def.id + ': unknown tile ' + c);
+    }
+    R.ground[i] = g;
+  }
+  // The doors sit in the outer wall: you step in from them, facing into the room.
+  const inside = i => {
+    const x = i % GW, y = (i / GW) | 0;
+    const d = y === 0 ? 2 : y === GH - 1 ? 0 : x === 0 ? 1 : 3;
+    return { i: (y + DY[d]) * GW + x + DX[d], d, side: (d + 2) % 4 };
+  };
+  if (R.inI < 0 || R.outI < 0) throw new Error('room ' + def.id + ': needs an I and an O door');
+  const a = inside(R.inI), b = inside(R.outI);
+  R.start = a.i; R.startF = a.d; R.inSide = a.side;
+  R.outStart = b.i; R.outF = b.d; R.outSide = b.side;
+  if (def.exitCh !== undefined) R.exitCh = def.exitCh;
+  if (R.guard) R.exitCh = -1;
+  // Which switches each group has, and masks for keys and doors of each colour
+  R.chSrc = [];
+  for (let c = 0; c < R.chans; c++) R.chSrc.push(R.src.filter(s => s.ch === c).map(s => R.src.indexOf(s)));
+  R.keyMask = {}; R.lockMask = {};
+  for (const h of ['gold', 'blue']) {
+    R.keyMask[h] = R.key.reduce((m, k, j) => (k.hue === h ? m | (1 << j) : m), 0);
+    R.lockMask[h] = R.lock.reduce((m, k, j) => (k.hue === h ? m | (1 << j) : m), 0);
+  }
+  R.lockAt = new Int8Array(GN).fill(-1); R.lock.forEach((l, j) => { R.lockAt[l.i] = j; });
+  R.keyAt = new Int8Array(GN).fill(-1); R.key.forEach((k, j) => { R.keyAt[k.i] = j; });
+  R.gateAt = new Int8Array(GN).fill(-1); R.gate.forEach((g, j) => { R.gateAt[g.i] = j; });
+  R.bridgeAt = new Int8Array(GN).fill(-1); R.bridge.forEach((b2, j) => { R.bridgeAt[b2.i] = j; });
+  R.plateAt = new Int8Array(GN).fill(-1); R.plate.forEach((p, j) => { R.plateAt[p.i] = j; });
+  R.fixedMir = new Int8Array(GN).fill(-1); R.mir.forEach((m, j) => { if (!m.push) R.fixedMir[m.i] = j; });
+  return R;
+}
+
+// The state of a room: everything that moves or changes, and nothing else (so undo can keep copies).
+//   p: the explorer's tile   f: facing   b: blocks   mi / mo: mirror tiles and turns (bit j set = "\")
+//   lv: levers on   br: braziers lit   kt: keys taken   dk: doors unlocked   aw: the guardian is awake
+function freshState(R) {
+  return {
+    p: R.start, f: R.startF, b: R.blocks.slice(), mi: R.mir.map(m => m.i), mo: R.mir.reduce((s, m, j) => s | (m.o << j), 0),
+    lv: R.lever.reduce((s, l, j) => s | ((l.on ? 1 : 0) << j), 0), br: R.brazier.reduce((s, b, j) => s | ((b.lit ? 1 : 0) << j), 0),
+    kt: 0, dk: 0, aw: 0,
+  };
+}
+function copyState(S) {
+  return { p: S.p, f: S.f, b: S.b.slice(), mi: S.mi.slice(), mo: S.mo, lv: S.lv, br: S.br, kt: S.kt, dk: S.dk, aw: S.aw };
+}
+function sameState(A, B) { return stateKey(null, A, true) === stateKey(null, B, true); }
+const bits = n => { let c = 0; while (n) { n &= n - 1; c++; } return c; };
+function keysHeld(R, S, hue) { return bits(S.kt & R.keyMask[hue]) - bits(S.dk & R.lockMask[hue]); }
+
+// What stands on each tile: 0 nothing, 1 a block, 2 + j mirror j
+function occupancy(R, S, occ) {
+  occ.fill(0);
+  for (let j = 0; j < S.b.length; j++) occ[S.b[j]] = 1;
+  for (let j = 0; j < S.mi.length; j++) occ[S.mi[j]] = 2 + j;
+  return occ;
+}
+
+// Light. Every sun crystal shines a beam that runs straight on until something stops it:
+// mirrors turn it, a prism splits it in two (out to both sides), coloured glass tints it, eye crystals catch it,
+// unlit braziers catch fire from it. Walls, blocks, shut gates and doors stop it. The explorer never blocks it.
+function traceBeams(R, S, occ, open, out) {
+  const segs = out.segs, lit = out.lit, burn = out.burn;
+  segs.length = 0; lit.fill(0); burn.length = 0;
+  const seen = out.seen; seen.fill(0);
+  const stack = [];
+  for (const i of R.emit) { const t = R.thing[i]; stack.push(i, t.d, HUES.indexOf(t.hue)); }
+  let guard = 0;
+  while (stack.length && guard++ < 400) {
+    const hue = stack.pop(), d0 = stack.pop(), i0 = stack.pop();
+    let x = i0 % GW, y = (i0 / GW) | 0, d = d0, h = hue;
+    const sx = x, sy = y;
+    let ex = x, ey = y, end = 0; // end: 0 centre of the last tile, 1 its near edge
+    let segStartX = sx, segStartY = sy;
+    for (let n = 0; n < 40; n++) {
+      const nx = x + DX[d], ny = y + DY[d];
+      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) { ex = x; ey = y; end = 2; break; }
+      const ni = ny * GW + nx, key = (ni * 4 + d) * 4 + h;
+      if (seen[key >> 3] & (1 << (key & 7))) { ex = nx; ey = ny; end = 0; break; } // light going round in a loop
+      seen[key >> 3] |= 1 << (key & 7);
+      const g = R.ground[ni], th = R.thing[ni], oc = occ[ni];
+      let stop = false;
+      if (g === T_WALL || g === T_IN || g === T_OUT) stop = true;
+      else if ((g === T_GATE || g === T_LOCK) && !open[ni]) stop = true;
+      else if (oc === 1) stop = true;
+      if (stop) { ex = nx; ey = ny; end = 1; break; }
+      if (oc >= 2) { // a mirror turns the beam a quarter turn
+        const o = (S.mo >> (oc - 2)) & 1;
+        segs.push(segStartX, segStartY, nx, ny, 0, h);
+        d = o === 0 ? [1, 0, 3, 2][d] : [3, 2, 1, 0][d];
+        segStartX = nx; segStartY = ny; x = nx; y = ny;
+        continue;
+      }
+      if (th) {
+        if (th.k === 'filter') { segs.push(segStartX, segStartY, nx, ny, 0, h); h = HUES.indexOf(th.hue); segStartX = nx; segStartY = ny; x = nx; y = ny; continue; }
+        if (th.k === 'prism') {
+          segs.push(segStartX, segStartY, nx, ny, 0, h);
+          stack.push(ni, (d + 1) % 4, h, ni, (d + 3) % 4, h);
+          x = -1; break;
+        }
+        if (th.k === 'recv') { if (!th.hue || HUES.indexOf(th.hue) === h) lit[th.n] = 1; ex = nx; ey = ny; end = 0; break; }
+        if (th.k === 'brazier') { burn.push(th.n); ex = nx; ey = ny; end = 1; break; }
+        ex = nx; ey = ny; end = 1; break; // crystals, levers and the guardian stop it
+      }
+      x = nx; y = ny;
+    }
+    if (x === -1) continue;
+    segs.push(segStartX, segStartY, ex, ey, end, h);
+  }
+  return out;
+}
+
+// Everything that follows from a state: which switches are on, which gates are open, where the light goes.
+// Gates and bridges never close on anything standing in them.
+function derive(R, S, D) {
+  if (!D) D = { occ: new Uint8Array(GN), open: new Uint8Array(GN), on: [], srcOn: [], segs: [], lit: new Uint8Array(R.recv.length), burn: [], seen: new Uint8Array(GN * 2), exit: false };
+  const occ = occupancy(R, S, D.occ), open = D.open;
+  const srcOn = D.srcOn, on = D.on;
+  srcOn.length = R.src.length; on.length = R.chans;
+  for (let pass = 0; pass < 8; pass++) {
+    for (let j = 0; j < R.src.length; j++) {
+      const s = R.src[j];
+      if (s.k === 'plate') srcOn[j] = S.p === s.i || occ[s.i] ? 1 : 0;
+      else if (s.k === 'lever') srcOn[j] = (S.lv >> s.ref) & 1;
+      else if (s.k === 'brazier') srcOn[j] = (S.br >> s.ref) & 1;
+      else srcOn[j] = pass ? D.lit[s.ref] : 0;
+    }
+    for (let c = 0; c < R.chans; c++) {
+      let all = 1;
+      for (const j of R.chSrc[c]) if (!srcOn[j]) all = 0;
+      on[c] = all;
+    }
+    open.fill(0);
+    for (const g of R.gate) open[g.i] = (g.inv ? !on[g.ch] : on[g.ch]) || S.p === g.i || occ[g.i] ? 1 : 0;
+    for (const b of R.bridge) open[b.i] = on[b.ch] || S.p === b.i || occ[b.i] ? 1 : 0;
+    for (let j = 0; j < R.lock.length; j++) open[R.lock[j].i] = (S.dk >> j) & 1;
+    const before = pass ? D.lit.join('') : '';
+    traceBeams(R, S, occ, open, D);
+    if (pass && D.lit.join('') === before) break;
+  }
+  D.exit = R.guard ? !!S.aw : R.exitCh < 0 || R.exitCh >= R.chans || !!on[R.exitCh];
+  return D;
+}
+// After a move: braziers caught by a beam light up (which can switch more things on), and the guardian wakes
+// once all its crystals glow. Returns the derived picture of the settled state.
+function settle(R, S, D) {
+  for (let n = 0; n < 6; n++) {
+    D = derive(R, S, D);
+    let more = false;
+    for (const j of D.burn) if (!((S.br >> j) & 1)) { S.br |= 1 << j; more = true; }
+    if (R.guard && !S.aw && D.on[R.guard.ch]) { S.aw = 1; more = true; }
+    if (!more) break;
+  }
+  return D;
+}
+
+// Things you can use from the next tile: mirrors, levers and braziers that are not lit yet
+function usable(R, S, i, occ) {
+  if (occ[i] >= 2) return true;
+  const t = R.thing[i];
+  return !!t && (t.k === 'lever' || (t.k === 'brazier' && !((S.br >> t.n) & 1)));
+}
+// Use works on the thing you face, or else on the first usable thing beside you (up, right, down, left)
+function useTarget(R, S, occ) {
+  const x = S.p % GW, y = (S.p / GW) | 0;
+  const at = d => { const nx = x + DX[d], ny = y + DY[d]; return nx < 0 || ny < 0 || nx >= GW || ny >= GH ? -1 : ny * GW + nx; };
+  const f = at(S.f);
+  if (f >= 0 && usable(R, S, f, occ)) return f;
+  for (let d = 0; d < 4; d++) { const i = at(d); if (i >= 0 && usable(R, S, i, occ)) return i; }
+  return -1;
+}
+// Can a block or a pushed mirror move onto tile i?
+function roomFor(R, i, D) {
+  const g = R.ground[i];
+  if (R.thing[i] || D.occ[i]) return false;
+  if (g === T_FLOOR || g === T_PLATE) return true;
+  return (g === T_GATE || g === T_BRIDGE || g === T_LOCK) && !!D.open[i];
+}
+
+// One action: 'U' 'R' 'D' 'L' walk (or push, or face something solid), 'E' use. S changes in place;
+// D is derive(R, S) from before the action. solved: the way on is open for good.
+// Returns { ev, at (the tile used or pushed), to (where a push went), key, unlock }.
+function act(R, S, D, tok, solved) {
+  const res = { ev: EV.NONE, at: -1, to: -1, key: -1, unlock: -1 };
+  if (tok === 'E' || tok === 'Q') {
+    const i = useTarget(R, S, D.occ);
+    if (i < 0) return res;
+    const x = S.p % GW, y = (S.p / GW) | 0, tx = i % GW, ty = (i / GW) | 0;
+    S.f = tx > x ? 1 : tx < x ? 3 : ty > y ? 2 : 0;
+    res.at = i;
+    const oc = D.occ[i], t = R.thing[i];
+    if (oc >= 2) { S.mo ^= 1 << (oc - 2); res.ev = EV.TURN; }
+    else if (t.k === 'lever') { S.lv ^= 1 << t.n; res.ev = EV.LEVER; }
+    else { S.br |= 1 << t.n; res.ev = EV.BRAZIER; }
+    return res;
+  }
+  const d = DIRS.indexOf(tok);
+  if (d < 0) return res;
+  S.f = d;
+  const x = S.p % GW + DX[d], y = ((S.p / GW) | 0) + DY[d];
+  if (x < 0 || y < 0 || x >= GW || y >= GH) return res;
+  const i = y * GW + x, g = R.ground[i];
+  if (g === T_OUT) { if (solved || D.exit) { S.p = i; res.ev = EV.EXIT; } return res; }
+  if (g === T_IN) { res.ev = EV.BACK; return res; }
+  if (R.thing[i] || g === T_WALL || g === T_WATER) return res;
+  const oc = D.occ[i];
+  if (oc === 1 || (oc >= 2 && R.mir[oc - 2].push)) { // push
+    if ((g === T_GATE || g === T_BRIDGE || g === T_LOCK) && !D.open[i]) return res;
+    const bx = x + DX[d], by = y + DY[d];
+    if (bx < 0 || by < 0 || bx >= GW || by >= GH) return res;
+    const b = by * GW + bx;
+    if (!roomFor(R, b, D) || b === S.p) return res;
+    if (oc === 1) S.b[S.b.indexOf(i)] = b; else S.mi[oc - 2] = b;
+    S.p = i; res.ev = EV.PUSH; res.at = i; res.to = b;
+    return res;
+  }
+  if (oc >= 2) return res; // a fixed mirror: you just face it
+  if (g === T_GATE || g === T_BRIDGE) { if (!D.open[i]) return res; }
+  else if (g === T_LOCK) {
+    const j = R.lockAt[i];
+    if (!((S.dk >> j) & 1)) {
+      if (keysHeld(R, S, R.lock[j].hue) <= 0) return res;
+      S.dk |= 1 << j; res.unlock = j;
+    }
+  }
+  S.p = i; res.ev = EV.WALK;
+  const k = R.keyAt[i];
+  if (k >= 0 && !((S.kt >> k) & 1)) { S.kt |= 1 << k; res.key = k; }
+  return res;
+}
+
+// A short text for a state, the same for states that play the same: facing only matters when two or more
+// usable things are beside you. full: always include the facing.
+function stateKey(R, S, full) {
+  let f = S.f;
+  if (!full && R) {
+    const x = S.p % GW, y = (S.p / GW) | 0;
+    let n = 0;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DX[d], ny = y + DY[d];
+      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+      const i = ny * GW + nx;
+      if (S.mi.indexOf(i) >= 0) n++;
+      else { const t = R.thing[i]; if (t && (t.k === 'lever' || (t.k === 'brazier' && !((S.br >> t.n) & 1)))) n++; }
+    }
+    if (n < 2) f = 0;
+  }
+  const b = S.b.length > 1 ? S.b.slice().sort((a, c) => a - c) : S.b;
+  return String.fromCharCode(S.p + 32, f + 32, S.mo + 32, S.lv + 32, S.br + 32, S.kt + 32, S.dk + 32, S.aw + 32) +
+    String.fromCharCode.apply(null, b.map(v => v + 32)) + '|' + String.fromCharCode.apply(null, S.mi.map(v => v + 32));
+}
+
+// The shortest way from S to the way on (or to a state in goals), by trying every move in turn.
+// Returns the moves as a string ('URDLE'), or null when none is found within limit states.
+function solveRoom(R, S0, limit, goals, solved) {
+  const start = copyState(S0);
+  const seen = new Map(), states = [start], from = [-1], how = [''];
+  seen.set(stateKey(R, start), 0);
+  const D = derive(R, start);
+  let Dn = null;
+  const back = n => { let s = ''; for (; from[n] >= 0; n = from[n]) s = how[n] + s; return s; };
+  if (goals && goals.has(stateKey(R, start))) return '';
+  for (let q = 0; q < states.length; q++) {
+    if (states.length > limit) return null;
+    const S = states[q];
+    derive(R, S, D);
+    for (const tok of 'URDLE') {
+      const N = copyState(S);
+      const r = act(R, N, D, tok, !!solved);
+      if (r.ev === EV.NONE || r.ev === EV.BACK) continue;
+      if (r.ev === EV.EXIT) return back(q) + tok;
+      Dn = settle(R, N, Dn);
+      const k = stateKey(R, N);
+      if (seen.has(k)) continue;
+      seen.set(k, states.length); states.push(N); from.push(q); how.push(tok);
+      if (goals && goals.has(k)) return back(states.length - 1);
+    }
+  }
+  return null;
+}
+
+// ============================================================
+// 3. The temples and their rooms
+// ============================================================
+// Each room is drawn as text (see the legend above). sol is a way through, found by a solver: the hint
+// follows it, and par (a star) is a little more than its length. x gives some tiles a colour or a switch group.
+const TEMPLES = [
+  {
+    id: 'sunrise', name: 'Sunrise Steps', guardian: 'Dawnstone',
+    rooms: [
+      { id: 's1', name: 'Morning Hall', sol: 'RRDDUURRRRRRRRRRR', par: 21, tip: "Walk with {move}. Pick up the key, then walk into its door.", mx: 0, my: 1, map: String.raw`
+###############
+#.....##......#
+#.#.#.##.#.#..#
+I.....K.......O
+#.#.#.##.#.#..#
+#..k..##.....*#
+#.....##......#
+###############` },
+      { id: 's2', name: 'Heavy Stone', sol: 'URRURDDRRRRRRRRRR', par: 21, tip: "Push the block onto the plate. The gate stays open while it's held.", mx: 1, my: 1, exitCh: -1, map: String.raw`
+###############
+#.....#.......#
+#.B...#.......#
+I.....G.......O
+#..._.#.......#
+#.....#.......#
+#.....#.......#
+###############` },
+      { id: 's3', name: 'Two Plates', sol: 'DRRURRULLRDDURRRRRRRRRR', par: 29, tip: "Two plates, two blocks. Stuck? {undo} takes a move back.", mx: 2, my: 1, exitCh: -1, map: String.raw`
+###############
+#.....#.......#
+#._.B.#.......#
+I.....G.......O
+#.B...#...*...#
+#..._.#.......#
+#.....#.......#
+###############` },
+      { id: 's4', name: 'First Sunbeam', sol: 'RRRRRDUUUU', par: 13, tip: "Blocks stop light. Let the sunbeam reach the eye crystal.", mx: 3, my: 1, map: String.raw`
+######O########
+#.............#
+#.............#
+I.............#
+#>....B.....R.#
+#.............#
+#.............#
+###############` },
+      { id: 's5', name: 'The Turning Glass', sol: 'UUUULLLEDDLLLL', par: 18, tip: "Stand next to the mirror and turn it with {use}.", mx: 3, my: 0, map: String.raw`
+###############
+#...\.......R.#
+#.............#
+#.............#
+O.............#
+#...^.........#
+#.............#
+#######I#######` },
+      { id: 's6', name: 'Round the Corner', sol: 'UULLEDDDELLLLLLLLEULLL', par: 28, tip: "Turn each mirror to guide the light round the corner.", mx: 2, my: 0, map: String.raw`
+###############
+#>........./..#
+#.............#
+#..R..........#
+O.............I
+#........*....#
+#../.......\..#
+###############` },
+      { id: 's7', name: 'Stone and Sun', sol: 'LEDLLLULDUULLLDLLLLL', par: 25, tip: "The plate holds the gate open for the light, too.", mx: 1, my: 0, x: { '6,2': 'ch1', '8,5': 'ch1' }, map: String.raw`
+###############
+#.....#.......#
+#.R...G...../.#
+O.....#.......I
+#.....#..B....#
+#.....#._.....#
+#...........^.#
+###############` },
+      { id: 's8', name: 'Dawnstone Wakes', sol: 'LLLDLLDLDRRUUURRRDDEUULLDLLLLLLLEUUURRRU', par: 50, tip: "Wake Dawnstone: light both eye crystals at once.", mx: 0, my: 0, x: { '12,4': 'ch1', '10,6': 'ch1' }, map: String.raw`
+######O########
+#.R....SS...R.#
+#......SS.....#
+#.............I
+#>\........#G##
+#.*.....B..#..#
+#........._#/<#
+###############` },
+    ],
+  },
+  {
+    id: 'mirror', name: 'Mirror Halls', guardian: 'Glimmerface',
+    rooms: [
+      { id: 'm1', name: 'Sliding Glass', sol: 'UURRRRRDDLDRRREDDLD', par: 24, tip: "Some mirrors can be pushed. Slide this one into the beam.", mx: 0, my: 0, map: String.raw`
+###############
+#............*#
+#.....p.......#
+I.............#
+#>............#
+#.............#
+#........R....#
+#######O#######` },
+      { id: 'm2', name: 'Lever Hall', sol: 'DDDDDLLUUUULLERRDDRRURRRRRRR', par: 35, tip: "Levers flip gates: one opens as the other closes.", mx: 0, my: 1, x: { '2,2': 'ch1', '6,4': 'ch1', '6,6': 'ch1' }, map: String.raw`
+#######I#######
+#.....#.......#
+#.L...#.......#
+#.....#.......O
+#>....G.....R.#
+#.....#.......#
+#.....g.......#
+###############` },
+      { id: 'm3', name: 'Crossing Beams', sol: 'URRRRERRRRDRULUEUU', par: 23, tip: "Two sunbeams, two eyes.", mx: 1, my: 1, map: String.raw`
+#########O#####
+#.............#
+#.R../....\.R.#
+#.............#
+I.........B...#
+#.............#
+#....^....^...#
+###############` },
+      { id: 'm4', name: 'Mirror Push', sol: 'LLURULLEULURURRRRRRRRDRDDR', par: 33, tip: "Push the mirrors into a line so the light climbs the wall.", mx: 1, my: 0, map: String.raw`
+###############
+#............R#
+#..p....#.....#
+#.......#..*..#
+#>......#.....O
+#....q..#.....#
+#.......#.....#
+#######I#######` },
+      { id: 'm5', name: 'The Sleepy Eye', sol: 'RRRRDRUUDDDDRD', par: 18, tip: "This eye keeps the gate shut. Block its light!", mx: 2, my: 0, exitCh: -1, x: { '12,1': 'ch1', '6,5': 'ch1' }, map: String.raw`
+###############
+#>..........R.#
+#.............#
+I....B........#
+#.............#
+######g########
+#..*..........#
+#######O#######` },
+      { id: 'm6', name: 'Hall of Mirrors', sol: 'LDLLEDDEURRRRRRRERDERR', par: 28, tip: "Turn the mirrors to weave the light through the hall.", mx: 2, my: 1, map: String.raw`
+#######I#######
+#.............#
+#..\...\...\.R#
+#.............#
+#>.\...\...\..O
+#.............#
+#.............#
+###############` },
+      { id: 'm7', name: 'Locked Light', sol: 'URRRRDERDRDLLEURRRRRRRRDDLRUULULLLUUU', par: 46, tip: "Light the eye to open the key's room.", mx: 3, my: 1, exitCh: -1, x: { '13,3': 'ch1', '13,5': 'ch1' }, map: String.raw`
+#########O#####
+#.......#.#...#
+#.......#K#...#
+I...\........R#
+#.....q.......#
+#>.........##G#
+#.*........#k.#
+###############` },
+      { id: 'm8', name: 'Glimmerface Wakes', sol: 'URRRRURDLLLLLLLLLULDUUURURERRU', par: 38, tip: "Wake Glimmerface: both eyes must glow.", mx: 3, my: 0, x: { '12,3': 'ch1', '4,2': 'ch1' }, map: String.raw`
+######O########
+#.R....SS...R.#
+#...L..SS.....#
+##.#########G##
+#.............#
+#...p.....q...#
+#>...........<#
+#######I#######` },
+    ],
+  },
+  {
+    id: 'moon', name: 'Moon Pools', guardian: 'Moonmoss',
+    rooms: [
+      { id: 'p1', name: 'Night Pool', sol: 'RERRRRRRRRRRDEUERR', par: 23, tip: "It's dark! Light the braziers with {use} to see, and to open the way.", mx: 0, my: 1, dark: true, map: String.raw`
+###############
+#....~~~~~....#
+#.Y..~~~~~..Y.#
+I.............O
+#....~~~~~....#
+#.*..~~~~~..Y.#
+#.............#
+###############` },
+      { id: 'p2', name: 'Lever Bridge', sol: 'URERRRDRRRURRRRDLLLLLLLDDDRRRRRRRRR', par: 44, tip: "Pull the lever to raise the bridge.", mx: 1, my: 1, exitCh: -1, x: { '2,1': 'ch1', '6,3': 'ch1', '7,3': 'ch1' }, map: String.raw`
+###############
+#.L...~~......#
+#.....~~....k.#
+I.....==......#
+#.....~~......#
+#####K#########
+#.............O
+###############` },
+      { id: 'p3', name: 'Fire from Afar', sol: 'RRRRDRRERRURRRRR', par: 20, tip: "Sunlight lights braziers too, even far across the water.", mx: 2, my: 1, dark: true, x: { '2,2': 'free' }, map: String.raw`
+###############
+#.....~~~.....#
+#.Y...~Y~.....#
+I.....~~~.....O
+#.............#
+#>.....\......#
+#.........*...#
+###############` },
+      { id: 'p4', name: 'Plate Bridge', sol: 'RDRRRURDURRRRUUULLLLU', par: 26, tip: "Bridges rise while their plate is held.", mx: 3, my: 1, dark: true, exitCh: -1, x: { '12,5': 'free' }, map: String.raw`
+######O########
+#.............#
+#~~~~~~~~~=~~~#
+#~~~~~~~~~=~~~#
+I.............#
+#..B........Y.#
+#....._.......#
+###############` },
+      { id: 'p5', name: 'Far Fire First', sol: 'UURRREEDLLLLLLLLLUUL', par: 25, tip: "The far brazier first, then the eye.", mx: 3, my: 0, dark: true, map: String.raw`
+###############
+#.........*...#
+#.~~~~~.......#
+O.~~Y~~.../.R.#
+#.~~~~~...B...#
+#.............#
+#.........^...#
+#######I#######` },
+      { id: 'p6', name: 'Two Bridges', sol: 'LLUEDLLLDLULLLLLLL', par: 23, tip: "One bridge by lever, one by plate.", mx: 2, my: 0, dark: true, x: { '11,1': 'ch1', '9,3': 'ch1', '4,3': 'ch2', '7,2': 'ch2', '7,5': 'free' }, map: String.raw`
+###############
+#...~....~.L..#
+#...~.._.~....#
+O...=....=..B.I
+#...~....~....#
+#...~..Y.~....#
+#...~....~....#
+###############` },
+      { id: 'p7', name: 'Lantern Lock', sol: 'DLLLEULLUULLLLLLDDDDLL', par: 28, tip: "A lit brazier can open a gate.", mx: 1, my: 0, dark: true, exitCh: -1, x: { '6,2': 'ch1', '10,2': 'ch1' }, map: String.raw`
+###############
+#.....#..~~~..#
+#.k...G..~Y~..#
+#.....#..~~~..#
+##K####.......I
+#.....#.......#
+O.*...#.>.\...#
+###############` },
+      { id: 'p8', name: 'Moonmoss Wakes', sol: 'ULULLELLLLDLDRRRRRRURRDLLLLLLLLLLURURRUUUU', par: 53, tip: "Wake Moonmoss: both braziers and the eye.", mx: 0, my: 0, dark: true, x: { '7,4': 'ch1', '10,5': 'ch1' }, map: String.raw`
+######O########
+#~~~~~.SS~~~~~#
+#~Y~~~.SS~~~Y~#
+#~~~~~...~~~~~#
+#..R...G.....<#
+#.....p...L...#
+#>............I
+###############` },
+    ],
+  },
+  {
+    id: 'prism', name: 'Prism Garden', guardian: 'Petalrock',
+    rooms: [
+      { id: 'g1', name: 'Split Light', sol: 'RRRRDERDRRRRRDD', par: 19, tip: "Prisms split light in two.", mx: 0, my: 0, map: String.raw`
+###############
+#...v..R......#
+#.............#
+I.............#
+#.../..+......#
+#.............#
+#......R......#
+###########O###` },
+      { id: 'g2', name: 'Red Glass', sol: 'DDLLLDLLLERRRDRRRRRDR', par: 26, tip: "Coloured glass tints the light. A red eye needs red light.", mx: 0, my: 1, x: { '1,4': 'ch1', '7,2': 'ch1', '12,4': 'red', '9,4': 'red' }, map: String.raw`
+###########I###
+#...v..#*#....#
+#......#G#....#
+#.............#
+#R../....F..R.#
+#.............#
+#.............O
+###############` },
+      { id: 'g3', name: 'Two Colours', sol: 'RRERRRRRRRRELUUULU', par: 23, tip: "Red to red, blue to blue.", mx: 1, my: 1, x: { '3,2': 'red', '3,3': 'red', '11,2': 'blue', '11,3': 'blue' }, map: String.raw`
+#########O#####
+#.............#
+#..R.......R..#
+#..F.......F..#
+I.............#
+#../...+...\..#
+#......^......#
+###############` },
+      { id: 'g4', name: 'Prism Push', sol: 'ULDLUERRRRRRRDRURUEURR', par: 28, tip: "Push both mirrors to catch the split light.", mx: 1, my: 0, map: String.raw`
+###############
+#..R.......R..#
+#.............#
+#.............O
+#......+......#
+#...p.....q...#
+#......^......#
+#####I#########` },
+      { id: 'g5', name: 'Shade the Eye', sol: 'RRRRRRDRULURDDLLLLLLDDD', par: 29, tip: "Shade the sleepy eye, light the other.", mx: 2, my: 0, x: { '9,1': 'ch1', '2,5': 'ch1' }, map: String.raw`
+###############
+#........R....#
+#.............#
+I....B...+...<#
+#.............#
+##g######.....#
+#..*.#...R....#
+##O############` },
+      { id: 'g6', name: 'Colour Key', sol: 'DDLDDEUEUULLLLRRRRRRRRRDDEDDRRR', par: 39, tip: "Blue opens the key's room, red opens the way on.", mx: 2, my: 1, x: { '1,5': 'blue ch1', '4,5': 'blue', '5,2': 'ch1', '12,1': 'red', '12,2': 'red' }, map: String.raw`
+#######I#######
+#....#......R.#
+#.k..G......F.#
+#....#........#
+######.\.+..\.#
+#R..F..\....###
+#........^..K.O
+###############` },
+      { id: 'g7', name: 'Rainbow Walk', sol: 'REURRRRRRRRRDDLDRELEUUULLUULLU', par: 38, tip: "Three colours, three eyes.", mx: 3, my: 1, x: { '2,1': 'red', '2,2': 'red', '9,1': 'blue', '9,2': 'blue', '12,1': 'green', '12,2': 'green' }, map: String.raw`
+######O########
+#.R......R..R.#
+#.F......F..F.#
+#.............#
+I..........q..#
+#./...+..+....#
+#.....^../..*.#
+###############` },
+      { id: 'g8', name: 'Petalrock Wakes', sol: 'LLEUURRRRRRRRDULLDDELUULLUUEUU', par: 38, tip: "Wake Petalrock: red, green and blue.", mx: 3, my: 0, x: { '10,1': 'blue', '10,3': 'blue', '2,2': 'red', '2,3': 'red', '7,3': 'green', '7,5': 'green', '12,5': 'ch1', '5,2': 'ch1' }, map: String.raw`
+######O########
+#......SS.R..*#
+#.R..L.SS.....#
+#.F....R..F...#
+#.............#
+#......F..+BG<#
+#>\.....q.\...#
+#####I#########` },
+    ],
+  },
+  {
+    id: 'summit', name: 'Starlight Summit', guardian: 'Starcrown',
+    rooms: [
+      { id: 'z1', name: 'Starlit Steps', sol: 'URRURDDUURRRRRDRERDDDDUUURRR', par: 35, tip: "A block, a mirror and a key.", mx: 0, my: 1, exitCh: -1, x: { '6,1': 'ch1', '4,4': 'ch1', '10,4': 'ch2', '11,5': 'ch2' }, map: String.raw`
+###############
+#>....G.../..##
+#.B...#......##
+I.....#......KO
+#..._.#...R..##
+#.....#..##G###
+#.*...#..#.k.##
+###############` },
+      { id: 'z2', name: 'River Prism', sol: 'RRDDRLUURRRRRRRRRRR', par: 24, tip: "One beam, two jobs: the eye and the brazier.", mx: 1, my: 1, dark: true, x: { '6,3': 'ch1', '10,4': 'ch1' }, map: String.raw`
+###############
+#.....~.......#
+#.....~.......#
+I.....=.......O
+#R.B+.~...Y...#
+#...B.~.......#
+#...^.~.......#
+###############` },
+      { id: 'z3', name: 'Colours at Night', sol: 'URRURRREDDDRERURRRRRR', par: 26, tip: "Glass first, then the prism.", mx: 2, my: 1, dark: true, x: { '2,1': 'free', '2,6': 'free', '5,3': 'red', '12,1': 'red', '10,5': 'blue', '12,5': 'blue' }, map: String.raw`
+###############
+#.Y....\....R.#
+#.............#
+I..>.F.+......O
+#.............#
+#....../..F.R.#
+#.Y...........#
+###############` },
+      { id: 'z4', name: 'Two Mirrors Up', sol: 'UUURDLDRRRLDLDRRRERUURRRREUULU', par: 38, tip: "Two mirrors lift the light; a block holds the gate.", mx: 3, my: 1, x: { '8,3': 'ch1', '7,5': 'ch1' }, map: String.raw`
+#########O#####
+#.......#.....#
+#.p.....#..R..#
+#.......G..\..#
+I..B....#....*#
+#......_#.....#
+#>...q..#.....#
+###############` },
+      { id: 'z5', name: 'Sleepy Twins', sol: 'UUUULLLLLLDLDRRRRREDDLLLLLLL', par: 35, tip: "Two sleepy eyes, one mirror.", mx: 3, my: 0, x: { '1,1': 'ch1', '13,1': 'ch2', '2,6': 'ch1', '4,6': 'ch2' }, map: String.raw`
+###############
+#R......+....R#
+#.............#
+#..q..........#
+#............R#
+#######.......#
+O.g.g...^.....#
+#########I#####` },
+      { id: 'z6', name: 'Night Garden', sol: 'DLLLUELDLLULLLERRDDLLLLLUEL', par: 34, tip: "Three braziers in the night garden.", mx: 2, my: 0, dark: true, x: { '2,6': 'ch1', '3,6': 'ch1', '4,6': 'ch1', '9,6': 'ch1' }, map: String.raw`
+###############
+#~~~~~...~~~~~#
+#~~Y~~.*.~~Y~~#
+#~~~~~...~~~~~#
+#~~/....+..\..I
+O.Y~~~...B....#
+#.===...^_....#
+###############` },
+      { id: 'z7', name: 'Two Keys', sol: 'DLLLLEUUULULLLLLULLRRDRRRRRRRRURRDLLLLDDDLLLLLLLLL', par: 63, tip: "The gold key opens the gold door. The blue key, the blue one.", mx: 1, my: 0, dark: true, exitCh: -1, x: { '4,2': 'ch1', '8,1': 'ch1', '12,4': 'free' }, map: String.raw`
+###############
+#k..#...R.#..c#
+#...G.....K...#
+#####...B.#####
+#...#.......Y.#
+O...C.........I
+#...#>..\.....#
+###############` },
+      { id: 'z8', name: 'Starcrown Wakes', sol: 'LLELLLLLDDLLULERRRDRRREUUUULU', par: 36, tip: "Wake Starcrown: every colour and the far brazier.", mx: 0, my: 0, x: { '2,1': 'red', '2,2': 'red', '11,1': 'blue', '11,2': 'blue', '1,5': 'green', '3,5': 'green', '7,5': 'ch1', '4,3': 'ch1' }, map: String.raw`
+########O######
+#.R...SS...R.*#
+#.F...SS..vF..#
+#..._.........I
+#./.B..+...\~~#
+#R.F...G.q..~Y#
+#......^.....~#
+###############` },
+    ],
+  },
+];
+
+
+// ============================================================
+// Helpers
+// ============================================================
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const ease = t => t * t * (3 - 2 * t);
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mixHex(a, b, t) {
+  const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16);
+  const ch = s => Math.round(((A >> s) & 255) * (1 - t) + ((B >> s) & 255) * t);
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
+function hash(n) { // a steady random number in 0..1 for each whole number (stone speckles)
+  n = Math.imul(n ^ 0x5bd1e995, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); n ^= n >>> 16;
+  return (n >>> 0) / 4294967296;
+}
+const tileOf = i => ({ x: i % GW, y: (i / GW) | 0 });
+// Where tile x, y is on screen. The outer wall is thinner than the tiles inside it.
+const colX = x => (x <= 0 ? GX0 : GX0 + BW + (x - 1) * TS);
+const rowY = y => (y <= 0 ? GY0 : GY0 + BW + (y - 1) * TS);
+const colW = x => (x <= 0 || x >= GW - 1 ? BW : TS);
+const rowH = y => (y <= 0 || y >= GH - 1 ? BW : TS);
+const cx = x => colX(x) + colW(x) / 2;      // centre of a tile (x may be a fraction while something slides)
+const cy = y => rowY(y) + rowH(y) / 2;
+function fx(x) { const a = Math.floor(x), t = x - a; return t ? lerp(cx(a), cx(a + 1), t) : cx(a); }
+function fy(y) { const a = Math.floor(y), t = y - a; return t ? lerp(cy(a), cy(a + 1), t) : cy(a); }
+function tileAt(px, py) { // the tile under a point on screen, or -1
+  if (px < GX0 || py < GY0 || px >= GX0 + GW_PX || py >= GY0 + GH_PX) return -1;
+  const x = px < GX0 + BW ? 0 : px >= GX0 + BW + 13 * TS ? GW - 1 : 1 + Math.floor((px - GX0 - BW) / TS);
+  const y = py < GY0 + BW ? 0 : py >= GY0 + BW + 6 * TS ? GH - 1 : 1 + Math.floor((py - GY0 - BW) / TS);
+  return y * GW + x;
+}
+
+// ============================================================
+// The temples, room by room. sol: a shortest way through, found by the tests' solver (the hints follow it);
+// par: moves for the room's star.
+// ============================================================
+const ROOM_LIST = [];
+TEMPLES.forEach((T, t) => T.rooms.forEach((d, r) => { d.t = t; d.r = r; d.R = null; d.path = null; ROOM_LIST.push(d); }));
+const roomDef = (t, r) => TEMPLES[t].rooms[r];
+function getRoom(t, r) { const d = roomDef(t, r); return d.R || (d.R = parseRoom(d)); }
+const isGuardian = (t, r) => r === TEMPLES[t].rooms.length - 1;
+
+// ============================================================
+// Saving: each player's progress (the player picked on the game list, else Guest)
+// ============================================================
+const PLAYER = zuzuPlayer();
+const SAVE_KEY = KEY + 'save.' + PLAYER;
+function loadProg() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { p = null; }
+  if (!p || typeof p !== 'object') p = {};
+  for (const k of ['solved', 'gems', 'stars']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
+  if (!Array.isArray(p.last)) p.last = [];
+  p.t = clamp(Number(p.t) || 0, 0, TEMPLES.length - 1);
+  p.ex = clamp(Number(p.ex) || 0, 0, EXPLORERS.length - 1);
+  return p;
+}
+let prog = loadProg();
+function saveProg() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(prog)); } catch (e) { /* storage blocked: progress lasts until the tab closes */ } }
+const solved = (t, r) => !!prog.solved[roomDef(t, r).id];
+const templeDone = t => solved(t, TEMPLES[t].rooms.length - 1);
+const unlocked = t => t === 0 || templeDone(t - 1);
+const reachable = (t, r) => r === 0 || solved(t, r - 1) || solved(t, r);
+function templeCount(t) {
+  const T = TEMPLES[t];
+  let rooms = 0, gems = 0, gemsAll = 0, stars = 0;
+  for (const d of T.rooms) {
+    if (prog.solved[d.id]) rooms++;
+    if (prog.stars[d.id]) stars++;
+    const n = (d.map.match(/\*/g) || []).length;
+    gemsAll += n;
+    for (let j = 0; j < n; j++) if (prog.gems[d.id + ':' + j]) gems++;
+  }
+  return { rooms, roomsAll: T.rooms.length, gems, gemsAll, stars };
+}
+// The room to start in when you enter a temple: where you were, else the first one not solved yet
+function startRoom(t) {
+  const last = prog.last[t];
+  if (typeof last === 'number' && last >= 0 && last < TEMPLES[t].rooms.length && reachable(t, last)) return last;
+  const n = TEMPLES[t].rooms.length;
+  for (let r = 0; r < n; r++) if (!solved(t, r)) return r;
+  return 0;
+}
+
+// ============================================================
+// Canvas and the cached pictures
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;
+const art = { title: null, glow: null, light: null, zz: null, rooms: new Map() };
+function layer(w, h, scale = rs) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w * scale)); c.height = Math.max(1, Math.ceil(h * scale));
+  const g = c.getContext('2d');
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  return { c, g };
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  const dpr = window.devicePixelRatio || 1;
+  rs = clamp(s * dpr, 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.title = null; art.rooms.clear(); // redrawn at the new size when next needed
+}
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function starPath(g, x, y, r1, r2, n = 5) {
+  g.beginPath();
+  for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + (i * Math.PI) / n, r = i % 2 ? r2 : r1; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  g.closePath();
+}
+function gemPath(g, x, y, s) {
+  g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 0.8, y - s * 0.25); g.lineTo(x, y + s); g.lineTo(x - s * 0.8, y - s * 0.25); g.closePath();
+}
+// Soft round lights, drawn once: a warm glow for the lantern and braziers, and a white one that cuts holes in the dark
+function glowSprite() {
+  if (art.glow) return art.glow;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,196,110,0.55)'); gr.addColorStop(0.35, 'rgba(255,170,80,0.22)'); gr.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return (art.glow = c);
+}
+function lightSprite() {
+  if (art.light) return art.light;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return (art.light = c);
+}
+
+// ============================================================
+// Sound: tiny synth, no audio files
+// ============================================================
+const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // C major pentatonic
+const HUE_NOTE = { gold: 659.25, red: 523.25, blue: 783.99, green: 880 };
+const Sfx = {
+  ctx: null, master: null, noiseBuf: null, muted: load(KEY + 'muted', '0') === '1', last: {}, amb: null, ambOn: false, hum: null, step: 0,
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 2);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0, attack = 0.012) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, freq, delay = 0, attack = 0.005, freq2) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t);
+    if (freq2) f.frequency.exponentialRampToValueAtTime(freq2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.5) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.22, delay);
+  },
+  walk() { if (this.ok('walk', 0.06)) { this.step ^= 1; this.noise(0.05, 0.022, this.step ? 900 : 700, 0, 0.004); this.tone(this.step ? 190 : 170, 140, 0.05, 'sine', 0.02, 0, 0.004); } },
+  bump() { if (this.ok('bump', 0.18)) this.tone(150, 110, 0.09, 'sine', 0.05, 0, 0.004); },
+  push() { if (this.ok('push', 0.06)) { this.noise(0.18, 0.06, 520, 0, 0.01, 260); this.tone(110, 80, 0.16, 'triangle', 0.05, 0, 0.01); } },
+  turn() { if (this.ok('turn', 0.05)) { this.tone(1400, 1800, 0.12, 'sine', 0.035, 0, 0.004); this.tone(2100, 2100, 0.2, 'sine', 0.018, 0.04); this.noise(0.1, 0.02, 4000, 0, 0.01, 1500); } },
+  lever() { if (this.ok('lever', 0.1)) { this.tone(240, 140, 0.12, 'triangle', 0.07, 0, 0.003); this.noise(0.05, 0.05, 2400, 0.02); } },
+  flame() { if (this.ok('flame', 0.1)) { this.noise(0.45, 0.07, 400, 0, 0.04, 2600); this.tone(220, 330, 0.3, 'sine', 0.025, 0.05); } },
+  key() { if (this.ok('key', 0.1)) [1046.5, 1318.51, 1567.98].forEach((f, i) => this.bell(f, 0.045, i * 0.06, 0.35)); },
+  unlock() { if (this.ok('unlock', 0.1)) { this.tone(330, 220, 0.1, 'triangle', 0.07, 0, 0.003); [659.25, 987.77].forEach((f, i) => this.bell(f, 0.05, 0.08 + i * 0.08, 0.4)); } },
+  gem() { if (this.ok('gem', 0.1)) [1046.5, 1318.51, 1567.98, 2093].forEach((f, i) => this.bell(f, 0.05, i * 0.055, 0.5)); },
+  crystal(hue) { if (this.ok('crystal', 0.05)) { const f = HUE_NOTE[hue] || 659.25; this.bell(f, 0.06, 0, 1.1); this.bell(f * 1.5, 0.03, 0.06, 0.9); } },
+  plate(on) { if (this.ok('plate', 0.06)) this.tone(on ? 300 : 240, on ? 220 : 180, 0.1, 'triangle', 0.05, 0, 0.004); },
+  gate(open) {
+    if (!this.ok('gate', 0.08)) return;
+    this.noise(0.3, 0.04, open ? 1200 : 800, 0, 0.03, open ? 300 : 200);
+    this.bell(open ? 587.33 : 493.88, 0.035, 0.05, 0.5); this.bell(open ? 880 : 392, 0.03, 0.13, 0.5);
+  },
+  door() { if (this.ok('door', 0.3)) [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.bell(f, 0.045, i * 0.09, 0.9)); },
+  undo() { if (this.ok('undo', 0.04)) this.tone(700, 420, 0.1, 'sine', 0.04, 0, 0.005); },
+  restart() { if (this.ok('restart', 0.2)) { this.tone(900, 300, 0.3, 'sine', 0.04); this.noise(0.25, 0.02, 2000, 0, 0.02, 400); } },
+  hint() { if (this.ok('hint', 0.2)) [880, 1174.66, 1567.98].forEach((f, i) => this.tone(f, f, 0.25, 'sine', 0.03, i * 0.07)); },
+  nothing() { if (this.ok('nothing', 0.15)) this.tone(400, 380, 0.06, 'sine', 0.025, 0, 0.004); },
+  yawn() {
+    if (!this.ok('yawn', 1)) return;
+    const c = this.ctx, t = c.currentTime;
+    try {
+      const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+      o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.setValueAtTime(600, t);
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(230, t + 0.5); o.frequency.exponentialRampToValueAtTime(110, t + 1.3);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1.5);
+    } catch (e) { /* no yawn */ }
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((n, i) => this.bell(n, 0.05, 1.4 + i * 0.11, 1));
+  },
+  fanfare() { if (this.ok('fanfare', 1)) [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.51].forEach((f, i) => this.bell(f, 0.05, i * 0.13, 1.1)); },
+  star() { if (this.ok('star', 0.3)) [1318.51, 1567.98, 2093].forEach((f, i) => this.bell(f, 0.04, 0.25 + i * 0.07, 0.5)); },
+  tick() { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select() { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip() { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  // A soft temple hush while you explore, and a crystal hum that grows with the eye crystals glowing
+  ambience(on, lit) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const c = this.ctx, t = c.currentTime;
+    try {
+      if (!this.amb && on) {
+        const s = c.createBufferSource(), bp = c.createBiquadFilter(), g1 = c.createGain(), out = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true;
+        bp.type = 'bandpass'; bp.frequency.setValueAtTime(420, t); bp.Q.value = 0.8;
+        g1.gain.setValueAtTime(0.014, t);
+        s.connect(bp); bp.connect(g1); g1.connect(out);
+        for (const fr of [98, 146.83, 196]) {
+          const o = c.createOscillator(), og = c.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(fr, t); og.gain.setValueAtTime(0.009, t);
+          o.connect(og); og.connect(out); o.start(t);
+        }
+        out.gain.setValueAtTime(0.0001, t);
+        out.connect(this.master);
+        s.start(t);
+        this.amb = out;
+        const h = c.createOscillator(), h2 = c.createOscillator(), hg = c.createGain();
+        h.type = 'sine'; h.frequency.setValueAtTime(392, t); h2.type = 'sine'; h2.frequency.setValueAtTime(587.33, t);
+        hg.gain.setValueAtTime(0.0001, t);
+        h.connect(hg); h2.connect(hg); hg.connect(this.master); h.start(t); h2.start(t);
+        this.hum = hg;
+      }
+      if (!this.amb) return;
+      if (on !== this.ambOn) { this.ambOn = on; this.amb.gain.setTargetAtTime(on ? 1 : 0.0001, t, on ? 0.8 : 0.2); }
+      const hv = on ? Math.min(0.012, lit * 0.004) : 0;
+      if (Math.abs(hv - (this.humV || 0)) > 1e-4) { this.humV = hv; this.hum.gain.setTargetAtTime(Math.max(0.0001, hv), t, 0.5); }
+    } catch (e) { /* no ambience: fine */ }
+  },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+    save(KEY + 'muted', this.muted ? '1' : '0');
+  },
+};
+
+// ============================================================
+// Input: controllers + keyboard + mouse + touch merged into one state
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const KEY_DIR = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
+// On-screen buttons, at least 44 CSS pixels on a 6-inch phone held sideways
+const PAUSE_BTN = { x: W - 70, y: 9, w: 62, h: 62 };
+const SOUND_BTN = { x: W - 138, y: 9, w: 62, h: 62 };
+const RESTART_BTN = { x: W - 214, y: 8, w: 66, h: 64 };
+const UNDO_BTN = { x: W - 286, y: 8, w: 66, h: 64 };
+const HINT_BTN = { x: W - 358, y: 8, w: 66, h: 64 };
+const SWIPE_PX = 24;                         // how far (CSS pixels) a finger moves before it counts as a step
+function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
+const PLAY_BTNS = () => [PAUSE_BTN, SOUND_BTN, RESTART_BTN, UNDO_BTN, HINT_BTN];
+function onButton(p) { return PLAY_BTNS().some(b => inRect(p, padRect(b, 4))); }
+const Input = {
+  keys: new Set(), pressed: new Set(), navKeys: new Set(), dirKeys: [],
+  mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
+  ptr: [],                 // presses this frame: { x, y, touch, right }
+  taps: [],                // quick touch taps that ended this frame (not swipes): { x, y }
+  swipes: [],              // touch swipes this frame: directions 0..3
+  gest: new Map(),         // fingers on the screen: id -> { ax, ay, x, y, t, moved, btn }
+  pads: [], padState: new Map(), pad: null, padIndex: null,
+  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  pause: false, menu: false, mute: false, select: false, back: false, use: false, alt: false,
+  undo: false, hint: false, restart: false, prev: false, next: false,
+  navUp: false, navDown: false, navLeft: false, navRight: false,
+  moves: [],               // direction presses this frame, in order (0 up, 1 right, 2 down, 3 left)
+  held: -1,                // the direction held down right now, or -1
+  escMenu: false,          // Esc came from R2 (always the menu), not from a keyboard
+
+  init() {
+    addEventListener('keydown', e => {
+      const code = e.code || '';
+      if (code === 'Space' || code.indexOf('Arrow') === 0 || code === 'Backspace') e.preventDefault();
+      if (!e.repeat) {
+        this.pressed.add(code);
+        if (code === 'Escape' && e.isTrusted === false) this.escMenu = true;
+        if (KEY_DIR[code] !== undefined) {
+          this.moves.push(KEY_DIR[code]);
+          this.dirKeys = this.dirKeys.filter(c => c !== code); this.dirKeys.push(code);
+        }
+      }
+      if (NAV_CODES.has(code)) this.navKeys.add(code);
+      this.keys.add(code);
+      if (!(e.isTrusted === false && code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
+      Sfx.init();
+    });
+    addEventListener('keyup', e => { this.keys.delete(e.code); this.dirKeys = this.dirKeys.filter(c => c !== e.code); });
+    addEventListener('blur', () => { this.keys.clear(); this.dirKeys.length = 0; this.gest.clear(); });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    // Mouse, on the canvas: left click to walk, choose and press buttons, right click to undo
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) return;
+      e.preventDefault();
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      this.device = 'mouse';
+      this.ptr.push({ x: p.x, y: p.y, touch: false, right: e.button === 2 });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.moved = true;
+      if (e.button === 0) this.mouse.clicked = true;
+      Sfx.init();
+    });
+    addEventListener('pointermove', e => {
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.pointerType === 'mouse') {
+        if (this.device === 'kb' && Math.abs(p.x - this.mouse.x) + Math.abs(p.y - this.mouse.y) < 4) return;
+        if (this.device !== 'pad' || Math.abs(p.x - this.mouse.x) + Math.abs(p.y - this.mouse.y) > 4) this.device = 'mouse';
+        this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.moved = true;
+        return;
+      }
+      const g = this.gest.get(e.pointerId);
+      if (!g || g.btn || g.st !== state) return; // a finger that pressed a menu item doesn't walk once the menu closes
+      const dx = e.clientX - g.ax, dy = e.clientY - g.ay;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
+      const d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 3 : 1) : (dy < 0 ? 0 : 2);
+      if (d !== g.dir) this.swipes.push(d); // one step per swipe (or turn of the finger) ...
+      g.dir = d; g.ax = e.clientX; g.ay = e.clientY; g.moved = true; // ... and keeping the finger down keeps walking
+    });
+    // Touch and pen, on the whole window so thumbs on the black bars beside the game still count
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (e.cancelable) e.preventDefault();
+      this.device = 'touch';
+      const p = { x: 0, y: 0 };
+      if (!this.toWorld(e, p)) return;
+      if (e.isPrimary && this.gest.size) this.gest.clear(); // a lost pointerup
+      const btn = state === 'play' && onButton(p);
+      this.gest.set(e.pointerId, { ax: e.clientX, ay: e.clientY, x: p.x, y: p.y, t: time, moved: false, btn, dir: -1, st: state });
+      this.ptr.push({ x: p.x, y: p.y, touch: true, right: false });
+      this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
+      Sfx.init(); // Android Chrome unlocks audio on a touch
+    }, { passive: false });
+    const up = e => {
+      if (e.pointerType === 'mouse') return;
+      const g = this.gest.get(e.pointerId);
+      if (g && !g.moved && !g.btn && g.st === state && e.type === 'pointerup' && time - g.t < 0.6) this.taps.push({ x: g.x, y: g.y });
+      this.gest.delete(e.pointerId);
+      Sfx.init(); // some browsers only unlock audio when the finger lifts
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    addEventListener('contextmenu', e => { if (this.device === 'touch') e.preventDefault(); });
+    addEventListener('gamepadconnected', e => { this.padIndex = e.gamepad.index; this.device = 'pad'; showToast('Controller connected'); });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      this.padState.delete(e.gamepad.index);
+      showToast('Controller disconnected');
+      onFocusLost();
+    });
+  },
+
+  toWorld(e, out) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  readPads() {
+    const out = this.pads;
+    out.length = 0;
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    if (!pads) return out;
+    for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) out.push(p); }
+    out.sort((a, b) => a.index - b.index);
+    return out;
+  },
+
+  poll(dt) {
+    const P = this.pressed, K = this.navKeys;
+    let pause = P.has('Escape') || P.has('KeyP'), mute = P.has('KeyM');
+    let select = P.has('Enter') || P.has('Space') || P.has('NumpadEnter');
+    let back = P.has('Escape') || P.has('Backspace');
+    let use = P.has('Space') || P.has('KeyE') || P.has('Enter') || P.has('NumpadEnter'), alt = P.has('KeyQ');
+    let undo = P.has('KeyZ') || P.has('KeyU') || P.has('Backspace'), hint = P.has('KeyH'), restart = P.has('KeyR');
+    let prev = P.has('PageUp'), next = P.has('PageDown');
+    let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
+    let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
+    let menu = this.escMenu;
+    let held = -1;
+    for (let i = this.dirKeys.length - 1; i >= 0; i--) if (this.keys.has(this.dirKeys[i])) { held = KEY_DIR[this.dirKeys[i]]; break; }
+    this.gest.forEach(g => { if (g.dir >= 0 && g.st === state) held = g.dir; }); // a finger held down after a swipe
+
+    const pads = this.readPads();
+    for (const pad of pads) {
+      let st = this.padState.get(pad.index);
+      if (!st || st.id !== pad.id) {
+        st = { id: pad.id, pad, prev: [], dir: 0, hold: 0 };
+        this.padState.set(pad.index, st);
+      }
+      st.pad = pad;
+      const prevB = st.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // First frame with this pad: buttons already held (e.g. A from the game picker) are not new presses.
+      const fresh = !prevB.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prevB[i] = on(i);
+      const tap = i => on(i) && !prevB[i];
+      if (tap(0)) { select = true; use = true; }      // A: use, and choose in menus
+      if (tap(1)) { back = true; undo = true; }       // B: undo, and back in menus
+      if (tap(2)) hint = true;                        // X: hint
+      if (tap(3)) restart = true;                     // Y: restart the room
+      if (tap(4)) { alt = true; prev = true; }        // LB / RB: turn a mirror the other way, or step through temples
+      if (tap(5)) { alt = true; next = true; }
+      if (tap(9)) { pause = true; menu = true; }      // Start: the menu
+      if (tap(8)) mute = true;                        // Back / Select: sound
+      // D-pad or left stick: one step per push, repeating while held
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
+      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      let step = 0;
+      if (fresh) { st.dir = dir; st.hold = 0; }
+      else if (dir !== st.dir) { st.dir = dir; st.hold = 0; step = dir; }
+      else if (dir) { st.hold += dt; if (st.hold > 0.35) { st.hold = 0.22; step = dir; } }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+      // Play: a new push is one step, and holding it keeps walking (a direction already held when the controller
+      // first shows up waits until it is let go)
+      if (fresh) st.guardDir = dir; else if (dir !== st.guardDir) st.guardDir = 0;
+      const d4 = [-1, 0, 2, 3, 1][dir];
+      if (dir && !st.guardDir && dir !== st.lastMove) this.moves.push(d4);
+      st.lastMove = dir;
+      if (dir && !st.guardDir) held = d4;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prevB[i]) any = true; prevB[i] = v; }
+      if (any || Math.abs(ax) > 0.5 || Math.abs(ay) > 0.5) { this.device = 'pad'; this.padIndex = pad.index; }
+      if (any) Sfx.init();
+    }
+    for (const k of [...this.padState.keys()]) if (!pads.some(p => p.index === k)) this.padState.delete(k);
+    this.pad = pads.find(p => p.index === this.padIndex) || pads[0] || null;
+
+    this.pause = pause; this.menu = menu; this.mute = mute; this.select = select; this.back = back;
+    this.use = use; this.alt = alt; this.undo = undo; this.hint = hint; this.restart = restart; this.prev = prev; this.next = next;
+    this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
+    this.held = held;
+  },
+
+  endFrame() {
+    this.pressed.clear(); this.navKeys.clear(); this.ptr.length = 0; this.taps.length = 0; this.swipes.length = 0;
+    this.moves.length = 0; this.escMenu = false;
+    this.mouse.clicked = false; this.mouse.moved = false;
+  },
+};
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() {
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+function rumble(strong, weak, ms) {
+  if (Input.device !== 'pad') return;
+  for (const st of Input.padState.values()) {
+    const p = st.pad;
+    if (!p || !p.vibrationActuator) continue;
+    try { const r = p.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (r && r.catch) r.catch(() => {}); } catch (e) { /* no rumble */ }
+  }
+}
+// The words for each control on the device in use, for tips and hints
+function keyName(what) {
+  const N = padNames(), dev = usingPad() ? 'pad' : Input.device;
+  const T = {
+    use: { pad: N.a, kb: 'Space', mouse: 'a click', touch: 'a tap' },
+    undo: { pad: N.b, kb: 'Z', mouse: 'Undo', touch: 'Undo' },
+    move: { pad: 'the D-pad', kb: 'the arrow keys', mouse: 'a click on a tile', touch: 'a tap or a swipe' },
+  };
+  return (T[what] && (T[what][dev] || T[what].kb)) || '';
+}
+
+
+// ============================================================
+// Game state
+// ============================================================
+let state = 'title', stateT = 0, time = 0;
+let menuSel = 0;
+const menuRects = [];
+const toast = { text: '', t: 0 };
+function showToast(text, t = 2.2) { toast.text = text; toast.t = t; }
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+const explorer = () => EXPLORERS[prog.ex] || EXPLORERS[0];
+function cycleExplorer(d) { prog.ex = (prog.ex + d + EXPLORERS.length) % EXPLORERS.length; saveProg(); }
+
+// A view of one room: its rules (R), its state (S), what is drawn (shown) and where things are on screen.
+// The game uses one (G); the title screen's backdrop uses another.
+function newView() {
+  return {
+    t: 0, r: 0, def: null, R: null, S: null, D: null, shown: null, pal: PALS.sunrise,
+    vp: { x: 0, y: 0 }, vb: [], vm: [], ang: [], angT: [], walkT: 0, face: 1,
+    lit: 0, flame: [],
+  };
+}
+const G = newView();
+Object.assign(G, {
+  hist: [], queue: [], auto: [], holdT: 0, idleT: 0, pendingShow: false,
+  hint: null, tip: { text: '', t: 0 }, fade: null, wake: -1, wakeT: 0, solvedNow: false, from: 'in',
+  stepped: 0, roomT: 0,
+});
+const mem = new Map();            // rooms visited this session: id -> their state, so walking back finds them as you left them
+
+// What the drawing shows: copied from the rules when a move has finished sliding, so light changes as things arrive
+function snapShown(V) {
+  const D = V.D;
+  return { segs: D.segs.slice(), lit: Uint8Array.from(D.lit), on: D.on.slice(), srcOn: D.srcOn.slice(), open: Uint8Array.from(D.open), exit: D.exit, br: V.S.br, aw: V.S.aw };
+}
+function snapView(V) {
+  const S = V.S, a = tileOf(S.p);
+  V.vp.x = a.x; V.vp.y = a.y; V.face = S.f;
+  V.vb = S.b.map(i => tileOf(i)); V.vm = S.mi.map(i => tileOf(i));
+  V.ang = V.R.mir.map((m, j) => (((S.mo >> j) & 1) ? 1 : -1) * Math.PI / 4);
+  V.angT = V.ang.slice();
+  V.shown = snapShown(V);
+}
+function loadView(V, t, r, S) {
+  V.t = t; V.r = r; V.def = roomDef(t, r); V.R = getRoom(t, r); V.pal = PALS[TEMPLES[t].id];
+  V.S = S || freshState(V.R); V.D = settle(V.R, V.S); snapView(V);
+}
+// A solved room, as it looks once solved: its way through replayed (all but the last step out of the door)
+function solvedLook(def) {
+  const R = getRoom(def.t, def.r), S = freshState(R);
+  let D = settle(R, S);
+  for (let i = 0; i < def.sol.length - 1; i++) { const res = act(R, S, D, def.sol[i], true); if (res.ev === EV.EXIT || res.ev === EV.BACK) break; D = settle(R, S, D); }
+  return S;
+}
+// Is a tile free for the explorer to appear on?
+function freeFor(R, S, i) { const D = derive(R, S); return !D.occ[i] && R.ground[i] !== T_WALL && !R.thing[i]; }
+
+// ------------------------------------------------------------
+// Rooms: coming in, going out
+// ------------------------------------------------------------
+// from: 'in' (through the room's first door), 'out' (back from the next room) or 'map' (travelling from the map)
+function enterRoom(t, r, from) {
+  const def = roomDef(t, r), R = getRoom(t, r), m = mem.get(def.id);
+  let S = m ? copyState(m) : prog.solved[def.id] ? solvedLook(def) : freshState(R);
+  const place = from === 'out' ? R.outStart : R.start, face = from === 'out' ? R.outF : R.startF;
+  if (!freeFor(R, S, place)) S = freshState(R);
+  S.p = place; S.f = face;
+  loadView(G, t, r, S);
+  G.hist = []; G.queue.length = 0; G.auto.length = 0; G.hint = null; G.from = from; G.wake = S.aw ? 99 : -1; G.wakeT = 0;
+  G.solvedNow = !!prog.solved[def.id]; G.pendingShow = false; G.roomT = 0; G.stepped = 0;
+  G.tip = { text: prog.solved[def.id] ? '' : def.tip, t: prog.solved[def.id] ? 0 : CFG.tipT };
+  prog.t = t; prog.last[t] = r; saveProg();
+  if (state !== 'play') setState('play');
+}
+function enterTemple(t) {
+  if (!unlocked(t)) return;
+  mem.clear();
+  enterRoom(t, startRoom(t), 'in');
+  G.fade = { t: 0, phase: 'in', then: null };
+  G.banner = { text: TEMPLES[t].name, sub: `${G.r + 1} / ${TEMPLES[t].rooms.length}  ·  ${G.def.name}`, t: 0 };
+}
+// Walk out through a door: dir +1 the way on, -1 back the way you came
+function leaveRoom(dir) {
+  mem.set(G.def.id, copyState(G.S));
+  G.queue.length = 0; G.auto.length = 0;
+  G.fade = { t: 0, phase: 'out', then: () => {
+    const t = G.t, n = TEMPLES[t].rooms.length;
+    if (dir > 0) {
+      if (G.r + 1 < n) enterRoom(t, G.r + 1, 'in');
+      else { templeComplete(t); return; }
+    } else if (G.r > 0) enterRoom(t, G.r - 1, 'out');
+    else { toTemples(t); return; }
+    G.banner = { text: G.def.name, sub: `${TEMPLES[t].name}  ·  ${G.r + 1} / ${n}`, t: 0 };
+  } };
+}
+// The room's way on opened and you walked through it: it stays solved, and counts once on the leaderboard
+function roomSolved() {
+  const id = G.def.id, first = !prog.solved[id];
+  prog.solved[id] = 1;
+  const star = G.def.par && G.hist.length <= G.def.par && !prog.stars[id];
+  if (star) prog.stars[id] = 1;
+  saveProg();
+  if (first) zuzuScore(1);
+  if (star) { Sfx.star(); showToast(`★ Star for ${G.def.name}: ${G.hist.length} moves (par ${G.def.par})`, 2.6); }
+  else if (first) showToast(`${G.def.name}: solved!`, 1.6);
+}
+function templeComplete(t) {
+  complete = Object.assign({ t, allDone: TEMPLES.every((T, i) => templeDone(i)) }, templeCount(t));
+  setState('complete');
+  Sfx.fanfare();
+  fireworks(W / 2, 150);
+}
+let complete = null;
+function toTemples(t) { selT = clamp(t === undefined ? prog.t : t, 0, TEMPLES.length - 1); setState('temples'); templeRow = 0; }
+let selT = 0, templeRow = 0;
+
+// ------------------------------------------------------------
+// Moves, undo and restart
+// ------------------------------------------------------------
+const isSolved = () => G.solvedNow;
+function busy() {
+  if (G.fade) return true;
+  const S = G.S, a = tileOf(S.p);
+  if (G.vp.x !== a.x || G.vp.y !== a.y) return true;
+  for (let j = 0; j < S.b.length; j++) { const b = tileOf(S.b[j]); if (G.vb[j].x !== b.x || G.vb[j].y !== b.y) return true; }
+  for (let j = 0; j < S.mi.length; j++) { const b = tileOf(S.mi[j]); if (G.vm[j].x !== b.x || G.vm[j].y !== b.y) return true; }
+  for (let j = 0; j < G.ang.length; j++) if (G.ang[j] !== G.angT[j]) return true;
+  return false;
+}
+// One action from any device. tok: 'U' 'R' 'D' 'L' (walk or push), 'E' (use) or 'Q' (use, turning the other way).
+// face: for a click or tap on something next to you, the direction to face first.
+function doAction(tok, face) {
+  const R = G.R, S = G.S;
+  if (face !== undefined) S.f = face;
+  const before = copyState(S), oldMo = S.mo;
+  const res = act(R, S, G.D, tok, isSolved());
+  G.face = S.f;
+  if (res.ev === EV.NONE) {
+    if (tok === 'E' || tok === 'Q') Sfx.nothing(); else Sfx.bump();
+    G.auto.length = 0;
+    return res;
+  }
+  if (res.ev === EV.BACK) { // out through the door you came in by
+    S.p = R.inI;
+    Sfx.walk(); leaveRoom(-1);
+    return res;
+  }
+  G.hist.push(before);
+  G.D = settle(R, S, G.D);
+  G.hint = null; G.pendingShow = true; G.stepped++;
+  if (G.tip.t > 1.2 && G.stepped > 2) G.tip.t = 1.2;
+  switch (res.ev) {
+    case EV.WALK: case EV.EXIT: Sfx.walk(); G.walkT = 0; break;
+    case EV.PUSH: Sfx.push(); rumble(0.25, 0.2, 70); break;
+    case EV.TURN: {
+      const j = (oldMo ^ S.mo).toString(2).length - 1;
+      G.angT[j] += (tok === 'Q' ? -1 : 1) * Math.PI / 2;
+      Sfx.turn(); break;
+    }
+    case EV.LEVER: Sfx.lever(); rumble(0.2, 0.3, 60); break;
+    case EV.BRAZIER: Sfx.flame(); { const p = tileOf(res.at); sparks(cx(p.x), cy(p.y) - 8, 14, ['#ffcf6a', '#ff8a3c', '#fff1c4'], 140); } break;
+  }
+  if (res.key >= 0) { Sfx.key(); const k = tileOf(R.key[res.key].i); sparks(cx(k.x), cy(k.y), 12, [HUE_COL[R.key[res.key].hue], '#ffffff'], 150); }
+  if (res.unlock >= 0) Sfx.unlock();
+  // Gems: found for good the moment you step on one
+  const gi = R.gem.indexOf(S.p);
+  if (gi >= 0 && !prog.gems[G.def.id + ':' + gi]) {
+    prog.gems[G.def.id + ':' + gi] = 1; saveProg();
+    Sfx.gem(); const g = tileOf(S.p);
+    sparks(cx(g.x), cy(g.y), 18, ['#7cf0ff', '#ff8ad8', '#ffffff', '#ffe27a'], 170);
+    const c = templeCount(G.t);
+    showToast(`◆ Gem found!  ${c.gems} / ${c.gemsAll} in ${TEMPLES[G.t].name}`);
+  }
+  if (S.aw && !before.aw) { G.wake = 0; G.wakeT = 0; }
+  if (res.ev === EV.EXIT) { roomSolved(); G.exiting = true; }
+  return res;
+}
+function undo() {
+  if (!G.hist.length) { Sfx.nothing(); showToast(G.stepped ? 'Back at the start of the room' : 'Nothing to undo yet', 1.4); return; }
+  const prev = G.hist.pop(), S = G.S;
+  for (let j = 0; j < G.R.mir.length; j++) if (((prev.mo ^ S.mo) >> j) & 1) G.angT[j] -= Math.PI / 2;
+  G.S = prev; G.D = settle(G.R, G.S, G.D);
+  if (G.wake >= 0 && !prev.aw) G.wake = -1;
+  G.face = prev.f; G.hint = null; G.auto.length = 0; G.queue.length = 0; G.pendingShow = true;
+  Sfx.undo();
+}
+function restartRoom() {
+  const F = freshState(G.R), D = settle(G.R, F); // as the room starts: lit by its sunbeams
+  if (sameState(F, G.S)) { showToast('The room is already fresh', 1.4); return; }
+  G.hist.push(copyState(G.S)); // a restart can be undone too
+  G.S = F; G.D = D;
+  const keep = G.shown;
+  snapView(G); G.shown = keep; G.pendingShow = true;
+  if (!F.aw) G.wake = -1;
+  G.hint = null; G.auto.length = 0; G.queue.length = 0;
+  Sfx.restart();
+  showToast('Room restarted  ·  Undo brings it back', 1.8);
+}
+// When a move has finished sliding: show the new light, with chimes for what changed
+function applyShown() {
+  const old = G.shown, now = snapShown(G), R = G.R;
+  G.pendingShow = false;
+  if (old) {
+    for (let j = 0; j < R.recv.length; j++) if (now.lit[j] && !old.lit[j]) {
+      const p = tileOf(R.recv[j]), hue = R.thing[R.recv[j]].hue || 'gold';
+      Sfx.crystal(hue); ring(cx(p.x), cy(p.y), HUE_COL[hue], 10, 46, 0.6);
+    }
+    let opened = 0, closed = 0;
+    for (const g of R.gate) { if (now.open[g.i] && !old.open[g.i]) opened++; else if (!now.open[g.i] && old.open[g.i]) closed++; }
+    for (const b of R.bridge) { if (now.open[b.i] && !old.open[b.i]) opened++; else if (!now.open[b.i] && old.open[b.i]) closed++; }
+    if (opened) Sfx.gate(true); else if (closed) Sfx.gate(false);
+    for (const p of R.plate) { const j = R.src.findIndex(s => s.k === 'plate' && s.i === p.i); if (j >= 0 && now.srcOn[j] !== old.srcOn[j] && !opened && !closed) Sfx.plate(!!now.srcOn[j]); }
+    if (now.exit && !old.exit && !G.solvedNow) { Sfx.door(); const o = tileOf(R.outI); ring(cx(o.x), cy(o.y), CFG.color.title, 10, 70, 0.8); rumble(0.3, 0.4, 120); }
+    for (let j = 0; j < R.brazier.length; j++) if (((now.br >> j) & 1) && !((old.br >> j) & 1)) {
+      const p = tileOf(R.brazier[j].i); sparks(cx(p.x), cy(p.y) - 10, 10, ['#ffcf6a', '#ff8a3c'], 120);
+      Sfx.flame();
+    }
+  }
+  G.shown = now;
+}
+
+// ------------------------------------------------------------
+// Walking to a tile you click or tap: the shortest way on foot, without pushing anything
+// ------------------------------------------------------------
+function walkable(R, S, D, i) {
+  const g = R.ground[i];
+  if (R.thing[i] || D.occ[i] || g === T_WALL || g === T_WATER || g === T_IN) return false;
+  if (g === T_OUT) return isSolved() || D.exit;
+  if (g === T_GATE || g === T_BRIDGE) return !!D.open[i];
+  if (g === T_LOCK) { const j = R.lockAt[i]; return ((S.dk >> j) & 1) === 1 || keysHeld(R, S, R.lock[j].hue) > 0; }
+  return true;
+}
+function pathTo(target) { // moves to reach target (or to stand next to it, when it is solid), or null
+  const R = G.R, S = G.S, D = G.D;
+  const goal = new Uint8Array(GN);
+  if (walkable(R, S, D, target)) goal[target] = 1;
+  else {
+    const t = tileOf(target);
+    for (let d = 0; d < 4; d++) { const x = t.x + DX[d], y = t.y + DY[d]; if (x >= 0 && y >= 0 && x < GW && y < GH) goal[y * GW + x] = 2; }
+  }
+  const from = new Int16Array(GN).fill(-1), q = [S.p];
+  from[S.p] = S.p;
+  for (let k = 0; k < q.length; k++) {
+    const i = q[k];
+    if (goal[i] && (goal[i] === 1 || i === S.p || walkable(R, S, D, i))) {
+      let s = '';
+      for (let j = i; j !== S.p; j = from[j]) { const a = tileOf(from[j]), b = tileOf(j); s = DIRS[b.x > a.x ? 1 : b.x < a.x ? 3 : b.y > a.y ? 2 : 0] + s; }
+      return s;
+    }
+    const a = tileOf(i);
+    if (R.ground[i] === T_OUT) continue;
+    for (let d = 0; d < 4; d++) {
+      const x = a.x + DX[d], y = a.y + DY[d];
+      if (x < 0 || y < 0 || x >= GW || y >= GH) continue;
+      const j = y * GW + x;
+      if (from[j] >= 0 || !walkable(R, S, D, j)) continue;
+      from[j] = i; q.push(j);
+    }
+  }
+  return null;
+}
+// A click or tap on tile i during play
+function tapTile(i) {
+  const R = G.R, S = G.S, D = G.D;
+  if (i < 0) return;
+  G.auto.length = 0;
+  const p = tileOf(S.p), t = tileOf(i), dx = t.x - p.x, dy = t.y - p.y, dist = Math.abs(dx) + Math.abs(dy);
+  if (dist === 0) { if (useTarget(R, S, D.occ) >= 0) G.queue.push({ tok: 'E' }); return; }
+  const dir = dx > 0 ? 1 : dx < 0 ? 3 : dy > 0 ? 2 : 0;
+  if (dist === 1) { // next to you: use it, or step (or push) that way
+    if (usable(R, S, i, D.occ)) G.queue.push({ tok: 'E', face: dir });
+    else G.queue.push({ tok: DIRS[dir] });
+    return;
+  }
+  if (dist === 2 && (dx === 0 || dy === 0)) { // two away in a line, past a block or mirror: push it there
+    const mid = (p.y + DY[dir]) * GW + p.x + DX[dir];
+    if (D.occ[mid] === 1 || (D.occ[mid] >= 2 && R.mir[D.occ[mid] - 2].push)) {
+      const N = copyState(S), r = act(R, N, D, DIRS[dir], isSolved());
+      if (r.ev === EV.PUSH) { G.queue.push({ tok: DIRS[dir] }); return; }
+    }
+  }
+  const way = pathTo(i);
+  if (way === null) { Sfx.nothing(); return; }
+  for (const c of way) G.auto.push(c);
+  if (!walkable(R, S, D, i)) G.autoFace = i; else G.autoFace = -1;
+  if (!way.length && G.autoFace >= 0) { const q = tileOf(G.autoFace); S.f = q.x > p.x ? 1 : q.x < p.x ? 3 : q.y > p.y ? 2 : 0; G.face = S.f; }
+}
+
+// ------------------------------------------------------------
+// Hints: the next helpful step, from the room's own way through
+// ------------------------------------------------------------
+function solPath(def) { // each state on the room's way through, and how far along it is
+  if (def.path) return def.path;
+  const R = getRoom(def.t, def.r), S = freshState(R), keys = new Map();
+  let D = settle(R, S);
+  keys.set(stateKey(R, S), 0);
+  for (let i = 0; i < def.sol.length; i++) {
+    const res = act(R, S, D, def.sol[i], false);
+    if (res.ev === EV.EXIT) break;
+    D = settle(R, S, D);
+    keys.set(stateKey(R, S), i + 1);
+  }
+  return (def.path = keys);
+}
+// The moves from here to the way on: back onto the room's way through if you've wandered off it
+function hintMoves(R, S, def, solvedNow) {
+  const keys = solPath(def), k = stateKey(R, S);
+  if (!solvedNow && keys.has(k)) return def.sol.slice(keys.get(k));
+  const way = solveRoom(R, S, CFG.hintBudget, solvedNow ? null : keys, solvedNow);
+  if (way === null) return null;
+  const S2 = copyState(S);
+  let D = settle(R, S2);
+  for (const c of way) { act(R, S2, D, c, solvedNow); D = settle(R, S2, D); }
+  const k2 = stateKey(R, S2);
+  return way + (!solvedNow && keys.has(k2) ? def.sol.slice(keys.get(k2)) : '');
+}
+// What a hint shows: the walk to make, then the thing to do there
+function makeHint() {
+  const R = G.R, mv = hintMoves(R, G.S, G.def, isSolved());
+  Sfx.hint();
+  if (!mv) return { text: 'No way on from here: undo a few moves, or restart the room.', tiles: [], at: -1, dir: -1, t: 0 };
+  const S = copyState(G.S), tiles = [];
+  let D = settle(R, S), what = null;
+  for (const tok of mv) {
+    const res = act(R, S, D, tok, isSolved());
+    if (res.ev === EV.WALK && res.key < 0 && res.unlock < 0) { tiles.push(S.p); D = settle(R, S, D); if (tiles.length >= 40) break; continue; }
+    what = { tok, res };
+    if (res.ev === EV.EXIT || res.ev === EV.WALK) tiles.push(S.p);
+    break;
+  }
+  let text = 'Walk this way', at = -1, dir = -1;
+  if (what) {
+    const r = what.res;
+    at = r.at;
+    if (r.ev === EV.PUSH) { dir = DIRS.indexOf(what.tok); text = R.mir.some((m, j) => m.push && G.S.mi[j] === r.at) ? 'Push this mirror' : 'Push this block'; }
+    else if (r.ev === EV.TURN) text = 'Turn this mirror';
+    else if (r.ev === EV.LEVER) text = 'Pull this lever';
+    else if (r.ev === EV.BRAZIER) text = 'Light this brazier with the lantern';
+    else if (r.ev === EV.EXIT) text = 'The way on is open: walk through';
+    else if (r.key >= 0) text = 'Pick up the key';
+    else if (r.unlock >= 0) text = 'Open the door with the key';
+  }
+  return { text, tiles, at, dir, t: 0 };
+}
+
+// ============================================================
+// Effects: sparks, rings and fireworks (in screen space)
+// ============================================================
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+const parts = new Pool(160, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0 }));
+const rings = new Pool(10, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+const shells = [];
+const rand = (a, b) => a + Math.random() * (b - a);
+function sparks(x, y, n, cols, speed = 200) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.3, 0.7), max: 0.7, color: cols[i % cols.length], size: rand(2, 3.5), g: 0 });
+  }
+}
+function shell(x, y, color) {
+  for (let i = 0; i < 28; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = (i / 28) * TAU + rand(-0.08, 0.08), s = rand(90, 160);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(1.0, 1.4), max: 1.4, color: i % 5 ? color : '#ffffff', size: rand(2, 3.2), g: 60 });
+  }
+}
+function fireworks(x, y, spread = 240) {
+  const cols = [CFG.color.title, '#ff7ad9', '#5dffb0', '#6aa8ff', '#c38cff'];
+  for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 60, W - 60), y: clamp(y + rand(-60, 60), 60, H - 160), t: i * 0.3, c: cols[(i + ((Math.random() * 5) | 0)) % 5] });
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function updateFx(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    if ((s.t -= dt) <= 0) { shell(s.x, s.y, s.c); shells.splice(i, 1); }
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    if ((p.life -= dt) <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.vx *= 1 - dt * 1.5; p.vy *= 1 - dt * 1.5;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Chimes, footsteps and the crystal hum on or off.' }; }
+function titleItems() {
+  const any = ROOM_LIST.some(d => prog.solved[d.id]), t = prog.t;
+  const where = any ? `Carry on in ${TEMPLES[t].name}: ${roomDef(t, startRoom(t)).name}.` : 'Light your lantern and step into the first temple.';
+  return [
+    { id: 'play', label: any ? 'Continue' : 'Play', hint: where },
+    { id: 'temples', label: 'Temples', hint: 'Choose a temple, or play a finished one again.' },
+    { id: 'howto', label: 'How to Play', hint: 'Controls, and what everything in the temples does.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
+  ];
+}
+function pauseItems() {
+  return [
+    { id: 'resume', label: 'Resume' },
+    { id: 'hint', label: 'Hint' },
+    { id: 'restart', label: 'Restart room' },
+    { id: 'map', label: 'Temple map' },
+    { id: 'explorer', label: 'Explorer', value: explorer().name, cycle: d => cycleExplorer(d) },
+    soundItem(),
+    { id: 'leave', label: 'Leave the temple' },
+  ];
+}
+function confirmItems() { return [{ id: 'yes', label: 'Restart the room' }, { id: 'no', label: 'Keep going' }]; }
+function completeItems() {
+  const items = [];
+  if (complete && complete.t + 1 < TEMPLES.length) items.push({ id: 'next', label: `On to ${TEMPLES[complete.t + 1].name}` });
+  items.push({ id: 'temples', label: 'Choose a temple' }, { id: 'title', label: 'Main menu' });
+  return items;
+}
+// Choosing with every device. Items with a value change with ← → (or a click).
+function menuInput(items) {
+  const I = Input, m = I.mouse, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if (m.moved || m.clicked) {
+    for (let i = 0; i < n; i++) {
+      const r = menuRects[i];
+      if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
+    }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clickedItem = m.clicked && r && inRect(m, r);
+  if (it.value !== undefined) {
+    const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); return null; }
+  }
+  if (I.select || clickedItem) { Sfx.select(); return it.id; }
+  return null;
+}
+// Pressing on the pause and sound buttons (in play and in the menu)
+function topButtons() {
+  for (const p of Input.ptr) {
+    if (p.right) continue;
+    if (inRect(p, padRect(PAUSE_BTN, 4))) return 'pause';
+    if (inRect(p, padRect(SOUND_BTN, 4))) { toggleSound(); return 'sound'; }
+  }
+  return null;
+}
+function onFocusLost() { if (state === 'play' && !G.fade) pauseGame(); }
+function pauseGame() { if (state !== 'play') return; setState('paused'); Sfx.blip(); G.auto.length = 0; G.queue.length = 0; }
+function resumeGame() { state = 'play'; stateT = 0; Sfx.blip(); }
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  switch (state) {
+    case 'title': {
+      updateDemo(dt);
+      const id = menuInput(titleItems());
+      if (id === 'play') { if (!unlocked(prog.t)) prog.t = 0; enterTemple(prog.t); }
+      else if (id === 'temples') toTemples();
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      updateDemo(dt);
+      if (Input.back || Input.menu || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 2; Sfx.blip(); }
+      break;
+    case 'temples': updateDemo(dt); templesInput(); break;
+    case 'play': updatePlay(dt); break;
+    case 'paused': {
+      stepView(G, dt);
+      const b = topButtons();
+      if (b === 'pause' || (!b && (Input.pause || Input.back || Input.menu))) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'hint') { resumeGame(); G.hint = makeHint(); }
+      else if (id === 'restart') { resumeGame(); restartRoom(); }
+      else if (id === 'map') { mapSel = G.r; setState('map'); }
+      else if (id === 'leave') { mem.set(G.def.id, copyState(G.S)); toTemples(G.t); }
+      break;
+    }
+    case 'confirm': {
+      stepView(G, dt);
+      if (Input.back || Input.menu || Input.pause) { state = 'play'; Sfx.blip(); break; }
+      const id = menuInput(confirmItems());
+      if (id === 'yes') { state = 'play'; restartRoom(); }
+      else if (id === 'no') { state = 'play'; Sfx.blip(); }
+      break;
+    }
+    case 'map': stepView(G, dt); mapInput(); break;
+    case 'complete':
+      if (stateT > 0.8) {
+        const id = menuInput(completeItems());
+        if (id === 'next') enterTemple(complete.t + 1);
+        else if (id === 'temples') toTemples(complete.t);
+        else if (id === 'title' || Input.back) toTitle();
+      }
+      break;
+  }
+  Sfx.ambience(state === 'play' || state === 'paused' || state === 'confirm' || state === 'map', G.shown ? G.shown.lit.reduce((a, b) => a + b, 0) : 0);
+}
+function toTitle() { setState('title'); }
+
+// Play: inputs become actions, one at a time, each sliding into place before the next
+function updatePlay(dt) {
+  const I = Input;
+  G.roomT += dt;
+  if (G.tip.t > 0) G.tip.t -= dt;
+  if (G.banner && (G.banner.t += dt) > 2.6) G.banner = null;
+  if (G.hint) G.hint.t += dt;
+  if (G.wake >= 0 && G.wake < 99) { G.wake += dt; if (G.wake > 0.9 && G.wake - dt <= 0.9) { Sfx.yawn(); rumble(0.4, 0.5, 300); } if (G.wake > 3.2) { G.wake = 99; } else if (G.wake > 1.6 && G.wake - dt <= 1.6) fireworks(fx(tileOf(G.R.guard.i).x + 0.5), fy(tileOf(G.R.guard.i).y + 0.5), 120); }
+  stepView(G, dt);
+  if (G.fade) {
+    G.fade.t += dt;
+    if (G.fade.t >= CFG.fade) {
+      if (G.fade.phase === 'out') { const then = G.fade.then; G.fade = { t: 0, phase: 'in', then: null }; G.exiting = false; if (then) then(); }
+      else G.fade = null;
+    }
+    return;
+  }
+  // Buttons on the screen
+  let pause = I.pause || I.menu, wantUndo = I.undo, wantHint = I.hint, wantRestart = I.restart;
+  const b = topButtons();
+  if (b === 'pause') pause = true;
+  for (const p of I.ptr) {
+    if (p.right) { wantUndo = true; continue; }
+    if (inRect(p, padRect(UNDO_BTN, 3))) wantUndo = true;
+    else if (inRect(p, padRect(HINT_BTN, 3))) wantHint = true;
+    else if (inRect(p, padRect(RESTART_BTN, 3))) wantRestart = true;
+  }
+  if (pause) { pauseGame(); return; }
+  if (G.exiting) { if (!busy()) leaveRoom(1); return; } // through the door once the step has finished
+  if (wantRestart) { setState('confirm'); Sfx.blip(); return; }
+  if (wantUndo) { G.queue.length = 0; G.auto.length = 0; undoSnap(); undo(); }
+  if (wantHint) { G.hint = makeHint(); G.auto.length = 0; }
+  // Moves: keys, D-pad, stick and swipes queue up (two at most); clicks and taps walk or use
+  for (const d of I.moves) { if (G.queue.length < 2) G.queue.push({ tok: DIRS[d] }); G.auto.length = 0; }
+  for (const d of I.swipes) { if (G.queue.length < 2) G.queue.push({ tok: DIRS[d] }); G.auto.length = 0; }
+  if (I.use) { G.queue.push({ tok: 'E' }); G.auto.length = 0; }
+  else if (I.alt) { G.queue.push({ tok: 'Q' }); G.auto.length = 0; }
+  for (const p of I.ptr) if (!p.touch && !p.right && !onButton(p)) tapTile(tileAt(p.x, p.y));
+  for (const p of I.taps) if (!onButton(p)) tapTile(tileAt(p.x, p.y));
+  // Held directions repeat
+  if (I.held >= 0) G.holdT += dt; else G.holdT = 0;
+  if (busy()) return;
+  if (G.pendingShow) applyShown();
+  if (G.queue.length) { const a = G.queue.shift(); doAction(a.tok, a.face); G.holdT = 0; G.repeatAt = CFG.repeat0; return; }
+  if (I.held >= 0 && G.holdT >= (G.repeatAt || CFG.repeat0)) { doAction(DIRS[I.held]); G.repeatAt = G.holdT + CFG.repeat; return; }
+  if (G.auto.length) {
+    const c = G.auto.shift(), res = doAction(c);
+    if (res.ev === EV.NONE) G.auto.length = 0;
+    if (!G.auto.length && G.autoFace >= 0 && res.ev === EV.WALK) { const q = tileOf(G.autoFace), p = tileOf(G.S.p); G.S.f = q.x > p.x ? 1 : q.x < p.x ? 3 : q.y > p.y ? 2 : 0; G.face = G.S.f; G.autoFace = -1; }
+  }
+}
+// Undo works at once, even mid-slide: finish the slide first
+function undoSnap() {
+  const S = G.S, a = tileOf(S.p);
+  G.vp.x = a.x; G.vp.y = a.y;
+  G.vb = S.b.map(i => tileOf(i)); G.vm = S.mi.map(i => tileOf(i));
+  for (let j = 0; j < G.ang.length; j++) G.ang[j] = G.angT[j];
+}
+// Things slide to where the rules put them
+function stepView(V, dt) {
+  const S = V.S, sp = dt / CFG.moveT;
+  const go = (v, i) => {
+    const t = tileOf(i);
+    if (Math.abs(t.x - v.x) + Math.abs(t.y - v.y) > 2.5) { v.x = t.x; v.y = t.y; return; }
+    v.x = Math.abs(t.x - v.x) <= sp ? t.x : v.x + Math.sign(t.x - v.x) * sp;
+    v.y = Math.abs(t.y - v.y) <= sp ? t.y : v.y + Math.sign(t.y - v.y) * sp;
+  };
+  if (V === G && G.fade && G.fade.phase === 'in') { snapView(G); return; }
+  const moving = tileOf(S.p).x !== V.vp.x || tileOf(S.p).y !== V.vp.y;
+  go(V.vp, S.p);
+  if (moving) V.walkT += dt;
+  for (let j = 0; j < S.b.length; j++) { if (!V.vb[j]) V.vb[j] = tileOf(S.b[j]); go(V.vb[j], S.b[j]); }
+  for (let j = 0; j < S.mi.length; j++) { if (!V.vm[j]) V.vm[j] = tileOf(S.mi[j]); go(V.vm[j], S.mi[j]); }
+  const ts = (dt / CFG.turnT) * Math.PI / 2;
+  for (let j = 0; j < V.ang.length; j++) {
+    const d = V.angT[j] - V.ang[j];
+    V.ang[j] = Math.abs(d) <= ts ? V.angT[j] : V.ang[j] + Math.sign(d) * ts;
+  }
+}
+
+// The temple screen: ← → (or LB / RB) choose a temple, ↓ to the explorer and Back
+function templesInput() {
+  const I = Input, m = I.mouse;
+  if (I.back || I.menu) { setState('title'); menuSel = 1; Sfx.blip(); return; }
+  const step = d => { selT = clamp(selT + d, 0, TEMPLES.length - 1); Sfx.tick(); };
+  if (I.prev) step(-1);
+  if (I.next) step(1);
+  if (I.navUp) { templeRow = (templeRow + 2) % 3; Sfx.tick(); }
+  if (I.navDown) { templeRow = (templeRow + 1) % 3; Sfx.tick(); }
+  if (templeRow === 0 && (I.navLeft || I.navRight)) step(I.navRight ? 1 : -1);
+  if (templeRow === 1 && (I.navLeft || I.navRight)) { cycleExplorer(I.navRight ? 1 : -1); Sfx.tick(); }
+  let go = I.select ? templeRow : -1;
+  if (m.clicked) {
+    for (let t = 0; t < TEMPLES.length; t++) if (templeCards[t] && inRect(m, templeCards[t])) { templeRow = 0; if (selT === t) go = 0; else { selT = t; Sfx.tick(); } }
+    if (exRect && inRect(m, exRect)) { templeRow = 1; go = 1; }
+    if (backRect && inRect(m, backRect)) { templeRow = 2; go = 2; }
+  } else if (m.moved) {
+    if (exRect && inRect(m, exRect)) templeRow = 1;
+    else if (backRect && inRect(m, backRect)) templeRow = 2;
+  }
+  if (go === 0) {
+    if (unlocked(selT)) { Sfx.select(); enterTemple(selT); }
+    else { Sfx.nothing(); showToast(`Wake ${TEMPLES[selT - 1].guardian} in ${TEMPLES[selT - 1].name} first`); }
+  } else if (go === 1) { cycleExplorer(1); Sfx.tick(); }
+  else if (go === 2) { setState('title'); menuSel = 1; Sfx.blip(); }
+}
+const templeCards = [];
+let exRect = null, backRect = null;
+
+// The temple map (from the menu): every room you've reached; travel to any of them
+let mapSel = 0;
+const mapRects = [];
+function mapInput() {
+  const I = Input, m = I.mouse, T = TEMPLES[G.t], n = T.rooms.length;
+  if (I.back || I.menu || I.pause) { setState('paused'); menuSel = 3; Sfx.blip(); return; }
+  const here = T.rooms[mapSel];
+  const near = (dx, dy) => { // the closest room that way on the map
+    let best = -1, bd = 1e9;
+    for (let r = 0; r < n; r++) {
+      const d = T.rooms[r], ex = d.mx - here.mx, ey = d.my - here.my;
+      if (r === mapSel || (dx && Math.sign(ex) !== dx) || (dy && Math.sign(ey) !== dy)) continue;
+      const k = Math.abs(ex) + Math.abs(ey) * 1.01 + (dx ? Math.abs(ey) * 2 : Math.abs(ex) * 2);
+      if (k < bd) { bd = k; best = r; }
+    }
+    return best;
+  };
+  let mv = -1;
+  if (I.navLeft) mv = near(-1, 0); else if (I.navRight) mv = near(1, 0); else if (I.navUp) mv = near(0, -1); else if (I.navDown) mv = near(0, 1);
+  if (I.prev) mv = Math.max(0, mapSel - 1); if (I.next) mv = Math.min(n - 1, mapSel + 1);
+  if (mv >= 0 && mv !== mapSel) { mapSel = mv; Sfx.tick(); }
+  let go = I.select;
+  if (m.clicked || m.moved) for (let r = 0; r < n; r++) if (mapRects[r] && inRect(m, mapRects[r])) { if (m.clicked && r === mapSel) go = true; else if (r !== mapSel) { mapSel = r; Sfx.tick(); } }
+  if (go) {
+    if (!reachable(G.t, mapSel)) { Sfx.nothing(); showToast('Not reached yet: solve the rooms before it'); return; }
+    Sfx.select();
+    if (mapSel === G.r) { resumeGame(); return; }
+    mem.set(G.def.id, copyState(G.S));
+    enterRoom(G.t, mapSel, 'map');
+    G.fade = { t: 0, phase: 'in', then: null };
+    G.banner = { text: G.def.name, sub: `${TEMPLES[G.t].name}  ·  ${G.r + 1} / ${n}`, t: 0 };
+  }
+}
+
+// The title screen's backdrop: a finished room of the Prism Garden, glowing
+const DEMO = newView();
+function updateDemo(dt) {
+  if (!DEMO.R) {
+    const def = roomDef(3, 6), S = solvedLook(def);
+    loadView(DEMO, 3, 6, S);
+  }
+  stepView(DEMO, dt);
+}
+
+
+// ============================================================
+// Rendering helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) {
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a * 0.4; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function shadowText(s, x, y, font, color) { // dark edge so it reads over the room
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#05040f'; ctx.lineWidth = 5; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function fitFont(s, maxW, size, weight = 600) {
+  ctx.font = `${weight} ${size}px ${SANS}`;
+  const w = ctx.measureText(s).width;
+  return w <= maxW ? ctx.font : `${weight} ${Math.max(9, Math.floor((size * maxW) / w))}px ${SANS}`;
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(4,3,12,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function card(x, y, w, h, color = CFG.color.title) {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = 'rgba(10,8,26,0.95)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(color, 1.2); ctx.globalAlpha = a;
+}
+function pill(s, x, y, color, bg = 'rgba(8,6,22,0.88)', font = `600 15px ${SANS}`) {
+  ctx.font = font;
+  const w = ctx.measureText(s).width + 34;
+  rrPath(x - w / 2, y - 16, w, 32, 16); ctx.fillStyle = bg; ctx.fill();
+  ctx.globalAlpha *= 0.7; glowStroke(color, 1); ctx.globalAlpha = Math.min(1, ctx.globalAlpha / 0.7);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(s, x, y + 1, font, color);
+}
+function segEnds(segs, k) { // a beam segment's ends on screen
+  const x0 = segs[k], y0 = segs[k + 1], x1 = segs[k + 2], y1 = segs[k + 3], end = segs[k + 4];
+  const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+  let ex = cx(x1), ey = cy(y1);
+  if (end === 1) {
+    if (dx > 0) ex = colX(x1); else if (dx < 0) ex = colX(x1) + colW(x1);
+    if (dy > 0) ey = rowY(y1); else if (dy < 0) ey = rowY(y1) + rowH(y1);
+  } else if (end === 2) {
+    if (dx > 0) ex = colX(x1) + colW(x1); else if (dx < 0) ex = colX(x1);
+    if (dy > 0) ey = rowY(y1) + rowH(y1); else if (dy < 0) ey = rowY(y1);
+  }
+  return [cx(x0), cy(y0), ex, ey];
+}
+
+// ============================================================
+// Rendering: the room's stone, drawn once per room
+// ============================================================
+function roomLayer(V) {
+  const key = V.def.id;
+  let L = art.rooms.get(key);
+  if (L) return L;
+  if (art.rooms.size > 6) art.rooms.clear();
+  L = layer(W, H);
+  const g = L.g, R = V.R, P = V.pal;
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, P.sky[0]); sky.addColorStop(1, P.sky[1]);
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  for (let k = 0; k < 60; k++) { g.fillStyle = `rgba(255,240,220,${0.12 + hash(k * 5 + 1) * 0.35})`; g.fillRect(hash(k * 3 + 7) * W, hash(k * 11 + 3) * H, 1.6, 1.6); }
+  const isWall = (x, y) => x < 0 || y < 0 || x >= GW || y >= GH || R.ground[y * GW + x] === T_WALL;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x, gr = R.ground[i], X = colX(x), Y = rowY(y), w = colW(x), h = rowH(y);
+    if (gr === T_WALL) {
+      g.fillStyle = P.wall; g.fillRect(X, Y, w, h);
+      if (w === TS && h === TS) {
+        g.fillStyle = P.wallHi; g.fillRect(X + 3, Y + 3, w - 6, h * 0.42);
+        g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(X, Y + h * 0.5); g.lineTo(X + w, Y + h * 0.5); g.moveTo(X + w * (hash(i) > 0.5 ? 0.35 : 0.62), Y + h * 0.5); g.lineTo(X + w * (hash(i) > 0.5 ? 0.35 : 0.62), Y + h); g.stroke();
+      }
+    } else if (gr === T_WATER || gr === T_BRIDGE) {
+      g.fillStyle = P.water; g.fillRect(X, Y, w, h);
+      g.strokeStyle = 'rgba(120,190,255,0.22)'; g.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        const yy = Y + 14 + k * 18 + hash(i * 3 + k) * 6, xx = X + 8 + hash(i * 7 + k) * 22;
+        g.beginPath(); g.moveTo(xx, yy); g.quadraticCurveTo(xx + 8, yy - 5, xx + 16, yy); g.quadraticCurveTo(xx + 24, yy + 5, xx + 32, yy); g.stroke();
+      }
+    } else {
+      g.fillStyle = (x + y) % 2 ? P.floor : P.floor2; g.fillRect(X, Y, w, h);
+      g.strokeStyle = 'rgba(255,255,255,0.04)'; g.lineWidth = 1; g.strokeRect(X + 1.5, Y + 1.5, w - 3, h - 3);
+      for (let k = 0; k < 4; k++) { g.fillStyle = `rgba(255,255,255,${0.03 + hash(i * 13 + k) * 0.05})`; g.fillRect(X + 6 + hash(i * 17 + k) * (w - 12), Y + 6 + hash(i * 19 + k) * (h - 12), 2, 2); }
+    }
+  }
+  // Water's edge: soft banks where water meets stone
+  g.strokeStyle = 'rgba(140,210,255,0.35)'; g.lineWidth = 2; g.beginPath();
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const gr = R.ground[y * GW + x];
+    if (gr !== T_WATER && gr !== T_BRIDGE) continue;
+    const X = colX(x), Y = rowY(y), w = colW(x), h = rowH(y);
+    const wet = (a, b) => a >= 0 && b >= 0 && a < GW && b < GH && (R.ground[b * GW + a] === T_WATER || R.ground[b * GW + a] === T_BRIDGE);
+    if (!wet(x, y - 1)) { g.moveTo(X, Y + 1); g.lineTo(X + w, Y + 1); }
+    if (!wet(x, y + 1)) { g.moveTo(X, Y + h - 1); g.lineTo(X + w, Y + h - 1); }
+    if (!wet(x - 1, y)) { g.moveTo(X + 1, Y); g.lineTo(X + 1, Y + h); }
+    if (!wet(x + 1, y)) { g.moveTo(X + w - 1, Y); g.lineTo(X + w - 1, Y + h); }
+  }
+  g.stroke();
+  // The neon edge of the walls, wherever they meet the room
+  g.beginPath();
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    if (!isWall(x, y)) continue;
+    const X = colX(x), Y = rowY(y), w = colW(x), h = rowH(y);
+    const open = (a, b) => a >= 0 && b >= 0 && a < GW && b < GH && !isWall(a, b);
+    if (open(x, y - 1)) { g.moveTo(X, Y); g.lineTo(X + w, Y); }
+    if (open(x, y + 1)) { g.moveTo(X, Y + h); g.lineTo(X + w, Y + h); }
+    if (open(x - 1, y)) { g.moveTo(X, Y); g.lineTo(X, Y + h); }
+    if (open(x + 1, y)) { g.moveTo(X + w, Y); g.lineTo(X + w, Y + h); }
+  }
+  g.lineCap = 'round';
+  g.strokeStyle = hexA(P.edge, 0.18); g.lineWidth = 7; g.stroke();
+  g.strokeStyle = hexA(P.edge, 0.85); g.lineWidth = 1.8; g.stroke();
+  g.strokeStyle = hexA(P.edge, 0.35); g.lineWidth = 1.5; g.strokeRect(GX0 - 1, GY0 - 1, GW_PX + 2, GH_PX + 2);
+  art.rooms.set(key, L);
+  return L;
+}
+
+// ============================================================
+// Rendering: the pieces
+// ============================================================
+function drawBlock(x, y, P) {
+  rrPath(x - 27, y - 27, 54, 54, 9);
+  ctx.fillStyle = '#4a3c6c'; ctx.fill();
+  rrPath(x - 23, y - 25, 46, 30, 7); ctx.fillStyle = '#5f4f86'; ctx.fill();
+  rrPath(x - 27, y - 27, 54, 54, 9);
+  ctx.globalAlpha = 0.55; glowStroke(P.accent, 1.3); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(x, y - 4, 9, 0, TAU); ctx.moveTo(x - 15, y + 13); ctx.lineTo(x + 15, y + 13);
+  ctx.strokeStyle = hexA(P.accent, 0.45); ctx.lineWidth = 2; ctx.stroke();
+}
+function drawMirror(x, y, ang, push, glint, P) {
+  if (push) {
+    rrPath(x - 25, y - 25, 50, 50, 10); ctx.fillStyle = '#2c2850'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(200,220,255,0.35)'; ctx.stroke();
+    ctx.fillStyle = 'rgba(220,230,255,0.5)';
+    for (const [a, b] of [[-18, -18], [18, -18], [-18, 18], [18, 18]]) { ctx.beginPath(); ctx.arc(x + a, y + b, 2.5, 0, TAU); ctx.fill(); }
+  } else {
+    ctx.beginPath(); ctx.arc(x, y, 25, 0, TAU); ctx.fillStyle = '#272448'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(200,220,255,0.28)'; ctx.stroke();
+  }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-25, 0); ctx.lineTo(25, 0);
+  ctx.strokeStyle = 'rgba(160,220,255,0.25)'; ctx.lineWidth = 14; ctx.stroke();
+  ctx.strokeStyle = '#cfe6ff'; ctx.lineWidth = 7; ctx.stroke();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.restore();
+  if (glint) { ctx.globalCompositeOperation = 'lighter'; ctx.beginPath(); ctx.arc(x, y, 9 + Math.sin(time * 8) * 1.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+}
+function drawEmitter(x, y, d, hue) {
+  const c = HUE_COL[hue], pulse = 0.5 + Math.sin(time * 3) * 0.5;
+  ctx.beginPath(); ctx.arc(x, y, 26, 0, TAU); ctx.fillStyle = '#2a2140'; ctx.fill();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(d * Math.PI / 2);
+  ctx.beginPath(); ctx.moveTo(0, -27); ctx.lineTo(9, -14); ctx.lineTo(-9, -14); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+  ctx.restore();
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6; ctx.lineTo(x + Math.cos(a) * 15, y + Math.sin(a) * 15); }
+  ctx.closePath();
+  ctx.fillStyle = mixHex(c, '#ffffff', 0.35); ctx.fill();
+  ctx.globalAlpha = 0.6 + pulse * 0.4; glowStroke(c, 2); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+}
+function drawReceiver(x, y, hue, lit, n) {
+  const c = hue ? HUE_COL[hue] : '#fff2c8', ring = hue ? HUE_COL[hue] : CFG.color.title;
+  ctx.beginPath(); ctx.arc(x, y, 26, 0, TAU); ctx.fillStyle = '#231d3c'; ctx.fill();
+  ctx.lineWidth = hue ? 3 : 2; ctx.strokeStyle = hexA(ring, lit ? 0.9 : 0.55); ctx.stroke();
+  // the eye: an almond of crystal, closed and sleepy until light reaches it
+  ctx.beginPath(); ctx.moveTo(x - 19, y); ctx.quadraticCurveTo(x, y - (lit ? 17 : 6), x + 19, y); ctx.quadraticCurveTo(x, y + (lit ? 17 : 6), x - 19, y); ctx.closePath();
+  if (lit) {
+    ctx.fillStyle = mixHex(c, '#ffffff', 0.55); ctx.fill(); glowStroke(c, 2);
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, TAU); ctx.fillStyle = c; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fillStyle = '#1b1430'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 3, y - 3, 1.6, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+    const k = (time * 0.8 + n * 0.3) % 1;
+    ctx.beginPath(); ctx.arc(x, y, 26 + k * 10, 0, TAU); ctx.globalAlpha = (1 - k) * 0.6; ctx.lineWidth = 2; ctx.strokeStyle = c; ctx.stroke(); ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = hexA(c, 0.16); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = hexA(c, 0.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 10, y + 2); ctx.quadraticCurveTo(x, y + 7, x + 10, y + 2); ctx.strokeStyle = hexA(c, 0.8); ctx.stroke();
+  }
+}
+function drawPrism(x, y) {
+  ctx.beginPath(); ctx.arc(x, y, 25, 0, TAU); ctx.fillStyle = '#251f40'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y - 21); ctx.lineTo(x + 19, y + 13); ctx.lineTo(x - 19, y + 13); ctx.closePath();
+  const gr = ctx.createLinearGradient(x - 19, y, x + 19, y);
+  gr.addColorStop(0, '#ff7a9a'); gr.addColorStop(0.35, '#ffe27a'); gr.addColorStop(0.65, '#7dffb0'); gr.addColorStop(1, '#7cc4ff');
+  ctx.fillStyle = gr; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+  glowStroke('#ffffff', 1.6);
+  ctx.beginPath(); ctx.moveTo(x - 4, y - 12); ctx.lineTo(x - 11, y + 7); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+}
+function drawFilter(x, y, hue) {
+  const c = HUE_COL[hue];
+  rrPath(x - 24, y - 24, 48, 48, 8); ctx.fillStyle = '#1e1934'; ctx.fill();
+  rrPath(x - 18, y - 18, 36, 36, 5); ctx.fillStyle = hexA(c, 0.42); ctx.fill(); glowStroke(c, 2);
+  ctx.beginPath(); ctx.moveTo(x - 10, y + 10); ctx.lineTo(x + 6, y - 10); ctx.moveTo(x - 2, y + 12); ctx.lineTo(x + 11, y - 3);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+}
+function drawLever(x, y, on, ch) {
+  const c = CH_COL[ch] || CH_COL[0];
+  rrPath(x - 24, y + 6, 48, 16, 6); ctx.fillStyle = '#3a3058'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.stroke();
+  const a = (on ? 0.6 : -0.6) - Math.PI / 2, ex = x + Math.cos(a) * 30, ey = y + 14 + Math.sin(a) * 30;
+  ctx.beginPath(); ctx.moveTo(x, y + 14); ctx.lineTo(ex, ey); ctx.lineCap = 'round'; ctx.strokeStyle = '#c9c2e6'; ctx.lineWidth = 5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(ex, ey, 7, 0, TAU); ctx.fillStyle = on ? c : mixHex(c, '#2a2440', 0.55); ctx.fill();
+  if (on) glowStroke(c, 1.5);
+  ctx.beginPath(); ctx.arc(x, y + 14, 4, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+}
+function drawBrazier(x, y, lit, k) {
+  ctx.beginPath(); ctx.moveTo(x - 10, y + 24); ctx.lineTo(x - 5, y + 8); ctx.lineTo(x + 5, y + 8); ctx.lineTo(x + 10, y + 24); ctx.closePath(); ctx.fillStyle = '#3c3354'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 22, y - 2); ctx.quadraticCurveTo(x, y + 22, x + 22, y - 2); ctx.closePath(); ctx.fillStyle = '#4d4268'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = lit ? '#ffb45c' : 'rgba(255,200,140,0.35)'; ctx.stroke();
+  if (!lit) {
+    ctx.fillStyle = 'rgba(255,120,60,0.55)';
+    ctx.beginPath(); ctx.arc(x - 6, y + 2, 2, 0, TAU); ctx.arc(x + 5, y + 3, 1.6, 0, TAU); ctx.fill();
+    return;
+  }
+  for (let j = 0; j < 3; j++) {
+    const s = 1 - j * 0.28, wob = Math.sin(time * (7 + j) + k * 1.7 + j) * 3, h = (26 + Math.sin(time * 9 + j + k) * 4) * s;
+    ctx.beginPath(); ctx.moveTo(x - 13 * s, y); ctx.quadraticCurveTo(x - 12 * s, y - h * 0.6, x + wob, y - h); ctx.quadraticCurveTo(x + 12 * s, y - h * 0.6, x + 13 * s, y); ctx.closePath();
+    ctx.fillStyle = ['#ff7a2c', '#ffb63c', '#fff2b0'][j]; ctx.fill();
+  }
+}
+function drawKey(x, y, hue) {
+  const c = HUE_COL[hue], b = Math.sin(time * 3 + x) * 3;
+  y += b;
+  ctx.beginPath(); ctx.arc(x - 9, y, 9, 0, TAU); ctx.moveTo(x, y); ctx.lineTo(x + 20, y); ctx.moveTo(x + 13, y); ctx.lineTo(x + 13, y + 8); ctx.moveTo(x + 19, y); ctx.lineTo(x + 19, y + 6);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; glowStroke(c, 4);
+  ctx.beginPath(); ctx.arc(x - 9, y, 3.5, 0, TAU); ctx.fillStyle = '#1a1430'; ctx.fill();
+}
+function drawGem(x, y, found) {
+  const b = Math.sin(time * 2.5 + x * 0.1) * 2.5;
+  gemPath(ctx, x, y + b, 15);
+  if (found) { ctx.globalAlpha = 0.28; ctx.lineWidth = 2; ctx.strokeStyle = '#bfefff'; ctx.stroke(); ctx.globalAlpha = 1; return; }
+  const gr = ctx.createLinearGradient(x - 12, y - 15, x + 12, y + 15);
+  gr.addColorStop(0, '#9ff8ff'); gr.addColorStop(0.5, '#ff8ad8'); gr.addColorStop(1, '#7c6bff');
+  ctx.fillStyle = gr; ctx.fill(); glowStroke('#e6fbff', 1.5);
+  const k = (time * 0.7 + x * 0.01) % 1;
+  if (k < 0.25) { starPath(ctx, x + 8, y - 9 + b, 6 * (1 - k * 4), 1.5, 4); ctx.fillStyle = '#ffffff'; ctx.fill(); }
+}
+function drawPlate(x, y, on, ch) {
+  const c = CH_COL[ch] || CH_COL[0];
+  rrPath(x - 24, y - 24, 48, 48, 10); ctx.fillStyle = on ? hexA(c, 0.25) : '#262040'; ctx.fill();
+  ctx.globalAlpha = on ? 1 : 0.6; glowStroke(c, on ? 2 : 1.4); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = on ? c : hexA(c, 0.35); ctx.fill();
+}
+// Little lamps: one per switch in a group, lit while that switch is on
+function drawPips(R, sh, ch, x, y, horiz) {
+  const list = R.chSrc[ch] || [];
+  const n = list.length;
+  if (!n) return;
+  for (let k = 0; k < n; k++) {
+    const o = (k - (n - 1) / 2) * 11, px = horiz ? x + o : x, py = horiz ? y : y + o, on = sh.srcOn[list[k]];
+    ctx.beginPath(); ctx.arc(px, py, 3.6, 0, TAU);
+    ctx.fillStyle = on ? CH_COL[ch] : 'rgba(20,16,36,0.9)'; ctx.fill();
+    ctx.lineWidth = 1.2; ctx.strokeStyle = hexA(CH_COL[ch], on ? 1 : 0.6); ctx.stroke();
+  }
+}
+function wallSides(R, i) { // walls on the left and right (a passage up and down), or above and below
+  const x = i % GW, y = (i / GW) | 0;
+  const w = (a, b) => a < 0 || b < 0 || a >= GW || b >= GH || R.ground[b * GW + a] === T_WALL;
+  return { lr: w(x - 1, y) && w(x + 1, y), ud: w(x, y - 1) && w(x, y + 1) };
+}
+function drawGate(R, sh, g) {
+  const t = tileOf(g.i), x = cx(t.x), y = cy(t.y), open = sh.open[g.i], c = CH_COL[g.ch] || CH_COL[0];
+  const s = wallSides(R, g.i), across = s.lr || !s.ud; // bars run across a passage that goes up and down
+  ctx.fillStyle = '#2a2346';
+  if (across) { ctx.fillRect(colX(t.x), y - 30, 7, 60); ctx.fillRect(colX(t.x) + TS - 7, y - 30, 7, 60); }
+  else { ctx.fillRect(x - 30, rowY(t.y), 60, 7); ctx.fillRect(x - 30, rowY(t.y) + TS - 7, 60, 7); }
+  if (!open) {
+    ctx.beginPath();
+    for (let k = -1; k <= 1; k++) {
+      if (across) { ctx.moveTo(colX(t.x) + 7, y + k * 14); ctx.lineTo(colX(t.x) + TS - 7, y + k * 14); }
+      else { ctx.moveTo(x + k * 14, rowY(t.y) + 7); ctx.lineTo(x + k * 14, rowY(t.y) + TS - 7); }
+    }
+    ctx.lineCap = 'round'; ctx.globalAlpha = 0.8 + Math.sin(time * 4 + g.i) * 0.2; glowStroke(c, 3); ctx.globalAlpha = 1;
+  } else {
+    ctx.beginPath();
+    if (across) { ctx.moveTo(colX(t.x) + 7, y - 20); ctx.lineTo(colX(t.x) + 7, y + 20); ctx.moveTo(colX(t.x) + TS - 7, y - 20); ctx.lineTo(colX(t.x) + TS - 7, y + 20); }
+    else { ctx.moveTo(x - 20, rowY(t.y) + 7); ctx.lineTo(x + 20, rowY(t.y) + 7); ctx.moveTo(x - 20, rowY(t.y) + TS - 7); ctx.lineTo(x + 20, rowY(t.y) + TS - 7); }
+    ctx.globalAlpha = 0.5; glowStroke(c, 2); ctx.globalAlpha = 1;
+  }
+  if (g.inv) { // this gate closes when its switches are on: a little crossed-out lamp says so
+    ctx.beginPath(); ctx.arc(x + 20, y - 20, 6, 0, TAU); ctx.fillStyle = '#1a1430'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = c; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 16, y - 24); ctx.lineTo(x + 24, y - 16); ctx.stroke();
+  }
+  drawPips(R, sh, g.ch, across ? x : x, across ? y + 24 : y + 24, true);
+}
+function drawBridge(R, sh, b) {
+  const t = tileOf(b.i), X = colX(t.x), Y = rowY(t.y), up = sh.open[b.i], c = CH_COL[b.ch] || CH_COL[0];
+  if (up) {
+    ctx.fillStyle = '#6b4c3a'; ctx.fillRect(X + 4, Y + 2, TS - 8, TS - 4);
+    ctx.strokeStyle = 'rgba(30,16,10,0.6)'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let k = 1; k < 4; k++) { ctx.moveTo(X + 4, Y + k * 16); ctx.lineTo(X + TS - 4, Y + k * 16); }
+    ctx.stroke();
+    ctx.beginPath(); ctx.rect(X + 4, Y + 2, TS - 8, TS - 4); ctx.globalAlpha = 0.7; glowStroke(c, 1.5); ctx.globalAlpha = 1;
+  } else {
+    ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.rect(X + 6, Y + 6, TS - 12, TS - 12);
+    ctx.globalAlpha = 0.45 + Math.sin(time * 2 + b.i) * 0.15; ctx.lineWidth = 2; ctx.strokeStyle = c; ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+  }
+}
+function drawLock(R, sh, j) {
+  const L = R.lock[j], t = tileOf(L.i), x = cx(t.x), y = cy(t.y), c = HUE_COL[L.hue];
+  if (sh.open[L.i]) { ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.rect(colX(t.x) + 6, rowY(t.y) + 6, TS - 12, TS - 12); ctx.lineWidth = 1.5; ctx.strokeStyle = c; ctx.stroke(); ctx.globalAlpha = 1; return; }
+  rrPath(colX(t.x) + 3, rowY(t.y) + 3, TS - 6, TS - 6, 8); ctx.fillStyle = '#4a3d6a'; ctx.fill(); glowStroke(c, 2);
+  ctx.beginPath(); ctx.arc(x, y - 5, 7, 0, TAU); ctx.moveTo(x - 4, y); ctx.lineTo(x - 6, y + 14); ctx.lineTo(x + 6, y + 14); ctx.lineTo(x + 4, y); ctx.closePath();
+  ctx.fillStyle = c; ctx.fill();
+}
+// The doors in the outer wall: the way in is always open; the way on lights up when the room is solved
+function drawDoor(V, i, out) {
+  const t = tileOf(i), X = colX(t.x), Y = rowY(t.y), w = colW(t.x), h = rowH(t.y), sh = V.shown, R = V.R;
+  const open = !out || sh.exit || (V === G && G.solvedNow);
+  const horiz = t.y === 0 || t.y === GH - 1;
+  if (open) {
+    const gr = horiz ? ctx.createLinearGradient(0, t.y === 0 ? Y : Y + h, 0, t.y === 0 ? Y + h : Y) : ctx.createLinearGradient(t.x === 0 ? X : X + w, 0, t.x === 0 ? X + w : X, 0);
+    gr.addColorStop(0, out ? 'rgba(255,214,120,0.95)' : 'rgba(120,110,170,0.6)'); gr.addColorStop(1, out ? 'rgba(255,190,90,0.15)' : 'rgba(60,50,100,0.1)');
+    ctx.fillStyle = gr; ctx.fillRect(X, Y, w, h);
+    if (out) {
+      const k = (time * 1.2) % 1, d = horiz ? (t.y === 0 ? -1 : 1) : (t.x === 0 ? -1 : 1);
+      ctx.globalAlpha = 1 - k; ctx.beginPath();
+      const ox = horiz ? cx(t.x) : (t.x === 0 ? X + w : X), oy = horiz ? (t.y === 0 ? Y + h : Y) : cy(t.y), s = 8 + k * 10;
+      if (horiz) { ctx.moveTo(ox - 12, oy - d * (s - 8) ); ctx.lineTo(ox, oy - d * (s - 8) + d * 10 - d * 18); ctx.lineTo(ox + 12, oy - d * (s - 8)); }
+      else { ctx.moveTo(ox - d * (s - 8), oy - 12); ctx.lineTo(ox - d * (s - 8) + d * 10 - d * 18, oy); ctx.lineTo(ox - d * (s - 8), oy + 12); }
+      ctx.lineWidth = 3; ctx.strokeStyle = '#fff6d8'; ctx.lineCap = 'round'; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  } else {
+    ctx.fillStyle = '#3d3260'; ctx.fillRect(X, Y, w, h);
+    ctx.beginPath(); ctx.rect(X + 1, Y + 1, w - 2, h - 2); ctx.globalAlpha = 0.7; glowStroke(CFG.color.title, 1.4); ctx.globalAlpha = 1;
+    if (!R.guard) drawPips(R, sh, R.exitCh >= 0 ? R.exitCh : 0, cx(t.x), cy(t.y), horiz);
+  }
+  // door posts
+  ctx.fillStyle = V.pal.wallHi;
+  if (horiz) { ctx.fillRect(X - 3, Y, 6, h); ctx.fillRect(X + w - 3, Y, 6, h); } else { ctx.fillRect(X, Y - 3, w, 6); ctx.fillRect(X, Y + h - 3, w, 6); }
+}
+// The stone guardian: asleep (with little z's) until all its crystals glow, then it yawns, smiles and lets you on
+function zSprite() {
+  if (art.zz) return art.zz;
+  const c = document.createElement('canvas'); c.width = c.height = 48;
+  const g = c.getContext('2d');
+  g.font = `800 40px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d8d0ff'; g.fillText('z', 24, 22);
+  return (art.zz = c);
+}
+function drawGuardian(V) {
+  const R = V.R, sh = V.shown, g = tileOf(R.guard.i), x = colX(g.x) + TS, y = rowY(g.y) + TS, tid = TEMPLES[V.t].id;
+  const awake = sh.aw, w = V === G ? G.wake : (awake ? 99 : -1), P = V.pal;
+  const k = awake ? (w >= 0 && w < 99 ? clamp(w / 1.6, 0, 1) : 1) : 0; // 0 asleep, 1 fully awake
+  const bob = Math.sin(time * (awake ? 2 : 1.2)) * (awake ? 2.5 : 1.2);
+  ctx.save(); ctx.translate(x, y + bob);
+  // glow once awake
+  if (k > 0) { ctx.globalCompositeOperation = 'lighter'; const s = glowSprite(), r = 90 + k * 20; ctx.globalAlpha = 0.6 * k; ctx.drawImage(s, -r, -r, r * 2, r * 2); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+  // shoulders and head
+  rrPath(-58, 4, 116, 56, 24); ctx.fillStyle = mixHex(P.wallHi, '#8a7fb0', 0.35); ctx.fill();
+  rrPath(-44, -54, 88, 80, 34); ctx.fillStyle = mixHex(P.wallHi, '#a097c6', 0.4); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = hexA(P.edge, 0.5 + k * 0.5); ctx.stroke();
+  // the crest: each guardian wears its temple's sign
+  ctx.fillStyle = hexA(P.edge, 0.55 + k * 0.45); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 3;
+  if (tid === 'sunrise') { for (let j = -2; j <= 2; j++) { ctx.save(); ctx.rotate(j * 0.32); ctx.beginPath(); ctx.moveTo(-5, -54); ctx.lineTo(0, -70); ctx.lineTo(5, -54); ctx.fill(); ctx.restore(); } }
+  else if (tid === 'mirror') { ctx.beginPath(); ctx.moveTo(0, -74); ctx.lineTo(12, -60); ctx.lineTo(0, -48); ctx.lineTo(-12, -60); ctx.closePath(); ctx.fill(); }
+  else if (tid === 'moon') { ctx.beginPath(); ctx.arc(0, -60, 13, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(6, -64, 11, 0, TAU); ctx.fillStyle = mixHex(P.wallHi, '#a097c6', 0.4); ctx.fill(); }
+  else if (tid === 'prism') { for (let j = 0; j < 5; j++) { ctx.save(); ctx.translate(0, -58); ctx.rotate(j * TAU / 5); ctx.beginPath(); ctx.ellipse(0, -8, 5, 9, 0, 0, TAU); ctx.fill(); ctx.restore(); } }
+  else { starPath(ctx, 0, -62, 16, 7); ctx.fill(); starPath(ctx, -24, -50, 8, 3.5); ctx.fill(); starPath(ctx, 24, -50, 8, 3.5); ctx.fill(); }
+  // face
+  const eo = k < 0.6 ? 0 : (k - 0.6) / 0.4, ey = -22;
+  ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    if (eo <= 0) { ctx.beginPath(); ctx.arc(s * 17, ey - 2, 9, 0.2, Math.PI - 0.2); ctx.strokeStyle = '#2a2244'; ctx.lineWidth = 3.5; ctx.stroke(); }
+    else {
+      ctx.beginPath(); ctx.ellipse(s * 17, ey, 9, 9 * eo, 0, 0, TAU); ctx.fillStyle = '#fff7df'; ctx.fill();
+      ctx.beginPath(); ctx.arc(s * 17, ey + 1, 4.5 * eo, 0, TAU); ctx.fillStyle = P.edge; ctx.fill();
+      ctx.beginPath(); ctx.arc(s * 17 + 2, ey - 2, 1.8, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+    }
+  }
+  // cheeks
+  ctx.fillStyle = 'rgba(255,140,190,' + (0.25 + k * 0.3) + ')';
+  ctx.beginPath(); ctx.arc(-28, ey + 14, 6, 0, TAU); ctx.arc(28, ey + 14, 6, 0, TAU); ctx.fill();
+  // mouth: a sleepy line, a big yawn, then a smile
+  const yawn = w >= 0 && w < 99 && awake ? Math.max(0, Math.sin(clamp((w - 0.3) / 1.2, 0, 1) * Math.PI)) : 0;
+  if (yawn > 0.05) { ctx.beginPath(); ctx.ellipse(0, ey + 22, 9 * yawn + 3, 12 * yawn + 2, 0, 0, TAU); ctx.fillStyle = '#2a1830'; ctx.fill(); }
+  else if (k > 0.5) { ctx.beginPath(); ctx.arc(0, ey + 14, 12, 0.25, Math.PI - 0.25); ctx.strokeStyle = '#2a2244'; ctx.lineWidth = 3.5; ctx.stroke(); }
+  else { ctx.beginPath(); ctx.moveTo(-7, ey + 20); ctx.lineTo(7, ey + 20); ctx.strokeStyle = '#2a2244'; ctx.lineWidth = 3; ctx.stroke(); }
+  // the crystals it needs, as lamps on its chest
+  drawPips(R, sh, R.guard.ch, 0, 34, true);
+  ctx.restore();
+  if (!awake) { // z z z
+    for (let j = 0; j < 3; j++) {
+      const p = (time * 0.35 + j / 3) % 1;
+      const zs = zSprite(), sz = 12 + p * 10;
+      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.8;
+      ctx.drawImage(zs, x + 46 + p * 18 - sz / 2, y - 50 - p * 34 - sz / 2, sz, sz);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+// The explorer, with a lantern held out on the side they face
+function drawExplorer(V) {
+  const E = explorer(), x = fx(V.vp.x), y0 = fy(V.vp.y), f = V.face;
+  const walking = V === G && busy(), bob = walking ? Math.abs(Math.sin(V.walkT * 26)) * 3 : Math.sin(time * 2) * 0.8;
+  const y = y0 - bob;
+  ctx.beginPath(); ctx.ellipse(x, y0 + 22, 18, 6, 0, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+  // cloak
+  ctx.beginPath(); ctx.moveTo(x - 17, y + 20); ctx.quadraticCurveTo(x - 18, y - 6, x, y - 10); ctx.quadraticCurveTo(x + 18, y - 6, x + 17, y + 20); ctx.closePath();
+  ctx.fillStyle = E.cloak; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = mixHex(E.cloak, '#000000', 0.35); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - 15, y + 16); ctx.lineTo(x + 15, y + 16); ctx.strokeStyle = E.trim; ctx.lineWidth = 2.5; ctx.stroke();
+  // head and hood
+  ctx.beginPath(); ctx.arc(x, y - 14, 15, 0, TAU); ctx.fillStyle = mixHex(E.cloak, '#000000', 0.2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y - 12, 11, 0, TAU); ctx.fillStyle = '#ffe2c8'; ctx.fill();
+  if (f !== 0) { // eyes look where you're going (from behind when facing up)
+    const ex = f === 1 ? 4 : f === 3 ? -4 : 0;
+    ctx.fillStyle = '#2a1e3a';
+    ctx.beginPath(); ctx.arc(x - 4 + ex, y - 12, 2, 0, TAU); ctx.arc(x + 4 + ex, y - 12, 2, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,120,150,0.45)'; ctx.beginPath(); ctx.arc(x - 7 + ex, y - 8, 2.2, 0, TAU); ctx.arc(x + 7 + ex, y - 8, 2.2, 0, TAU); ctx.fill();
+  } else { ctx.beginPath(); ctx.arc(x, y - 12, 11, 0, TAU); ctx.fillStyle = mixHex(E.cloak, '#000000', 0.2); ctx.fill(); }
+  // the lantern
+  const lx = x + (f === 1 ? 20 : f === 3 ? -20 : 15), ly = y + (f === 2 ? 6 : f === 0 ? -2 : 4) + Math.sin(time * 3 + V.walkT * 10) * 1.5;
+  ctx.beginPath(); ctx.moveTo(lx, ly - 13); ctx.lineTo(lx, ly - 8); ctx.strokeStyle = '#d8c8a0'; ctx.lineWidth = 2; ctx.stroke();
+  rrPath(lx - 6, ly - 8, 12, 15, 3); ctx.fillStyle = '#ffd98a'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#8a6a30'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(lx, ly, 3 + Math.sin(time * 12) * 0.6, 0, TAU); ctx.fillStyle = '#fff6d0'; ctx.fill();
+  V.lanternX = lx; V.lanternY = ly;
+}
+
+// ============================================================
+// Rendering: a whole room
+// ============================================================
+const darkL = { c: null, g: null };
+function drawRoom(V) {
+  const R = V.R, S = V.S, sh = V.shown, P = V.pal, play = V === G;
+  ctx.drawImage(roomLayer(V).c, 0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // the ground: water sparkle, plates, bridges, gates, doors, keys and gems
+  for (let n = 0; n < 6; n++) {
+    const wi = R.wet || (R.wet = R.ground.reduce((a, gr, i) => (gr === T_WATER ? a.concat(i) : a), []));
+    if (!wi.length) break;
+    const j = wi[(Math.floor(time * 0.7) * 7 + n * 13) % wi.length], t = tileOf(j), p = ((time * 0.7) % 1);
+    ctx.globalAlpha = Math.sin(p * Math.PI) * 0.6; ctx.fillStyle = '#bfe6ff';
+    ctx.fillRect(cx(t.x) - 12 + hash(j + n) * 24, cy(t.y) - 10 + hash(j * 3 + n) * 20, 3, 3);
+    ctx.globalAlpha = 1;
+  }
+  for (let j = 0; j < R.plate.length; j++) { const p = R.plate[j], t = tileOf(p.i); drawPlate(cx(t.x), cy(t.y), sh.srcOn[R.src.findIndex(s => s.k === 'plate' && s.ref === j)], p.ch); }
+  for (const b of R.bridge) drawBridge(R, sh, b);
+  for (const g of R.gate) drawGate(R, sh, g);
+  for (let j = 0; j < R.lock.length; j++) drawLock(R, sh, j);
+  drawDoor(V, R.inI, false); drawDoor(V, R.outI, true);
+  for (let j = 0; j < R.key.length; j++) if (!((S.kt >> j) & 1)) { const t = tileOf(R.key[j].i); drawKey(cx(t.x), cy(t.y), R.key[j].hue); }
+  for (let j = 0; j < R.gem.length; j++) { const t = tileOf(R.gem[j]); drawGem(cx(t.x), cy(t.y), !!prog.gems[V.def.id + ':' + j]); }
+  // light
+  drawBeams(sh.segs);
+  // the things standing in the room
+  const hit = new Set();
+  for (let k = 0; k < sh.segs.length; k += 6) hit.add(sh.segs[k + 3] * GW + sh.segs[k + 2]);
+  for (let j = 0; j < R.mir.length; j++) { const v = V.vm[j]; drawMirror(fx(v.x), fy(v.y), V.ang[j], R.mir[j].push, hit.has(S.mi[j]) && v.x === tileOf(S.mi[j]).x && v.y === tileOf(S.mi[j]).y, P); }
+  for (let j = 0; j < S.b.length; j++) { const v = V.vb[j]; drawBlock(fx(v.x), fy(v.y), P); }
+  for (let i = 0; i < GN; i++) {
+    const th = R.thing[i];
+    if (!th) continue;
+    const t = tileOf(i), x = cx(t.x), y = cy(t.y);
+    if (th.k === 'emit') drawEmitter(x, y, th.d, th.hue);
+    else if (th.k === 'recv') drawReceiver(x, y, th.hue, sh.lit[th.n], th.n);
+    else if (th.k === 'prism') drawPrism(x, y);
+    else if (th.k === 'filter') drawFilter(x, y, th.hue);
+    else if (th.k === 'lever') drawLever(x, y, (S.lv >> th.n) & 1, R.lever[th.n].ch);
+    else if (th.k === 'brazier') drawBrazier(x, y, (sh.br >> th.n) & 1, th.n);
+  }
+  if (R.guard) drawGuardian(V);
+  if (play && G.hint) drawHintMarks();
+  if (play || V.showExplorer) {
+    if (play && !G.fade && !busy() && !G.hint) drawUseMark();
+    drawExplorer(V);
+  }
+  // warm light from the lantern and the braziers
+  ctx.globalCompositeOperation = 'lighter';
+  const gs = glowSprite();
+  if (play || V.showExplorer) { const r = 150 + Math.sin(time * 5) * 4; ctx.globalAlpha = R.dark ? 0.8 : 0.55; ctx.drawImage(gs, V.lanternX - r, V.lanternY - r, r * 2, r * 2); }
+  for (let j = 0; j < R.brazier.length; j++) if ((sh.br >> j) & 1) { const t = tileOf(R.brazier[j].i), r = 130 + Math.sin(time * 6 + j) * 6; ctx.globalAlpha = 0.65; ctx.drawImage(gs, cx(t.x) - r, cy(t.y) - r - 6, r * 2, r * 2); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (R.dark) drawDark(V);
+}
+function drawBeams(segs) {
+  ctx.lineCap = 'round';
+  for (let k = 0; k < segs.length; k += 6) {
+    const e = segEnds(segs, k), c = HUE_COL[HUES[segs[k + 5]]];
+    ctx.beginPath(); ctx.moveTo(e[0], e[1]); ctx.lineTo(e[2], e[3]);
+    ctx.strokeStyle = c; ctx.globalAlpha = 0.16; ctx.lineWidth = 18; ctx.stroke();
+    ctx.globalAlpha = 0.4; ctx.lineWidth = 8; ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineWidth = 3.2; ctx.strokeStyle = mixHex(c, '#ffffff', 0.55); ctx.stroke();
+  }
+  // sparkles running along the light
+  for (let k = 0; k < segs.length; k += 6) {
+    const e = segEnds(segs, k), c = HUE_COL[HUES[segs[k + 5]]], L = Math.hypot(e[2] - e[0], e[3] - e[1]);
+    if (L < 4) continue;
+    for (let d = (time * 110 + k * 13) % 64; d < L; d += 64) {
+      const u = d / L, x = lerp(e[0], e[2], u), y = lerp(e[1], e[3], u), s = 2.2 + Math.sin(time * 9 + d) * 0.8;
+      ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.9; ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      ctx.fillStyle = c; ctx.globalAlpha = 0.5; ctx.fillRect(x - s, y - 0.6, s * 2, 1.2); ctx.fillRect(x - 0.6, y - s, 1.2, s * 2);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+// A dark room: night everywhere but around the lantern, the braziers, the crystals and the light beams.
+// Walls and the important things always keep a faint outline.
+function drawDark(V) {
+  const R = V.R, sh = V.shown, sc = 1 / 3;
+  if (!darkL.c) { darkL.c = document.createElement('canvas'); darkL.c.width = Math.ceil(GW_PX * sc); darkL.c.height = Math.ceil(GH_PX * sc); darkL.g = darkL.c.getContext('2d'); }
+  const g = darkL.g, ls = lightSprite();
+  g.globalCompositeOperation = 'source-over';
+  g.clearRect(0, 0, darkL.c.width, darkL.c.height);
+  g.fillStyle = 'rgba(3,3,14,0.94)'; g.fillRect(0, 0, darkL.c.width, darkL.c.height);
+  g.globalCompositeOperation = 'destination-out';
+  const hole = (x, y, r, a) => { g.globalAlpha = a; g.drawImage(ls, (x - GX0 - r) * sc, (y - GY0 - r) * sc, r * 2 * sc, r * 2 * sc); };
+  if (V === G || V.showExplorer) hole(V.lanternX, V.lanternY, CFG.lantern * TS + Math.sin(time * 5) * 5, 1);
+  for (let j = 0; j < R.brazier.length; j++) if ((sh.br >> j) & 1) { const t = tileOf(R.brazier[j].i); hole(cx(t.x), cy(t.y), CFG.brazier * TS + Math.sin(time * 6 + j) * 6, 1); }
+  for (const i of R.emit) { const t = tileOf(i); hole(cx(t.x), cy(t.y), TS * 1.1, 0.9); }
+  for (let j = 0; j < R.recv.length; j++) if (sh.lit[j]) { const t = tileOf(R.recv[j]); hole(cx(t.x), cy(t.y), TS * 1.3, 0.9); }
+  if (sh.exit || (V === G && G.solvedNow)) { const t = tileOf(R.outI); hole(cx(t.x), cy(t.y), TS * 1.4, 0.9); } // the way on glows once open
+  g.globalAlpha = 0.75; g.lineCap = 'round'; g.lineWidth = TS * 0.95 * sc; g.strokeStyle = '#000';
+  for (let k = 0; k < sh.segs.length; k += 6) {
+    const e = segEnds(sh.segs, k);
+    g.beginPath(); g.moveTo((e[0] - GX0) * sc, (e[1] - GY0) * sc); g.lineTo((e[2] - GX0) * sc, (e[3] - GY0) * sc); g.stroke();
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  ctx.drawImage(darkL.c, GX0, GY0, GW_PX, GH_PX);
+  // faint outlines: the walls' edge, and every important thing
+  const es = edgeSegs(V.R);
+  ctx.beginPath();
+  for (let k = 0; k < es.length; k += 4) { ctx.moveTo(es[k], es[k + 1]); ctx.lineTo(es[k + 2], es[k + 3]); }
+  ctx.globalAlpha = 0.32; ctx.strokeStyle = V.pal.edge; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.5;
+  const mark = (i, r, c) => { const t = tileOf(i); ctx.beginPath(); ctx.arc(cx(t.x), cy(t.y), r, 0, TAU); ctx.strokeStyle = c; ctx.stroke(); };
+  ctx.globalAlpha = 0.35;
+  for (const i of V.S.mi) mark(i, 22, '#cfe6ff');
+  for (const i of V.S.b) { const t = tileOf(i); ctx.strokeStyle = hexA(V.pal.accent, 0.9); ctx.strokeRect(cx(t.x) - 25, cy(t.y) - 25, 50, 50); }
+  for (const i of R.recv) mark(i, 22, '#fff2c8');
+  for (const b of R.brazier) mark(b.i, 20, '#ffb45c');
+  for (const l of R.lever) mark(l.i, 20, CH_COL[l.ch] || CH_COL[0]);
+  for (const k of R.key) mark(k.i, 14, HUE_COL[k.hue]);
+  for (const i of R.gem) mark(i, 12, '#bff6ff');
+  for (const i of R.prism) mark(i, 20, '#ffffff');
+  for (const p of R.plate) mark(p.i, 18, CH_COL[p.ch]);
+  ctx.globalAlpha = 1;
+}
+function edgeSegs(R) { // the edges between walls (or water) and floor, as line segments, worked out once per room
+  if (R.edges) return R.edges;
+  const out = [], isWall = (x, y) => x < 0 || y < 0 || x >= GW || y >= GH || R.ground[y * GW + x] === T_WALL || R.ground[y * GW + x] === T_WATER;
+  const open = (a, b) => a >= 0 && b >= 0 && a < GW && b < GH && !isWall(a, b);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    if (!isWall(x, y)) continue;
+    const X = colX(x), Y = rowY(y), w = colW(x), h = rowH(y);
+    if (open(x, y - 1)) out.push(X, Y, X + w, Y);
+    if (open(x, y + 1)) out.push(X, Y + h, X + w, Y + h);
+    if (open(x - 1, y)) out.push(X, Y, X, Y + h);
+    if (open(x + 1, y)) out.push(X + w, Y, X + w, Y + h);
+  }
+  return (R.edges = out);
+}
+// What Use would do from here: a soft ring round it, with the button to press
+function drawUseMark() {
+  const i = useTarget(G.R, G.S, G.D.occ);
+  if (i < 0) return;
+  const t = tileOf(i), x = cx(t.x), y = cy(t.y), k = 0.5 + Math.sin(time * 4) * 0.5;
+  ctx.beginPath(); ctx.arc(x, y, 30 + k * 3, 0, TAU); ctx.globalAlpha = 0.45 + k * 0.3; ctx.setLineDash([5, 5]); ctx.lineWidth = 2; ctx.strokeStyle = CFG.color.title; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  if (Input.device === 'mouse' || usingTouch()) return;
+  const s = usingPad() ? padNames().a : 'Space', w = Math.max(22, s.length * 8 + 12);
+  rrPath(x - w / 2, y - 46, w, 20, 10); ctx.fillStyle = 'rgba(10,8,24,0.85)'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = CFG.color.title; ctx.stroke();
+  text(s, x, y - 35, `800 12px ${SANS}`, CFG.color.title);
+}
+function drawHintMarks() {
+  const h = G.hint, a = clamp(h.t * 3, 0, 1);
+  ctx.globalAlpha = a;
+  h.tiles.forEach((i, n) => {
+    const t = tileOf(i), k = (time * 2 - n * 0.15) % 1;
+    ctx.beginPath(); ctx.arc(cx(t.x), cy(t.y), 6 + (k < 0.3 ? (0.3 - k) * 10 : 0), 0, TAU); ctx.fillStyle = hexA(CFG.color.title, 0.75); ctx.fill();
+  });
+  if (h.at >= 0) {
+    const t = tileOf(h.at), x = cx(t.x), y = cy(t.y), k = 0.5 + Math.sin(time * 5) * 0.5;
+    ctx.beginPath(); ctx.arc(x, y, 33 + k * 4, 0, TAU); ctx.lineWidth = 3; glowStroke(CFG.color.title, 2.5);
+    if (h.dir >= 0) {
+      const d = h.dir, ox = DX[d] * (40 + k * 6), oy = DY[d] * (40 + k * 6);
+      ctx.save(); ctx.translate(x + ox, y + oy); ctx.rotate(d * Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(-12, 6); ctx.lineTo(0, -8); ctx.lineTo(12, 6); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; glowStroke('#fff6d8', 4);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: HUD, tips and messages
+// ============================================================
+function drawTopButton(r, icon, label) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, r), C = CFG.color;
+  rrPath(r.x, r.y, r.w, r.h, 14);
+  ctx.fillStyle = hover ? hexA(C.title, 0.18) : 'rgba(12,9,30,0.7)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+  const x = r.x + r.w / 2, y = r.y + (label ? r.h / 2 - 8 : r.h / 2);
+  ctx.fillStyle = C.text; ctx.strokeStyle = C.text; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (icon === 'pause') { ctx.fillRect(x - 7, y - 10, 5, 20); ctx.fillRect(x + 2, y - 10, 5, 20); }
+  else if (icon === 'sound') {
+    ctx.beginPath(); ctx.moveTo(x - 11, y - 4); ctx.lineTo(x - 6, y - 4); ctx.lineTo(x, y - 10); ctx.lineTo(x, y + 10); ctx.lineTo(x - 6, y + 4); ctx.lineTo(x - 11, y + 4); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    if (Sfx.muted) { ctx.moveTo(x + 4, y - 5); ctx.lineTo(x + 12, y + 5); ctx.moveTo(x + 12, y - 5); ctx.lineTo(x + 4, y + 5); ctx.stroke(); }
+    else { ctx.arc(x + 2, y, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(x + 2, y, 11, -0.9, 0.9); ctx.stroke(); }
+  } else if (icon === 'undo') {
+    ctx.beginPath(); ctx.arc(x + 2, y + 2, 9, Math.PI * 1.1, Math.PI * 2.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 12, y - 6); ctx.lineTo(x - 7, y + 1); ctx.lineTo(x - 1, y - 6); ctx.stroke();
+  } else if (icon === 'restart') {
+    ctx.beginPath(); ctx.arc(x, y, 10, -Math.PI * 0.35, Math.PI * 1.45); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 2, y - 14); ctx.lineTo(x + 8, y - 9); ctx.lineTo(x + 1, y - 5); ctx.stroke();
+  } else if (icon === 'hint') {
+    ctx.beginPath(); ctx.arc(x, y - 2, 9, Math.PI, Math.PI * 2.25); ctx.quadraticCurveTo(x, y + 6, x, y + 8); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y + 13, 2, 0, TAU); ctx.fill();
+  }
+  if (label) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; text(label, x, r.y + r.h - 13, fitFont(label, r.w - 8, 11, 700), C.dim); }
+}
+function btnLabel(what) {
+  const N = padNames(), pad = usingPad(), kb = Input.device === 'kb';
+  if (what === 'undo') return pad ? `Undo  ${N.b}` : kb ? 'Undo  Z' : 'Undo';
+  if (what === 'hint') return pad ? `Hint  ${N.x}` : kb ? 'Hint  H' : 'Hint';
+  return pad ? `Restart  ${N.y}` : kb ? 'Restart  R' : 'Restart';
+}
+function drawMiniMap(t, x0, y0, cur, cw = 15, chh = 11) {
+  const T = TEMPLES[t];
+  const maxX = Math.max(...T.rooms.map(d => d.mx)), maxY = Math.max(...T.rooms.map(d => d.my));
+  const gap = 5, W0 = (maxX + 1) * (cw + gap) - gap, H0 = (maxY + 1) * (chh + gap) - gap;
+  const pos = d => ({ x: x0 - W0 / 2 + d.mx * (cw + gap), y: y0 - H0 / 2 + d.my * (chh + gap) });
+  ctx.strokeStyle = 'rgba(200,190,255,0.35)'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let r = 0; r + 1 < T.rooms.length; r++) { const a = pos(T.rooms[r]), b = pos(T.rooms[r + 1]); ctx.moveTo(a.x + cw / 2, a.y + chh / 2); ctx.lineTo(b.x + cw / 2, b.y + chh / 2); }
+  ctx.stroke();
+  T.rooms.forEach((d, r) => {
+    const p = pos(d), sv = !!prog.solved[d.id], here = r === cur, reach = reachable(t, r);
+    rrPath(p.x, p.y, cw, chh, 3);
+    ctx.fillStyle = sv ? hexA(PALS[T.id].edge, 0.85) : reach ? 'rgba(90,80,140,0.9)' : 'rgba(30,26,50,0.9)'; ctx.fill();
+    if (here) { ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke(); }
+    if (r === T.rooms.length - 1) { starPath(ctx, p.x + cw / 2, p.y + chh / 2, 4, 1.8); ctx.fillStyle = sv ? '#1a1430' : '#ffd98a'; ctx.fill(); }
+  });
+}
+function drawHUD() {
+  const C = CFG.color, T = TEMPLES[G.t], P = G.pal;
+  rrPath(10, 8, W - 20, HUD_H - 8, 16); ctx.fillStyle = 'rgba(8,6,22,0.72)'; ctx.fill();
+  ctx.globalAlpha = 0.45; glowStroke(P.edge, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  text(`${T.name.toUpperCase()}  ·  ${G.r + 1} / ${T.rooms.length}`, 28, 28, `800 12px ${SANS}`, P.edge);
+  glowText(G.def.name, 26, 54, fitFont(G.def.name, 300, 22, 800), C.title);
+  const n = G.hist.length, par = G.def.par, star = prog.stars[G.def.id];
+  text(`Moves ${n}`, 28, 80, `600 13px ${SANS}`, C.dim);
+  ctx.font = `600 13px ${SANS}`;
+  const mw = ctx.measureText(`Moves ${n}`).width;
+  text(`·  ★ par ${par}`, 36 + mw, 80, `600 13px ${SANS}`, star ? C.title : n <= par ? C.warn : C.faint);
+  drawMiniMap(G.t, 400, 42, G.r);
+  const c = templeCount(G.t);
+  ctx.textAlign = 'center';
+  text(`◆ ${c.gems}/${c.gemsAll}    ★ ${c.stars}/${c.roomsAll}`, 400, 80, `700 13px ${SANS}`, C.dim);
+  drawTopButton(HINT_BTN, 'hint', btnLabel('hint'));
+  drawTopButton(UNDO_BTN, 'undo', btnLabel('undo'));
+  drawTopButton(RESTART_BTN, 'restart', btnLabel('restart'));
+  drawTopButton(SOUND_BTN, 'sound');
+  drawTopButton(PAUSE_BTN, 'pause');
+}
+function drawMessages() {
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const y = H - 30;
+  if (G.hint) {
+    ctx.globalAlpha = clamp(G.hint.t * 3, 0, 1);
+    pill(`Hint: ${G.hint.text}`, W / 2, y, C.title);
+    ctx.globalAlpha = 1;
+  } else if (G.tip.t > 0 && G.tip.text && !G.fade) {
+    ctx.globalAlpha = clamp(Math.min(G.roomT * 2, G.tip.t), 0, 1);
+    pill(tipText(G.tip.text), W / 2, y, C.warn);
+    ctx.globalAlpha = 1;
+  }
+  if (G.banner && !G.fade) {
+    const b = G.banner, a = clamp(Math.min(b.t * 3, (2.6 - b.t) * 2), 0, 1);
+    ctx.globalAlpha = a;
+    const by = GY0 + GH_PX / 2 - 20;
+    rrPath(W / 2 - 230, by - 40, 460, 84, 20); ctx.fillStyle = 'rgba(8,6,22,0.8)'; ctx.fill();
+    glowText(b.text, W / 2, by - 8, fitFont(b.text, 420, 30, 800), C.title);
+    text(b.sub, W / 2, by + 24, fitFont(b.sub, 420, 15, 600), C.text);
+    ctx.globalAlpha = 1;
+  }
+  if (G.wake >= 0.9 && G.wake < 99) {
+    const a = clamp(Math.min((G.wake - 0.9) * 3, (3.2 - G.wake) * 2), 0, 1);
+    ctx.globalAlpha = a;
+    const g = tileOf(G.R.guard.i), gx = clamp(colX(g.x) + TS, 180, W - 180), gy = rowY(g.y) + TS * 2 + 36;
+    pill(`${TEMPLES[G.t].guardian} is awake! Thank you for the light.`, gx, Math.min(gy, H - 70), '#fff1c4', 'rgba(30,18,40,0.92)', `700 16px ${SANS}`);
+    ctx.globalAlpha = 1;
+  }
+}
+// Room tips can name the right control: {use}, {undo}, {move}
+function tipText(s) { return s.replace(/\{(\w+)\}/g, (m, k) => keyName(k)); }
+function drawFx() {
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const k = r.t / r.max;
+    ctx.beginPath(); ctx.arc(r.x, r.y, lerp(r.r0, r.r1, ease(k)), 0, TAU);
+    ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.strokeStyle = r.color; ctx.stroke();
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1); ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Rendering: menus and screens
+// ============================================================
+function drawMenu(items, y0, gap = 46, w = 380) {
+  menuRects.length = 0;
+  ctx.textBaseline = 'middle';
+  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = i === menuSel;
+    menuRects.push({ x, y: y - h / 2, w, h });
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      ctx.textAlign = 'center';
+      text(it.label, x + w * 0.32, y, `700 18px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.74, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      ctx.textAlign = 'center'; text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+  });
+  ctx.textAlign = 'center';
+}
+function menuKeysHint(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap to choose';
+  if (Input.device === 'mouse') return 'Click to choose';
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
+}
+function drawBackdrop(dim) {
+  if (DEMO.R) drawRoom(DEMO); else { ctx.fillStyle = '#0b0820'; ctx.fillRect(0, 0, W, H); }
+  overlay(dim);
+}
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 560);
+  shade.addColorStop(0, 'rgba(6,4,16,0.84)'); shade.addColorStop(1, 'rgba(6,4,16,0.5)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  const top = g.createLinearGradient(0, 0, 0, 150);
+  top.addColorStop(0, 'rgba(6,4,16,0.7)'); top.addColorStop(0.7, 'rgba(6,4,16,0.55)'); top.addColorStop(1, 'rgba(6,4,16,0)');
+  g.fillStyle = top; g.fillRect(0, 0, W, 150);
+  const bot = g.createLinearGradient(0, H - 80, 0, H);
+  bot.addColorStop(0, 'rgba(6,4,16,0)'); bot.addColorStop(0.6, 'rgba(6,4,16,0.6)'); bot.addColorStop(1, 'rgba(6,4,16,0.75)');
+  g.fillStyle = bot; g.fillRect(0, H - 80, W, 80);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 66px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 12; g.strokeText('NEON TEMPLE', W / 2, 66);
+  g.globalAlpha = 0.4; g.lineWidth = 4; g.strokeText('NEON TEMPLE', W / 2, 66);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON TEMPLE', W / 2, 66);
+  g.font = `500 15px ${SANS}`; g.fillStyle = '#d2c9f2';
+  g.fillText('a calm lantern adventure: bend the light, open the doors, wake the stone guardians', W / 2, 108);
+  return L;
+}
+function drawTitle() {
+  drawBackdrop(0);
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 158, gap = 42;
+  drawMenu(items, y0, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 120, 14, 500), C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  const yb = H - 22, n = Input.pads.length;
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
+  shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  const solvedN = ROOM_LIST.filter(d => prog.solved[d.id]).length, gemsN = Object.keys(prog.gems).length;
+  shadowText(`Rooms ${solvedN}/${ROOM_LIST.length}  ·  ◆ ${gemsN}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+  }
+}
+// Little pictures for How to Play
+function miniIcon(kind, x, y) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(0.62, 0.62);
+  const P = PALS.sunrise;
+  switch (kind) {
+    case 'block': drawBlock(0, 0, P); break;
+    case 'plate': drawPlate(0, 0, true, 0); break;
+    case 'key': drawKey(4, 0, 'gold'); break;
+    case 'lever': drawLever(0, -6, 1, 0); break;
+    case 'sun': drawEmitter(0, 0, 1, 'gold'); break;
+    case 'mirror': drawMirror(0, 0, -Math.PI / 4, false, false, P); break;
+    case 'eye': drawReceiver(0, 0, null, 1, 0); break;
+    case 'prism': drawPrism(0, 0); break;
+    case 'glass': drawFilter(0, 0, 'red'); break;
+    case 'brazier': drawBrazier(0, 4, 1, 0); break;
+    case 'gem': drawGem(0, 0, false); break;
+  }
+  ctx.restore();
+}
+function drawHowTo() {
+  drawBackdrop(0.9);
+  const N = padNames(), C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 30, `800 28px ${SANS}`, C.title);
+  const rows = [
+    ['Walk / push', 'D-pad or left stick', 'Arrows or W A S D', 'Click a tile', 'Tap a tile, or swipe'],
+    ['Use (turn, pull, light)', N.a, 'Space, E or Enter', 'Click the thing', 'Tap the thing'],
+    ['Turn the other way', `${N.lb} or ${N.rb}`, 'Q', 'Click it again', 'Tap it again'],
+    ['Undo', N.b, 'Z, U or Backspace', 'Right click or ↶', '↶ Undo button'],
+    ['Hint', N.x, 'H', 'Hint button', 'Hint button'],
+    ['Restart room', N.y, 'R', 'Restart button', 'Restart button'],
+    ['Pause', `${N.start} or R2`, 'Esc or P', '‖ button', '‖ button'],
+    ['Sound on / off', N.select, 'M', 'Speaker button', 'Speaker button'],
+  ];
+  const cx0 = [206, 222, 394, 554, 712], heads = ['CONTROLLER', 'KEYBOARD', 'MOUSE', 'TOUCH'];
+  const active = { pad: 0, kb: 1, mouse: 2, touch: 3 }[usingPad() ? 'pad' : Input.device === 'pad' ? 'kb' : Input.device];
+  rrPath(cx0[active + 1] - 10, 50, (cx0[active + 2] || 906) - cx0[active + 1] - 4, 208, 12);
+  ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => text(h, cx0[i + 1], 64, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  rows.forEach((r, i) => {
+    const y = 86 + i * 22;
+    ctx.textAlign = 'right'; text(r[0], cx0[0], y, `600 14px ${SANS}`, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 5; j++) text(r[j], cx0[j], y, fitFont(r[j], (cx0[j + 1] || 906) - cx0[j] - 8, 14, 600), j - 1 === active ? C.text : 'rgba(238,234,255,0.6)');
+  });
+  ctx.fillStyle = 'rgba(164,156,200,0.2)'; ctx.fillRect(60, 268, W - 120, 1);
+  const things = [
+    ['block', 'Block: push it'], ['plate', 'Plate: holds a gate'], ['key', 'Key: opens its door'], ['lever', 'Lever: flips gates'],
+    ['sun', 'Sun crystal: shines'], ['mirror', 'Mirror: turns light'], ['eye', 'Eye crystal: wants light'], ['prism', 'Prism: splits light'],
+    ['glass', 'Glass: colours light'], ['brazier', 'Brazier: light it up'], ['gem', 'Gem: a hidden bonus'],
+  ];
+  things.forEach(([k, s], i) => {
+    const col = i % 4, row = (i / 4) | 0, x = 92 + col * 212, y = 300 + row * 50;
+    miniIcon(k, x, y);
+    ctx.textAlign = 'left'; text(s, x + 28, y, fitFont(s, 170, 14, 600), C.text);
+  });
+  ctx.textAlign = 'center';
+  text('No enemies, no timer: take your time. Undo and restart always work.', W / 2, 452, `500 14px ${SANS}`, C.text);
+  text('Light every eye crystal of a room to open the way on, and wake each temple\'s stone guardian.', W / 2, 474, `500 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+}
+function drawTemples() {
+  drawBackdrop(0.86);
+  const C = CFG.color, n = TEMPLES.length;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('THE TEMPLES', W / 2, 38, `800 30px ${SANS}`, C.title);
+  const cw = 166, gap = 14, x0 = W / 2 - (n * cw + (n - 1) * gap) / 2, y0 = 76, ch = 200;
+  templeCards.length = 0;
+  for (let t = 0; t < n; t++) {
+    const T = TEMPLES[t], P = PALS[T.id], x = x0 + t * (cw + gap), sel = t === selT, open = unlocked(t), c = templeCount(t);
+    templeCards.push({ x, y: y0, w: cw, h: ch });
+    rrPath(x, y0, cw, ch, 18);
+    const gr = ctx.createLinearGradient(0, y0, 0, y0 + ch); gr.addColorStop(0, P.sky[1]); gr.addColorStop(1, P.sky[0]);
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.globalAlpha = sel ? 1 : 0.45; glowStroke(sel && templeRow === 0 ? C.title : P.edge, sel ? 2 : 1.2); ctx.globalAlpha = 1;
+    // a little temple
+    const tx = x + cw / 2, ty = y0 + 64;
+    ctx.globalAlpha = open ? 1 : 0.35;
+    ctx.beginPath(); ctx.moveTo(tx - 44, ty + 26); ctx.lineTo(tx + 44, ty + 26); ctx.lineTo(tx + 38, ty - 8); ctx.lineTo(tx, ty - 32); ctx.lineTo(tx - 38, ty - 8); ctx.closePath();
+    ctx.fillStyle = P.wall; ctx.fill(); glowStroke(P.edge, 1.6);
+    ctx.fillStyle = templeDone(t) ? '#ffe7a6' : '#0c0a1c'; rrPath(tx - 10, ty + 2, 20, 24, 8); ctx.fill();
+    if (templeDone(t)) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6; const s = glowSprite(); ctx.drawImage(s, tx - 40, ty - 26, 80, 80); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalAlpha = 1;
+    if (!open) { // a padlock
+      ctx.beginPath(); ctx.arc(tx, ty - 2, 9, Math.PI, 0); ctx.lineWidth = 3; ctx.strokeStyle = C.dim; ctx.stroke();
+      rrPath(tx - 12, ty - 2, 24, 18, 4); ctx.fillStyle = C.dim; ctx.fill();
+    }
+    text(T.name, tx, y0 + 116, fitFont(T.name, cw - 16, 16, 800), open ? (sel ? C.title : C.text) : C.faint);
+    text(open ? `Rooms ${c.rooms}/${c.roomsAll}` : 'Locked', tx, y0 + 142, `600 13px ${SANS}`, open ? C.dim : C.faint);
+    if (open) text(`◆ ${c.gems}/${c.gemsAll}   ★ ${c.stars}/${c.roomsAll}`, tx, y0 + 164, `600 13px ${SANS}`, C.dim);
+    if (templeDone(t)) text(`${T.guardian} is awake`, tx, y0 + 186, fitFont(`${T.guardian} is awake`, cw - 12, 12, 700), C.good);
+  }
+  // the chosen temple's rooms
+  const T = TEMPLES[selT], c = templeCount(selT);
+  drawMiniMap(selT, W / 2, 322, unlocked(selT) ? startRoom(selT) : -1, 26, 18);
+  const line = !unlocked(selT) ? `Wake ${TEMPLES[selT - 1].guardian} in ${TEMPLES[selT - 1].name} to open it.` : templeDone(selT) ? 'Finished. Play any room again, or hunt for gems.' : c.rooms ? `Carry on from ${roomDef(selT, startRoom(selT)).name}.` : 'A new temple to explore.';
+  text(line, W / 2, 376, `600 14px ${SANS}`, C.dim);
+  // explorer and back
+  const E = explorer();
+  exRect = { x: W / 2 - 190, y: 398, w: 380, h: 38 };
+  backRect = { x: W / 2 - 100, y: 446, w: 200, h: 36 };
+  for (const [r, row] of [[exRect, 1], [backRect, 2]]) {
+    rrPath(r.x, r.y, r.w, r.h, r.h / 2);
+    ctx.fillStyle = templeRow === row ? hexA(C.title, 0.13) : 'rgba(10,8,24,0.6)'; ctx.fill();
+    ctx.globalAlpha = templeRow === row ? 1 : 0.4; glowStroke(C.title, 1.3); ctx.globalAlpha = 1;
+  }
+  ctx.beginPath(); ctx.arc(exRect.x + 26, exRect.y + 19, 9, 0, TAU); ctx.fillStyle = E.cloak; ctx.fill();
+  text(`Explorer:  ${templeRow === 1 ? '‹ ' + E.name + ' ›' : E.name}`, W / 2, exRect.y + 20, `700 17px ${SANS}`, templeRow === 1 ? C.text : C.dim);
+  text('Back', W / 2, backRect.y + 19, `700 17px ${SANS}`, templeRow === 2 ? C.text : C.dim);
+  const N = padNames();
+  const hint = usingTouch() ? 'Tap a temple, then tap it again to go in' : Input.device === 'mouse' ? 'Click a temple, then click it again to go in' :
+    usingPad() ? `← → or ${N.lb} ${N.rb} temple   ·   ${N.a} go in   ·   ↓ explorer   ·   ${N.b} back` : '← → temple   ·   Enter go in   ·   ↓ explorer   ·   Esc back';
+  text(hint, W / 2, H - 20, `500 12px ${SANS}`, C.faint);
+}
+function drawMapScreen() {
+  overlay(0.82);
+  const C = CFG.color, T = TEMPLES[G.t], P = G.pal;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(T.name.toUpperCase(), W / 2, 44, `800 28px ${SANS}`, C.title);
+  text('Temple map: travel to any room you have reached', W / 2, 78, `600 14px ${SANS}`, C.dim);
+  const maxX = Math.max(...T.rooms.map(d => d.mx)), maxY = Math.max(...T.rooms.map(d => d.my));
+  const bw = 170, bh = 92, gap = 24, W0 = (maxX + 1) * (bw + gap) - gap, H0 = (maxY + 1) * (bh + gap) - gap;
+  const x0 = W / 2 - W0 / 2, y0 = 290 - H0 / 2;
+  const pos = d => ({ x: x0 + d.mx * (bw + gap), y: y0 + d.my * (bh + gap) });
+  ctx.beginPath();
+  for (let r = 0; r + 1 < T.rooms.length; r++) { const a = pos(T.rooms[r]), b = pos(T.rooms[r + 1]); ctx.moveTo(a.x + bw / 2, a.y + bh / 2); ctx.lineTo(b.x + bw / 2, b.y + bh / 2); }
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(160,150,220,0.3)'; ctx.stroke();
+  mapRects.length = 0;
+  T.rooms.forEach((d, r) => {
+    const p = pos(d), sv = !!prog.solved[d.id], reach = reachable(G.t, r), sel = r === mapSel, here = r === G.r;
+    mapRects.push({ x: p.x, y: p.y, w: bw, h: bh });
+    rrPath(p.x, p.y, bw, bh, 14); ctx.fillStyle = sv ? hexA(P.edge, 0.2) : reach ? 'rgba(40,32,72,0.95)' : 'rgba(16,13,30,0.95)'; ctx.fill();
+    ctx.globalAlpha = sel ? 1 : 0.45; glowStroke(sel ? C.title : P.edge, sel ? 2.2 : 1.2); ctx.globalAlpha = 1;
+    text(`${r + 1}`, p.x + 18, p.y + 18, `800 13px ${SANS}`, C.faint);
+    text(reach ? d.name : '?', p.x + bw / 2, p.y + 38, fitFont(reach ? d.name : '?', bw - 20, 15, 700), reach ? C.text : C.faint);
+    const cnt = (d.map.match(/\*/g) || []).length;
+    let gems = 0; for (let j = 0; j < cnt; j++) if (prog.gems[d.id + ':' + j]) gems++;
+    const info = (sv ? 'Solved' : reach ? 'Open' : 'Not reached') + (prog.stars[d.id] ? '  ★' : '') + (cnt ? `  ◆ ${gems}/${cnt}` : '');
+    text(info, p.x + bw / 2, p.y + 64, `600 12px ${SANS}`, sv ? C.good : C.dim);
+    if (here) { ctx.beginPath(); ctx.arc(p.x + bw - 18, p.y + 18, 7, 0, TAU); ctx.fillStyle = explorer().cloak; ctx.fill(); }
+  });
+  const N = padNames();
+  text(usingTouch() ? 'Tap a room twice to go there' : Input.device === 'mouse' ? 'Click a room twice to go there' : usingPad() ? `${N.a} go there   ·   ${N.b} back` : 'Enter go there   ·   Esc back', W / 2, H - 24, `500 12px ${SANS}`, C.faint);
+}
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems();
+  card(W / 2 - 240, 40, 480, 460);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 86, `800 40px ${SANS}`, C.text);
+  text(`${TEMPLES[G.t].name}  ·  ${G.def.name}  ·  ${G.hist.length} moves`, W / 2, 124, fitFont(`${TEMPLES[G.t].name}  ·  ${G.def.name}  ·  ${G.hist.length} moves`, 440, 14, 600), C.dim);
+  drawMenu(items, 166, 42);
+  const N = padNames();
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  drawTopButton(SOUND_BTN, 'sound'); drawTopButton(PAUSE_BTN, 'pause');
+}
+function drawConfirm() {
+  overlay(0.5);
+  const C = CFG.color;
+  card(W / 2 - 220, 170, 440, 200);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('Restart this room?', W / 2, 210, `800 26px ${SANS}`, C.title);
+  text('Everything goes back to how it started. Undo can bring it back.', W / 2, 244, fitFont('Everything goes back to how it started. Undo can bring it back.', 400, 13, 500), C.dim);
+  drawMenu(confirmItems(), 286, 44, 300);
+}
+function drawComplete() {
+  const C = CFG.color, k = complete, T = TEMPLES[k.t];
+  overlay(Math.min(0.7, stateT * 1.5));
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 280, 40, 560, 460, PALS[T.id].edge);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(k.allDone && k.t === TEMPLES.length - 1 ? 'Every temple is awake!' : 'Temple complete!', W / 2, 92, `800 36px ${SANS}`, C.title);
+  text(T.name, W / 2, 130, `700 18px ${SANS}`, PALS[T.id].edge);
+  text(`${explorer().name}'s lantern woke ${T.guardian}.`, W / 2, 162, `600 16px ${SANS}`, C.text);
+  const cols = [[W / 2 - 160, `${k.rooms}/${k.roomsAll}`, 'rooms'], [W / 2, `◆ ${k.gems}/${k.gemsAll}`, 'gems'], [W / 2 + 160, `★ ${k.stars}/${k.roomsAll}`, 'stars']];
+  for (const [x, v, l] of cols) { text(v, x, 216, `800 26px ${MONO}`, l === 'gems' ? '#9ff8ff' : l === 'stars' ? C.title : C.text); text(l, x, 244, `600 13px ${SANS}`, C.faint); }
+  text(k.gems < k.gemsAll ? 'Some gems are still hidden here. Come back any time.' : 'Every gem found. Wonderful!', W / 2, 282, `500 14px ${SANS}`, C.dim);
+  drawMenu(completeItems(), 336, 46, 360);
+  ctx.globalAlpha = 1;
+}
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 14px ${SANS}`;
+  const y = state === 'play' ? GY0 + 26 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
+  ctx.fillStyle = 'rgba(12,10,32,0.92)'; ctx.fill();
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'temples') drawTemples();
+  else {
+    drawRoom(G);
+    drawFx();
+    drawHUD();
+    if (state === 'play') drawMessages();
+    if (G.fade) { const k = G.fade.t / CFG.fade; ctx.fillStyle = `rgba(3,2,10,${G.fade.phase === 'out' ? k : 1 - k})`; ctx.fillRect(0, 0, W, H); }
+    if (state === 'paused') drawPause();
+    else if (state === 'confirm') drawConfirm();
+    else if (state === 'map') drawMapScreen();
+    else if (state === 'complete') { drawComplete(); drawFx(); }
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05;
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) onFocusLost(); });
+addEventListener('blur', onFocusLost);
+addEventListener('resize', resize);
+Input.init();
+resize();
+updateDemo(0);
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's website: "Akash" is underlined with a small globe badge,
+// and a click or tap on the credits line on the title screen opens the website in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'AK Games  ·  Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  const gx = bx + badge / 2, gr = badge / 2 - 1; // a small globe: the link opens a website
+  ctx.save();
+  ctx.strokeStyle = LINK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(gx, y, gr, 0, Math.PI * 2);
+  ctx.moveTo(gx - gr, y); ctx.lineTo(gx + gr, y);
+  ctx.moveTo(gx, y - gr); ctx.quadraticCurveTo(gx + gr * 0.95, y, gx, y + gr); ctx.quadraticCurveTo(gx - gr * 0.95, y, gx, y - gr);
+  ctx.stroke();
+  ctx.restore();
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-temple', title: 'Neon Temple', label: 'Rooms solved', kind: 'total', color: '#ffc857' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1, msg = '';
+    if (ZUZU_BOARD.kind !== 'total') msg = '★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : '');
+    else if (!before) msg = '★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard';
+    else if (rank < before) msg = '★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title;
+    zuzuOffer(msg, board.players[name].v);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+// Sharing: when a player on a mouse, touch screen or keyboard sets a new best (and now and then for running
+// totals), a Share button joins the message. It opens the device's own share sheet, or copies the link, with
+// the game's name and the score, never a player's name. The game itself sends nothing anywhere. The button
+// goes away after 7 seconds or as soon as the player taps anywhere else, so it never catches a tap meant
+// for the game, and players on a controller don't see it.
+var zuzuHandsAt = 0, zuzuShareAt = Date.now();
+function zuzuOffer(msg, total) {
+  var now = Date.now(), says = ZUZU_BOARD.title + '  ·  ' + ZUZU_BOARD.label + ': ' + total.toLocaleString();
+  var share = now - zuzuHandsAt < 120000 && /^https?:$/.test(location.protocol) &&
+    (ZUZU_BOARD.kind === 'total' ? now - zuzuShareAt > 240000 : !!msg);
+  if (share) zuzuShareAt = now;
+  if (!msg && share) msg = '★ ' + says;
+  if (msg) zuzuToast(msg, share ? says + (ZUZU_BOARD.kind === 'total' ? '. Come and play! Free, no ads.' : '. Can you beat it? Free to play, no ads.') : '');
+}
+function zuzuShare(text) {
+  var url = String(location.href).split('#')[0].split('?')[0].replace(/index\.html$/, '');
+  try {
+    if (navigator.share) { navigator.share({ title: ZUZU_BOARD.title + ' on Giggaboo', text: text, url: url }).catch(function () {}); return; }
+  } catch (e) { /* no share sheet: copy the link instead */ }
+  var shown = function () { zuzuToast(url); };
+  try { navigator.clipboard.writeText(text + ' ' + url).then(function () { zuzuToast('Link copied. Paste it to a friend!'); }, shown); } catch (e) { shown(); }
+}
+function zuzuToast(text, share) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'display:flex;align-items:center;gap:12px;padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);' +
+        'border:2px solid #ffd166;color:#fff4d6;font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
+        'white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = '';
+    var words = document.createElement('span');
+    words.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    words.textContent = text;
+    el.appendChild(words);
+    if (share) {
+      var btn = document.createElement('button'), busy = false;
+      btn.type = 'button';
+      btn.textContent = 'Share';
+      btn.style.cssText = 'flex:none;margin:-4px -12px -4px 0;padding:7px 18px;border:0;border-radius:999px;cursor:pointer;' +
+        'pointer-events:auto;background:#ffd166;color:#14102a;font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      var stop = function (e) { e.stopPropagation(); };
+      var go = function (e) {
+        e.stopPropagation(); e.preventDefault();
+        if (busy) return;
+        busy = true; setTimeout(function () { busy = false; }, 1000);
+        zuzuShare(share);
+      };
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('mousedown', stop);
+      btn.addEventListener('touchstart', stop);
+      btn.addEventListener('pointerup', go);
+      btn.addEventListener('click', go);
+      el.appendChild(btn);
+    }
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () {
+      el.style.opacity = '0';
+      var b = el.querySelector('button');
+      if (b) b.parentNode.removeChild(b);
+    }, share ? 7000 : 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  addEventListener('pointerdown', function (e) {
+    if (e.isTrusted === false) return;
+    zuzuHandsAt = Date.now();
+    var el = document.getElementById('zuzu-toast'), b = el && el.querySelector('button');
+    if (b && !el.contains(e.target)) b.parentNode.removeChild(b); // playing on: the Share button steps aside
+  }, true);
+  addEventListener('keydown', function (e) { if (e.isTrusted !== false) zuzuHandsAt = Date.now(); }, true);
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

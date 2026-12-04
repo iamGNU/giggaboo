@@ -25,6 +25,7 @@ body:
     attributes:
       label: Which section would it fit?
       options:
+        - Adventure
         - Relax
         - Puzzles
         - Table games

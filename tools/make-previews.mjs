@@ -45,6 +45,7 @@ const HOOKS = {
   'neon-slide': 'Slide and Merge Number Puzzle',
   'neon-blocks': 'Block Puzzle with No Rush',
   'neon-chess': 'Chess vs the Computer, Pick Its Rating',
+  'neon-temple': 'Light-Beam Puzzle Adventure',
   'neon-blaster': 'First-Person Blaster Ride',
   'neon-run': 'Endless Runner with a Cruise Mode',
   'neon-bricks': 'Brick Breaker with Power-Ups',
@@ -60,7 +61,7 @@ const HOOKS = {
   'neon-drive': 'Neon Road Racing',
 };
 const STUDIO = { '@type': 'Organization', name: 'AK Games' }; // Giggaboo is an AK Games collection
-const GENRE = { relax: 'Casual', puzzles: 'Puzzle', table: 'Board and card game', arcade: 'Arcade', sports: 'Sports' };
+const GENRE = { adventure: 'Adventure', relax: 'Casual', puzzles: 'Puzzle', table: 'Board and card game', arcade: 'Arcade', sports: 'Sports' };
 const SITE_ART = ['neon-isle', 'neon-blaster', 'neon-cricket', 'neon-pop', 'neon-solitaire', 'neon-golf'];
 const LOGO = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#d4b6ff', '#ffbe8f', '#9fd4ff', '#ffa3b8'];
 

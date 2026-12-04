@@ -5,7 +5,7 @@
 - **Name:**
 - **Folder:**
 - **In one line:**
-- **Section on the picker:** Relax / Puzzles / Table games / Arcade / Sports
+- **Section on the picker:** Adventure / Relax / Puzzles / Table games / Arcade / Sports
 
 **Screenshot:** (drag an image here)
 

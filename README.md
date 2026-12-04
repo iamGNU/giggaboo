@@ -16,11 +16,17 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 >
 > **Add your favourite game!** Love a kind of game that isn't here yet? Build your own version and open a pull request: everyone is welcome, and there's a ready-made starter game to copy. See [Add your own game](#add-your-own-game) below.
 
+## Adventure: bigger worlds to explore, at your own pace
+
+| Play | Game | What it is |
+|---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-temple/"><img src="previews/art/neon-temple.svg" width="150" alt="Neon Temple"></a> | [Neon Temple](neon-temple/) | A calm lantern puzzle adventure: bend sunbeams with mirrors, push blocks and light braziers through 40 rooms to wake five friendly stone guardians. No enemies, no timer |
+| <a href="https://iamgnu.github.io/giggaboo/neon-isle/"><img src="previews/art/neon-isle.svg" width="150" alt="Neon Isle"></a> | [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
+
 ## Relax: gentle games to unwind with, no rush
 
 | Play | Game | What it is |
 |---|---|---|
-| <a href="https://iamgnu.github.io/giggaboo/neon-isle/"><img src="previews/art/neon-isle.svg" width="150" alt="Neon Isle"></a> | [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
 | <a href="https://iamgnu.github.io/giggaboo/neon-sand/"><img src="previews/art/neon-sand.svg" width="150" alt="Neon Sand"></a> | [Neon Sand](neon-sand/) | A glowing falling-sand toy: pour rainbow sand, water, glitter and seeds, and grow neon flowers. Nothing to lose |
 | <a href="https://iamgnu.github.io/giggaboo/neon-doodle/"><img src="previews/art/neon-doodle.svg" width="150" alt="Neon Doodle"></a> | [Neon Doodle](neon-doodle/) | A glowing paint toy: neon lines, sparkles and stamps, kaleidoscope mirrors and soft chimes |
 | <a href="https://iamgnu.github.io/giggaboo/neon-pop/"><img src="previews/art/neon-pop.svg" width="150" alt="Neon Pop"></a> | [Neon Pop](neon-pop/) | Endless bubble wrap to pop: a pure stress-relief toy |

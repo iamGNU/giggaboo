@@ -60,7 +60,7 @@ The neon look isn't required, but it helps your game fit in.
    Try it with the keyboard, the mouse, a controller if you have one, and a phone. If you don't have a phone handy, use Chrome's device toolbar (F12, then the phone icon).
 
 5. **Add it to the collection:**
-   - **`index.html`** (the game picker): copy a card into the section that fits: Relax, Puzzles, Table games, Arcade or Sports. Change the link, the name and the one-line description, draw a small SVG picture (300 × 150), and add your name:
+   - **`index.html`** (the game picker): copy a card into the section that fits: Adventure, Relax, Puzzles, Table games, Arcade or Sports. Change the link, the name and the one-line description, draw a small SVG picture (300 × 150), and add your name:
 
      ```html
      <a class="card comet" href="neon-comet/index.html">
