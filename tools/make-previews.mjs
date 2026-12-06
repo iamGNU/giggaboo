@@ -47,6 +47,7 @@ const HOOKS = {
   'neon-chess': 'Chess vs the Computer, Pick Its Rating',
   'neon-temple': 'Light-Beam Puzzle Adventure',
   'neon-tales': 'Gentle Storybook Adventure',
+  'neon-zombies': 'Kid-Friendly Zombie Shooter',
   'neon-blaster': 'First-Person Blaster Ride',
   'neon-run': 'Endless Runner with a Cruise Mode',
   'neon-bricks': 'Brick Breaker with Power-Ups',

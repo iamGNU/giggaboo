@@ -11,6 +11,7 @@ const GAMES = [
   'neon-slide', 'neon-trace', 'neon-swarm', 'neon-kick', 'neon-breach', 'neon-drive', 'neon-cricket',
   'neon-mines', 'neon-doodle', 'neon-hockey', 'neon-bricks', 'neon-golf', 'neon-sand', 'neon-link',
   'neon-ludo', 'neon-run', 'neon-bowling', 'neon-blaster', 'neon-isle', 'neon-chess', 'neon-temple', 'neon-tales',
+  'neon-zombies',
 ];
 const FILES = [
   './', './index.html', './leaderboard.html', './manifest.webmanifest',

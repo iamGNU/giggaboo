@@ -35,10 +35,10 @@ If you beat The Core before levels 6 to 10 were added, level 6 is already unlock
 |---|---|---|---|
 | Move / strafe | Left stick | W A S D (↑ ↓ also move) | Put your left thumb anywhere on the left half and drag: a stick appears under it |
 | Look / turn | Right stick | Mouse (click to capture), or ← → / Q E | Drag anywhere on the right half |
-| Shoot (hold) | RT / R2 or RB / R1 | Left click, Space or J | Hold **FIRE** (bottom right); slide the same thumb to aim while firing |
+| Shoot (hold) | RB / R1 | Left click, Space or J | Hold **FIRE** (bottom right); slide the same thumb to aim while firing |
 | Sprint | LB / L1 or click the left stick | Shift | Push the stick all the way up |
 | Map on/off | Y / △ | Tab or F | **MAP** button, top right |
-| Pause | Start / Options | Esc or P | ‖ button, top right |
+| Pause | Start / Options or R2 | Esc or P | ‖ button, top right |
 | Sound on/off | Back / Create | M | Speaker button, top right |
 
 On a controller or a touch screen, aiming has light assistance: the shot is a little forgiving, and turning slows slightly while your crosshair is on an enemy. You only aim left and right (there's no looking up or down), so the right stick or a sideways drag is all you need. **Look speed** in the menu changes how fast you turn.
