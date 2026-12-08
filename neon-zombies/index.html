@@ -216,15 +216,20 @@ const DECO = { l: { name: 'lamp', r: 0.16 }, t: { name: 'tree', r: 0.34 }, u: { 
 // The town, area by area. Map letters:
 //   walls: see WALLS · . floor · p start · e exit gate · f checkpoint lantern · * secret star · a ammo crate
 //   s shuffler · j jogger · o spitter · c chonk · b Baker Bigbun · g the Gloom King
-//   r survivor · n named survivor (area.named) · k gate key · v switch · q carousel · z where waves come from
+//   r survivor · n named survivor (area.named) · k gate key · v switch · q carousel · z backup spot for waves
 //   l lamp · t tree · u bench · x crates · y balloons · i hydrant
+// Zombie letters only say how many of each kind start in each part of the area: every visit they start on
+// random tiles (see scatterZombies), and waves and helpers come from random hidden spots (see spawnSpot).
 // goals, in order: cure (n zombies), cureZone (every zombie that starts in zone), rescue (n survivors),
 // key (find the key and open the gate), switch (n switches, which open the shutters), hold (stand by the
 // carousel for secs while waves come), boss (cure the boss). Then the exit gate opens.
+// wake: rescuing a survivor. secs: how long you stay close while they wake up; waves: the zombies the Gloom
+// sends meanwhile, spread out over the wake-up (the first comes at once).
 const AREAS = [
   { name: 'Maple Lane', icon: 'house', par: 150, sky: ['#0b1030', '#3a2a72'], floor: ['#151a36', '#232a52'], grid: '156,255,46', walls: { A: '#ff8a3d', T: '#ffd23f' },
     goals: [{ t: 'cure', n: 4, text: 'Cure 4 sleepy zombies' }, { t: 'rescue', n: 1, text: 'Rescue the survivor' }],
-    radio: { start: "Tuktuk's radio: Morning, Glow Ranger! The Gloom made the whole town sleepy.", g1: "Tuktuk's radio: Someone's hiding in the shop! Walk up and say hello.", exit: "Tuktuk's radio: Brilliant! The exit gate is glowing. See you at camp!" },
+    wake: { secs: 8, waves: ['ss', 'sss'] },
+    radio: { start: "Tuktuk's radio: Morning, Glow Ranger! The Gloom made the whole town sleepy.", g1: "Tuktuk's radio: Someone's stuck in a Gloom bubble in the shop! Stay close to wake them up.", exit: "Tuktuk's radio: Brilliant! The exit gate is glowing. See you at camp!" },
     map: [
       'AAAATTTTAAAAATTTTTAAAATTTTAAAA',
       'A*..A....l.......l.....A....*A',
@@ -242,6 +247,7 @@ const AREAS = [
     ] },
   { name: 'Bumblebee Park', icon: 'tree', par: 240, sky: ['#061a2c', '#1d5260'], floor: ['#0d2219', '#163a2a'], grid: '93,255,158', walls: { '#': '#9cff2e' },
     goals: [{ t: 'rescue', n: 3, text: 'Rescue 3 survivors' }],
+    wake: { secs: 8, waves: ['sj', 'jss'] },
     radio: { start: "Tuktuk's radio: Joggers in the park! Joggers are quick, so keep glowing.", exit: "Tuktuk's radio: Everyone's safe. Head for the gate!" },
     map: [
       '##################################',
@@ -268,6 +274,7 @@ const AREAS = [
   { name: 'Page-Turner Library', icon: 'book', par: 300, indoor: true, sky: ['#120a1c', '#2c1a3c'], floor: ['#1e140e', '#33231a'], grid: '255,190,110', walls: { T: '#ff8a3d' },
     named: 'Shubu',
     goals: [{ t: 'key', text: 'Find the gate key' }, { t: 'rescue', n: 1, text: 'Rescue Shubu' }],
+    wake: { secs: 10, waves: ['sso', 'sjo', 'ss'] },
     radio: { start: "Tuktuk's radio: Shubu is stuck in the library archive! The gate key is in the reading room.", g1: "Tuktuk's radio: The archive is open. Find Shubu!", exit: "Shubu: Thank you, Ranger! The exit's this way!" },
     map: [
       'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
@@ -324,6 +331,7 @@ const AREAS = [
     ] },
   { name: 'Lantern Harbour', icon: 'anchor', par: 330, sky: ['#040c22', '#15345e'], floor: ['#161420', '#26222e'], grid: '255,210,63', walls: { A: '#3be8ff', T: '#ff7ad9' },
     goals: [{ t: 'cureZone', zone: [16, 9, 22, 12], text: 'Cure the zombies on the pier' }, { t: 'rescue', n: 2, text: 'Rescue 2 sailors' }],
+    wake: { secs: 10, waves: ['ssj', 'cso'] },
     radio: { start: "Tuktuk's radio: Chonks on the docks! Big softies, but a Chonk takes a lot of glow.", g1: "Tuktuk's radio: The pier is clear. Two sailors still need a hand!", exit: "Tuktuk's radio: Ahoy! The harbour lights are back on." },
     map: [
       'AAAAAAAAAATTTTTTTTTTAAAAAAAAAAAAAAA',
@@ -351,6 +359,7 @@ const AREAS = [
     named: 'Aryan',
     goals: [{ t: 'switch', n: 1, text: 'Switch on the carousel' }, { t: 'hold', secs: 45, text: 'Hold the carousel' }, { t: 'rescue', n: 1, text: 'Rescue Aryan' }],
     waves: [{ at: 0, z: 'sssj' }, { at: 9, z: 'ssjo' }, { at: 18, z: 'sjjso' }, { at: 27, z: 'ssocj' }, { at: 36, z: 'sjsjo' }],
+    wake: { secs: 10, waves: ['sjo', 'jsj', 'ss'] },
     radio: { start: "Tuktuk's radio: The funfair is packed! Switch the carousel on and keep it glowing.", g1: "Tuktuk's radio: Here come the zombies! Stay by the carousel until the music stops.", g2: "Tuktuk's radio: Aryan is hiding in the striped tent!", exit: "Aryan: Woo-hoo! Thanks, Ranger!" },
     map: [
       'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF',
@@ -437,6 +446,7 @@ const AREAS = [
     ] },
 ];
 const STAR_COINS = 30, RESCUE_COINS = 25;
+const WAKE_R = 3; // how close you stay to a survivor for the wake-up ring to fill
 const GROANS = {
   shuffler: ['mmmrrr… snacks?', 'hugs?', 'sleepy…', 'zzz… cookies?', 'mrrr… pancakes?', 'nap time…'],
   jogger: ['jog jog jog…', 'hup, hup…', 'mrrr… marathon?', 'zoom zoom…'],
@@ -1636,11 +1646,79 @@ function spawnZombie(type, x, y, awake) {
     awake, atk: rand(0.5, 1.5), t: 0, seed: Math.random() * 10, flash: 0, slow: 0, wind: 0, lunge: 0,
     say: '', sayT: 0, sayCd: rand(2, 8), cured: false, helper: false, zone: false, wave: false, appear: awake ? 0.6 : 0,
     phase: 0, shield: false, shieldHit: 0, spawnT: 12, called: false, wa: Math.random() * TAU, wt: 0,
+    amb: null, sh: 0, // amb: the survivor the Gloom sent it after; sh: wait before it can bump that survivor again
   };
   zombies.push(e);
   run.total++;
   if (T.boss) run.boss = e;
   return e;
+}
+// A floor tile a zombie can stand on without sitting on top of things: clear of lamps, trees and benches,
+// and a little way from the carousel, the exit, lanterns, survivors, switches and pick-ups.
+function tileFree(x, y) {
+  if (!walkable(x, y)) return false;
+  for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) {
+    if (i >= 0 && j >= 0 && i < world.w && j < world.h && world.deco[j * world.w + i]) return false;
+  }
+  const cx = x + 0.5, cy = y + 0.5, near = (o, r) => Math.hypot(o.x - cx, o.y - cy) < r;
+  if ((carousel && near(carousel, 3)) || (exitGate && near(exitGate, 1.5))) return false;
+  return !lanterns.some(L => near(L, 3)) && !survivors.some(s => near(s, 1.5)) && !switches.some(s => near(s, 1.2)) && !items.some(it => !it.taken && near(it, 1.2));
+}
+// Zombies start in new places every visit. Each one moves to a random free tile in its own part of the area
+// (locked gates and shutters split an area into parts, so each part keeps its zombies), well away from the
+// start and out of its sight, and spread out. Zombies in a goal zone (the pier) stay in it; bosses stay put.
+function scatterZombies(sx, sy, zones) {
+  const w = world.w, h = world.h, part = new Int16Array(w * h).fill(-1);
+  let np = 0;
+  for (let i = 0; i < w * h; i++) { // number the parts: flood fill over the floor
+    if (part[i] >= 0 || !walkable(i % w, (i / w) | 0)) continue;
+    const q = [i]; part[i] = np;
+    while (q.length) {
+      const c = q.pop(), cx = c % w, cy = (c / w) | 0;
+      for (const [ox, oy] of NB8.slice(0, 4)) {
+        const nx = cx + ox, ny = cy + oy, n = ny * w + nx;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && part[n] < 0 && walkable(nx, ny)) { part[n] = np; q.push(n); }
+      }
+    }
+    np++;
+  }
+  const inZone = (x, y) => zones.some(z => x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]);
+  const startPart = part[Math.floor(sy) * w + Math.floor(sx)], placed = [];
+  const list = zombies.filter(e => !ZTYPE[e.type].boss);
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  for (const e of list) {
+    const ox = Math.floor(e.x), oy = Math.floor(e.y), pt = part[oy * w + ox], zoned = inZone(ox, oy);
+    let pick = null;
+    for (let pass = 0; pass < 3 && !pick; pass++) { // each pass asks a little less
+      const c = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (part[y * w + x] !== pt || inZone(x, y) !== zoned || !tileFree(x, y)) continue;
+        const cx = x + 0.5, cy = y + 0.5, ds = Math.hypot(cx - sx, cy - sy);
+        if (pt === startPart && (ds < 4 || (pass < 2 && (ds < 7 || (ds < 12 && losClear(sx, sy, cx, cy)))))) continue;
+        const gap = pass === 0 ? 2 : 1;
+        if (placed.some(p => Math.hypot(p.x - cx, p.y - cy) < gap)) continue;
+        c.push({ x: cx, y: cy });
+      }
+      if (c.length) pick = c[Math.floor(Math.random() * c.length)];
+    }
+    if (pick) { e.x = e.hx = pick.x; e.y = e.hy = pick.y; }
+    placed.push({ x: e.x, y: e.y });
+  }
+}
+// A random free tile for a zombie to come from: minD to maxD steps from you along the paths, out of your
+// sight if there's such a spot, and not on top of another zombie. Null if there's nowhere.
+function spawnSpot(minD, maxD) {
+  updateFlow();
+  const seen = [], hid = [];
+  for (let y = 0; y < world.h; y++) for (let x = 0; x < world.w; x++) {
+    const f = flowAt(x, y);
+    if (f < minD || f > maxD || !tileFree(x, y)) continue;
+    const cx = x + 0.5, cy = y + 0.5;
+    if (zombies.some(e => !e.cured && Math.hypot(e.x - cx, e.y - cy) < 1.4)) continue;
+    (losClear(P.x, P.y, cx, cy) ? seen : hid).push({ x: cx, y: cy });
+  }
+  const pool = hid.length ? hid : seen;
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 function loadArea(a) {
   const A = AREAS[a];
@@ -1655,6 +1733,7 @@ function loadArea(a) {
     area: a, goal: 0, time: 0, cured: 0, total: 0, rescued: 0, key: false, gateOpen: false, switchesOn: 0, shutters: false,
     holdT: 0, holding: false, wave: 0, exitOpen: false, hurt: false, coins: 0, unreported: 0, boss: null, bossCured: false,
     sleepyT: 0, tip: 0, firstCure: false, cp: null, starsNew: 0, carouselOn: false, kills: { cure: 0, rescue: 0, star: 0 },
+    waking: null,
   });
   exitGate = null; carousel = null; spawnPts = [];
   const found = prog.stars[a] || [];
@@ -1666,7 +1745,7 @@ function loadArea(a) {
       world.grid[y][x] = '.';
       if (ch === 'p') { startX = cx; startY = cy; }
       else if (LETTER_Z[ch]) spawnZombie(LETTER_Z[ch], cx, cy, false);
-      else if (ch === 'r' || ch === 'n') survivors.push({ x: cx, y: cy, v: (folkI++ + a) % FOLK.length, name: ch === 'n' ? A.named : '', rescued: false, seed: Math.random() * 10 });
+      else if (ch === 'r' || ch === 'n') survivors.push({ x: cx, y: cy, v: (folkI++ + a) % FOLK.length, name: ch === 'n' ? A.named : '', rescued: false, seed: Math.random() * 10, on: false, wake: 0, wave: 0, near: false, bump: 0 });
       else if (ch === '*') { items.push({ kind: 'star', x: cx, y: cy, taken: false, idx: starI, old: found.includes(starI) }); starI++; }
       else if (ch === 'k') items.push({ kind: 'key', x: cx, y: cy, taken: false });
       else if (ch === 'a') items.push({ kind: 'ammo', x: cx, y: cy, taken: false });
@@ -1679,6 +1758,7 @@ function loadArea(a) {
     }
   }
   if (exitGate) aimGate(exitGate);
+  scatterZombies(startX, startY, A.goals.filter(g => g.t === 'cureZone').map(g => g.zone));
   for (const g of A.goals) if (g.t === 'cureZone') for (const e of zombies) {
     const tx = Math.floor(e.x), ty = Math.floor(e.y);
     if (tx >= g.zone[0] && tx <= g.zone[2] && ty >= g.zone[1] && ty <= g.zone[3]) e.zone = true;
@@ -1737,7 +1817,12 @@ function updateGoals() {
   }
 }
 function goalLine() {
-  const G = goalsOf();
+  const G = goalsOf(), s = run.waking;
+  if (s) { // waking a survivor comes first, whatever the goal
+    const who = s.name || 'the survivor';
+    if (s.wake < 1) return `Wake ${who}   ${Math.floor(s.wake * 100)}%` + (s.near ? '' : '  (get close!)');
+    return `Cure the Gloom's zombies   ${ambushLeft(s)} left`;
+  }
   if (run.goal >= G.length) return 'Head to the exit gate';
   const g = G[run.goal];
   switch (g.t) {
@@ -1754,6 +1839,7 @@ function goalLine() {
 // Where the current goal is, for the map and the arrow
 function goalSpots() {
   const G = goalsOf(), out = [];
+  if (run.waking) { out.push(run.waking); return out; }
   if (run.goal >= G.length) { if (exitGate) out.push(exitGate); return out; }
   const g = G[run.goal];
   if (g.t === 'rescue') for (const s of survivors) { if (!s.rescued) out.push(s); }
@@ -1794,7 +1880,7 @@ function respawn() {
   // Zombies nearby wander back home, so you never wake up in a hug
   for (const e of zombies) {
     if (e.cured || Math.hypot(e.x - c.x, e.y - c.y) > 6) continue;
-    if (Math.hypot(e.hx - c.x, e.hy - c.y) > 6 && !e.wave && !e.helper && !ZTYPE[e.type].boss) { e.x = e.hx; e.y = e.hy; e.awake = false; }
+    if (Math.hypot(e.hx - c.x, e.hy - c.y) > 6 && !e.wave && !e.amb && !e.helper && !ZTYPE[e.type].boss) { e.x = e.hx; e.y = e.hy; e.awake = false; }
     else { const d = Math.hypot(e.x - c.x, e.y - c.y) || 1; moveCircle(e, ((e.x - c.x) / d) * 2, ((e.y - c.y) / d) * 2, e.radius); }
     e.atk = 1.5; e.wind = 0;
   }
@@ -1884,7 +1970,11 @@ function callHelpers(e, type, n, dist) {
   for (let k = 0; k < n; k++) {
     for (let tries = 0; tries < 12; tries++) {
       let x, y;
-      if (spawnPts.length && type === 'gloomling') { const s = spawnPts[(k + tries) % spawnPts.length]; x = s.x + rand(-0.3, 0.3); y = s.y + rand(-0.3, 0.3); }
+      if (type === 'gloomling') { // from random spots round the room
+        const s = spawnSpot(4, 11) || spawnPts[(k + tries) % spawnPts.length];
+        if (!s) continue;
+        x = s.x + rand(-0.2, 0.2); y = s.y + rand(-0.2, 0.2);
+      }
       else { const a = Math.random() * TAU; x = e.x + Math.cos(a) * dist; y = e.y + Math.sin(a) * dist; }
       if (!blocked(x, y, 0.3) && Math.hypot(x - P.x, y - P.y) > 2.5) {
         const z = spawnZombie(type, x, y, true); z.helper = true;
@@ -2176,7 +2266,7 @@ function updatePlayer(dt) {
 function findUse() {
   let best = null, bd = CFG.useReach;
   const near = (x, y, o) => { const d = Math.hypot(P.x - x, P.y - y); if (d < bd) { bd = d; best = o; } };
-  for (const s of survivors) if (!s.rescued) near(s.x, s.y, { kind: 'rescue', o: s, x: s.x, y: s.y });
+  if (!run.waking) for (const s of survivors) if (!s.rescued) near(s.x, s.y, { kind: 'rescue', o: s, x: s.x, y: s.y });
   for (const s of switches) if (!s.on) near(s.x, s.y, { kind: 'switch', o: s, x: s.x, y: s.y });
   const tx = Math.floor(P.x), ty = Math.floor(P.y);
   for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
@@ -2189,19 +2279,61 @@ function findUse() {
 }
 function useLabel(u) {
   if (!u) return '';
-  if (u.kind === 'rescue') return u.o.name ? `Rescue ${u.o.name}` : 'Rescue';
+  if (u.kind === 'rescue') return u.o.name ? `Wake ${u.o.name}` : 'Wake them up';
   if (u.kind === 'switch') return carousel ? 'Switch on' : 'Turn on';
   return run.key ? 'Open the gate' : 'Locked';
+}
+// Rescuing a survivor takes work. Use starts the wake-up: stay close while the ring fills, and the Gloom sends
+// zombies (wake.waves). A zombie that reaches the survivor knocks the ring back. Once the ring is full and the
+// Gloom's zombies are cured, the bubble pops and the survivor is safe.
+function ambushLeft(s) { return zombies.reduce((n, e) => n + (e.amb === s && !e.cured ? 1 : 0), 0); }
+function sendAmbush(s, list) {
+  for (const ch of list) {
+    const p = spawnSpot(6, 13) || spawnSpot(3, 40);
+    if (!p) continue;
+    const z = spawnZombie(LETTER_Z[ch], p.x, p.y, true); z.amb = s;
+    burst(p.x, p.y, 0.5, '#b26bff', 12, 1.5, 0.6);
+  }
+  Sfx.shieldUp(); Input.rumble(0.3, 0.3, 150);
+}
+function updateRescue(dt) {
+  const s = run.waking;
+  if (!s) return;
+  const W = AREAS[run.area].wake, D = DIFF[prog.diff];
+  if (s.bump > 0) s.bump -= dt;
+  s.near = Math.hypot(P.x - s.x, P.y - s.y) < WAKE_R;
+  if (s.near && s.wake < 1) s.wake = Math.min(1, s.wake + dt / W.secs);
+  while (s.wave < W.waves.length && s.wake >= s.wave / W.waves.length) {
+    sendAmbush(s, W.waves[s.wave]); s.wave++;
+    showToast(s.wave === 1 ? 'The Gloom sends zombies! Stay close and keep glowing.' : 'More sleepy zombies are coming!', CFG.color.pink);
+  }
+  if (s.wake < 1) for (const e of zombies) { // a zombie that reaches the survivor makes them sleepy again
+    if (e.cured || e.appear > 0) continue;
+    if (e.sh > 0) { e.sh -= dt; continue; }
+    if (Math.hypot(e.x - s.x, e.y - s.y) > e.radius + 0.5) continue;
+    e.sh = 1.6; s.bump = 0.4;
+    s.wake = Math.max(0, s.wake - 0.12 * (D.hug || 0.5));
+    floater(s.x, s.y, 1.15, 'zzz…', '#c58bff', 0.9); Sfx.hug();
+  }
+  if (s.wake >= 1 && ambushLeft(s) === 0) finishRescue(s);
+}
+function finishRescue(s) {
+  run.waking = null;
+  s.rescued = true; run.rescued++; run.kills.rescue++;
+  dropCoins(s.x, s.y, RESCUE_COINS, true);
+  townies.push({ x: s.x, y: s.y, v: s.v, t: 0, say: s.name ? `Thanks, Ranger! — ${s.name}` : 'Thank you, Ranger!', scale: 1, help: true });
+  burst(s.x, s.y, 0.8, '#ffe066', 24, 2.2, 0.8);
+  burst(s.x, s.y, 0.6, '#e2d4ff', 20, 2.6, 0.7); // the Gloom bubble pops
+  Sfx.rescue();
+  showToast(s.name ? `${s.name} is safe and heading to base camp!` : 'Survivor rescued! Off to base camp.', CFG.color.good);
+  updateGoals();
 }
 function doUse(u) {
   if (u.kind === 'rescue') {
     const s = u.o;
-    s.rescued = true; run.rescued++; run.kills.rescue++;
-    dropCoins(s.x, s.y, RESCUE_COINS, true);
-    townies.push({ x: s.x, y: s.y, v: s.v, t: 0, say: s.name ? `Thanks, Ranger! — ${s.name}` : 'Thank you, Ranger!', scale: 1, help: true });
-    burst(s.x, s.y, 0.8, '#ffe066', 24, 2.2, 0.8);
-    Sfx.rescue();
-    showToast(s.name ? `${s.name} is safe and heading to base camp!` : 'Survivor rescued! Off to base camp.', CFG.color.good);
+    s.on = true; s.wake = 0; s.wave = 0; run.waking = s;
+    burst(s.x, s.y, 0.6, '#ffe066', 12, 1.6, 0.6);
+    Object.assign(banner, { text: 'WAKE-UP TIME', sub: `Stay close to ${s.name || 'the survivor'}`, t: 2.2, color: CFG.color.coin });
   } else if (u.kind === 'switch') {
     const s = u.o;
     s.on = true; run.switchesOn++;
@@ -2334,7 +2466,7 @@ function updateHold(dt) {
   while (run.wave < W8.length && run.holdT >= W8[run.wave].at) {
     const list = W8[run.wave].z.split(''), pts = spawnPts.filter(s => Math.hypot(s.x - P.x, s.y - P.y) > 6);
     list.forEach((ch, i) => {
-      const s = pts.length ? pts[(i + run.wave * 3) % pts.length] : spawnPts[i % spawnPts.length];
+      const s = spawnSpot(7, 16) || (pts.length ? pts[(i + run.wave * 3) % pts.length] : spawnPts[i % spawnPts.length]);
       const z = spawnZombie(LETTER_Z[ch], s.x + rand(-0.2, 0.2), s.y + rand(-0.2, 0.2), true); z.wave = true;
       burst(z.x, z.y, 0.5, '#b26bff', 12, 1.5, 0.6);
     });
@@ -2613,6 +2745,7 @@ function tutorialTip() {
   const N = padNames();
   if (run.time < 9) return usingPad() ? 'Left stick: move  ·  Right stick: look' : usingTouch() ? 'Left thumb: move  ·  Drag on the right: look' : 'W A S D: move  ·  Mouse: look (click to capture it)';
   if (!run.firstCure) return usingPad() ? `Hold ${N.rb} to glow a zombie until it pops!` : usingTouch() ? 'Hold FIRE to glow a zombie until it pops!' : 'Hold the left mouse button (or Space) to glow a zombie!';
+  if (run.waking) return run.waking.near ? 'Stay close, and glow every zombie that comes!' : 'Get back to the survivor so the ring keeps filling!';
   if (run.goal >= 1 && run.rescued < 1) return `Walk up to the survivor and press ${keyName('use')}`;
   return '';
 }
@@ -2642,6 +2775,7 @@ function playUpdate(dt) {
   updateGoos(wdt);
   updateBolts(wdt);
   updateHold(wdt);
+  updateRescue(wdt);
   updateTownies(wdt);
   updateFx(wdt);
   useTarget = findUse();
@@ -3050,7 +3184,7 @@ function drawSprites() {
       }
       case 1: {
         const f = Math.floor(time * 3 + o.seed) % 2;
-        if (drawSprite(SPR.help[o.v][f], o.x, o.y, 0.48, 0.96, 0.96)) overlays.push(o);
+        if (drawSprite(SPR.help[o.v][f], o.x, o.y, 0.48, 0.96, 0.96)) { drawGloomBubble(o); overlays.push(o); }
         break;
       }
       case 2: {
@@ -3132,6 +3266,15 @@ function drawShieldBubble(o, s) {
   ctx.strokeStyle = '#f0e6ff'; ctx.lineWidth = 4; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
   ctx.globalAlpha = 1;
 }
+function drawGloomBubble(o) { // a survivor stuck in the Gloom: the bubble thins as they wake, and wobbles when bumped
+  const p = screenPt(o.x, o.y, 0.48);
+  if (!p) return;
+  const r = p.s * 0.6 * (1 + (o.bump > 0 ? 0.08 * Math.sin(time * 40) : 0)), k = 1 - o.wake * 0.7;
+  ctx.globalAlpha = 0.22 * k; ctx.fillStyle = '#b26bff'; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
+  ctx.globalAlpha = (0.6 + 0.2 * Math.sin(time * 4)) * k; ctx.setLineDash([12, 10]); ctx.lineDashOffset = -time * 20;
+  ctx.strokeStyle = '#e2d4ff'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  ctx.globalAlpha = 1;
+}
 // Glow rings, groans and thank-yous, drawn over the world
 function drawOverlays() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3153,11 +3296,15 @@ function drawOverlays() {
     } else if (o.say) { // a thankful townsperson
       const p = screenPt(o.x, o.y, 1.08 * o.scale);
       if (p && p.dep < 12 && o.t > 0.45) bubble(o.say, p.x, p.y - 10, clamp(p.s * 0.03, 12, 16), '#1d3a1a', '#eaffd0', Math.min(clamp((o.t - 0.45) * 5, 0, 1), clamp((2.2 - o.t) * 3, 0, 1))); // after the POP
-    } else if (o.v !== undefined) { // a survivor waiting for help
+    } else if (o.v !== undefined) { // a survivor: calls for help, then a ring fills as they wake up
       const p = screenPt(o.x, o.y, 1.08);
       if (!p || p.dep > 16) continue;
-      const by = p.y - 14 - Math.abs(Math.sin(time * 4)) * 6;
-      bubble(o.name ? `${o.name}: Help!` : 'Help!', p.x, by, clamp(p.s * 0.035, 12, 17), '#4a3a00', '#fff3b0', 1);
+      const fs = clamp(p.s * 0.035, usingTouch() ? 14 : 12, 17);
+      if (!o.on) { bubble(o.name ? `${o.name}: Help!` : 'Help!', p.x, p.y - 14 - Math.abs(Math.sin(time * 4)) * 6, fs, '#4a3a00', '#fff3b0', 1); continue; }
+      const r = clamp(p.s * 0.1, 10, 26), ry = p.y - r - 8;
+      ctx.beginPath(); ctx.arc(p.x, ry, r, 0, TAU); ctx.strokeStyle = 'rgba(20,12,40,0.75)'; ctx.lineWidth = 6; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, ry, r, -Math.PI / 2, -Math.PI / 2 + TAU * o.wake); ctx.strokeStyle = o.bump > 0 ? '#c58bff' : '#ffe066'; ctx.lineWidth = 5; ctx.stroke();
+      bubble(o.wake >= 1 ? 'Nearly safe!' : o.near ? 'Zzz… waking up…' : 'Come back!', p.x, ry - r - fs, fs, '#4a3a00', '#fff3b0', 1);
     }
   }
   for (const f of floaters.items) {
@@ -3859,8 +4006,9 @@ function drawHowTo() {
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 414, W - 120, 1);
   ctx.textAlign = 'center';
   text('Glow a zombie until it pops back into a happy townsperson. Cured zombies drop coins.', W / 2, 434, `500 14px ${SANS}`, C.text);
-  text('A zombie hug or goo drains your Glow Shield. Out of shield? You just get too sleepy and wake at the checkpoint.', W / 2, 456, fitFont('A zombie hug or goo drains your Glow Shield. Out of shield? You just get too sleepy and wake at the checkpoint.', 860, 14, 500), C.dim);
-  text('Spend coins at the Glow Shop in base camp. Calm difficulty never drains the shield.', W / 2, 478, `500 14px ${SANS}`, C.dim);
+  const tips = ['Rescue survivors: press Use, stay close while the ring fills, and glow away the zombies the Gloom sends.',
+    'Hugs and goo drain your Glow Shield (never on Calm). Run out and you wake at the last checkpoint. Spend coins at the Glow Shop.'];
+  tips.forEach((t, i) => text(t, W / 2, 456 + i * 22, fitFont(t, 860, 14, 500), C.dim));
   text(usingPad() ? `${N.b}: back` : tch ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${tch ? 15 : 13}px ${SANS}`, C.dim);
 }
 

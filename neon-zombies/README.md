@@ -27,7 +27,7 @@ Change tabs with LB / RB, Q / E or left / right. On **Upgrades**, left / right f
 
 ## Areas
 
-Clear an area's goals to open its **exit gate**, then walk through it. Each clear opens the next area, and you can replay any area for more coins and its three secret stars. On the **Area clear** screen, B / Esc goes back to base camp (after the last area, you see the whole town first).
+Clear an area's goals to open its **exit gate**, then walk through it. Zombies start in new places every visit, and the ones that come later appear from random hidden spots, so no two runs play the same. Each clear opens the next area, and you can replay any area for more coins and its three secret stars. On the **Area clear** screen, B / Esc goes back to base camp (after the last area, you see the whole town first).
 
 | # | Area | Goals |
 |---|---|---|
@@ -41,6 +41,15 @@ Clear an area's goals to open its **exit gate**, then walk through it. Each clea
 | 8 | Gloom Tower | Light 2 glow beacons, then cure the Gloom King (final boss) |
 
 Coins come from cured zombies, rescues and stars. Clearing an area adds a clear bonus, plus a bonus for not being hugged and one for being quick. Coins left on the ground are swept up for you.
+
+### Rescuing survivors
+
+Survivors are stuck asleep in a Gloom bubble, and waking them takes work:
+
+1. Walk up and press **Use** to start the wake-up. A ring fills above them while you stay close.
+2. The Gloom sends sleepy zombies from hidden spots, two or three waves of them. Step too far away and the ring stops filling.
+3. A zombie that reaches the survivor knocks the ring back, so glow them before they get there.
+4. When the ring is full and the Gloom's zombies are cured, the bubble pops and the survivor heads to base camp.
 
 ## Controls
 
