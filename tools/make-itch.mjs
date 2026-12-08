@@ -42,7 +42,7 @@ html = swap('index.html', html, "    q.set('q', location.search || '');", "    q
 html = swap('index.html', html, "  countVisit(location.pathname.replace(/index\\.html$/, ''), document.title, false);", "  countVisit('/', document.title, false);");
 html = swap('index.html', html, "  const base = /^https?:$/.test(location.protocol) ? location.href.split('#')[0].split('?')[0].replace(/index\\.html$/, '') : 'https://iamgnu.github.io/giggaboo/';",
   `  const base = '${SITE}'; // itch.io copy: share the real site`);
-html = swap('index.html', html, '</head>', '<style>/* itch.io copy: no installing from inside a frame */ .install, .ios-hint { display: none !important; }</style>\n</head>');
+html = swap('index.html', html, '</head>', '<style>/* itch.io copy: no installing from inside a frame */ .install, .install-hint { display: none !important; }</style>\n</head>');
 put('index.html', newTab(html));
 put('leaderboard.html', newTab(read('leaderboard.html')));
 

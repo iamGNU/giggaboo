@@ -38,6 +38,7 @@ const HOOKS = {
   'neon-pipes': 'Pipe Connect Puzzle',
   'neon-sudoku': 'Free Sudoku with No Timer',
   'neon-trace': 'One-Line Drawing Puzzle',
+  'neon-arrows': 'Free-the-Arrows Puzzle',
   'neon-ludo': 'Ludo for the Whole Family',
   'neon-solitaire': 'Klondike Solitaire, Unlimited Undo',
   'neon-mahjong': 'Mahjong Solitaire, Always Solvable',

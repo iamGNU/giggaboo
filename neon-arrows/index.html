@@ -1,0 +1,2106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Arrows: Free-the-Arrows Puzzle | Giggaboo</title>
+<!-- Search and link previews: written by tools/make-previews.mjs -->
+<meta name="description" content="Free every arrow from the board. Tap one and it glides away if nothing is in its path; if something is, it bumps and slides back. Endless levels grow from a few short arrows to long winding ribbons, with stars to earn and no timer. Free, no ads, plays in your browser.">
+<link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-arrows/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Giggaboo">
+<meta property="og:title" content="Neon Arrows: Free-the-Arrows Puzzle">
+<meta property="og:description" content="Free every arrow from the board. Tap one and it glides away if nothing is in its path; if something is, it bumps and slides back. Endless levels grow from a few short arrows to long winding ribbons, with stars to earn and no timer. Free, no ads, plays in your browser.">
+<meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-arrows/">
+<meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-arrows.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Neon Arrows: Free-the-Arrows Puzzle. Free on Giggaboo.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Arrows","description":"Free every arrow from the board. Tap one and it glides away if nothing is in its path; if something is, it bumps and slides back. Endless levels grow from a few short arrows to long winding ribbons, with stars to earn and no timer.","url":"https://iamgnu.github.io/giggaboo/neon-arrows/","image":"https://iamgnu.github.io/giggaboo/previews/neon-arrows.jpg","genre":"Puzzle","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<!-- end of search and link previews -->
+<meta name="author" content="Akash">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    display: block; touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Arrows: a game. Play with a controller, keyboard, mouse or touch."></canvas>
+<script>
+'use strict';
+// Controllers, the same in every Giggaboo game:
+// - R2 (the right trigger) is the menu button: during play it opens the game's menu, and in menus it goes
+//   back, just like Esc on a keyboard. So the game itself never sees R2 as a play button.
+// - Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+//   their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+//   axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. They are put
+//   back in the usual order before the game reads them.
+(function () {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+  var raw = navigator.getGamepads.bind(navigator), r2Was = {};
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the Android pad's button FROM[i]
+  function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function usual(p) {
+    var b = [], i, ax = p.axes || [];
+    if (p.mapping !== 'standard' && p.buttons && p.buttons.length >= 15 && /2563|shanwan|android/i.test(p.id || '')) {
+      var hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0;
+      for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+      b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+      b.push(btn(p.buttons[12]));
+      return { b: b, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], mapping: 'standard' };
+    }
+    for (i = 0; i < (p.buttons ? p.buttons.length : 0); i++) b.push(btn(p.buttons[i]));
+    return { b: b, axes: Array.prototype.slice.call(ax), mapping: p.mapping };
+  }
+  function esc(type) {
+    try { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); } catch (e) { /* no page */ }
+  }
+  function fix(p) {
+    if (!p) return p;
+    var u = usual(p), r2 = u.mapping === 'standard' && !!u.b[7] && u.b[7].pressed;
+    if (u.mapping === 'standard' && u.b[7]) u.b[7] = btn(null);
+    if (r2 && !r2Was[p.index] && typeof setTimeout === 'function') {
+      setTimeout(function () { esc('keydown'); setTimeout(function () { esc('keyup'); }, 60); }, 0);
+    }
+    r2Was[p.index] = r2;
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: u.mapping,
+      axes: u.axes, buttons: u.b, vibrationActuator: p.vibrationActuator || null };
+  }
+  try {
+    navigator.getGamepads = function () {
+      var list = raw() || [], out = [];
+      for (var i = 0; i < list.length; i++) out.push(fix(list[i]));
+      return out;
+    };
+  } catch (e) { /* read-only here: controllers work as the browser reports them */ }
+})();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://connectakash.com/' };
+const W = 960, H = 540, TAU = Math.PI * 2;   // the game always draws on 960 x 540; it is scaled to fit the screen
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');              // add ?fps to the address to see the frame rate
+const LOW_RES = QS.has('low');               // add ?low for lighter drawing on very slow machines
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+
+const CFG = {
+  hintTime: 2.2,        // seconds a hint glows
+  rippleTime: 1.15,     // seconds of the ripple across a cleared board, before the card
+  color: {
+    text: '#e8f0ff', dim: '#8390bd', faint: '#56608a', title: '#ff4f9a', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd86b', bump: '#ff5a5a', stone: '#a9b6ff',
+  },
+};
+// Eight bright neon colours for the arrows. Neighbours never share one, but the head's shape alone shows the way.
+const PALETTE = ['#ff5fa8', '#4fd8ff', '#ffd84a', '#8dff6a', '#b98cff', '#ff9a45', '#46ffd0', '#7d93ff'];
+// G major pentatonic, low to high: each arrow freed rings the next step up as the board empties
+const NOTES = [392, 440, 493.88, 587.33, 659.25, 783.99, 880, 987.77, 1174.66, 1318.51, 1567.98, 1760];
+const WIN_WORDS = ['Board clear!', 'All flown away', 'Lovely!', 'Free as birds', 'Smooth flying', 'Nicely done', 'All free!'];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
+const easeInOut = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// 2. Boards: the generator. The same level number always gives the same board.
+// ============================================================
+// GEN-START
+// Directions: 0 up, 1 right, 2 down, 3 left (y grows downward)
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+const BOARD = { x: 190, y: 30, w: 576, h: 460, maxCell: 76 };  // where boards are drawn, and the largest cell
+
+// A small seeded random generator (mulberry32)
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function levelSeed(lv) { return (Math.imul(lv, 2654435761) ^ Math.imul(lv + 0x3c6e, 0x85ebca6b) ^ 0x2f7a91c3) >>> 0; }
+const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+
+// How a level looks: board size, arrow lengths, how often ribbons bend, and stones. It grows smoothly:
+// 1-3 small boards of short straight arrows, 4-10 bends appear, 11-30 bigger boards and stones (from 12),
+// 31 on long winding ribbons of up to 12 cells on boards up to 13 x 9.
+function levelSpec(lv, rng) {
+  let cols, rows;
+  if (lv <= 3) [cols, rows] = [[4, 4], [5, 4], [5, 5]][lv - 1];
+  else if (lv <= 10) [cols, rows] = lv <= 6 ? [6, 6] : lv <= 8 ? [7, 6] : [7, 7];
+  else if (lv <= 30) [cols, rows] = lv <= 16 ? [8, 8] : lv <= 23 ? [9, 8] : [10, 8];
+  else if (lv < 60) [cols, rows] = lv < 40 ? [11, 8] : lv < 50 ? [12, 8] : [12, 9];
+  else { const r = rng(); [cols, rows] = r < 0.3 ? [12, 9] : r < 0.85 ? [13, 9] : [13, 8]; }
+  let minLen, maxLen, turn;
+  if (lv <= 3) { minLen = 1; maxLen = 2; turn = 0; }
+  else if (lv <= 10) { minLen = 2; maxLen = Math.round(lerp(3, 5, (lv - 4) / 6)); turn = lerp(0.3, 0.45, (lv - 4) / 6); }
+  else if (lv <= 30) { minLen = 2; maxLen = Math.round(lerp(5, 8, (lv - 11) / 19)); turn = lerp(0.45, 0.5, (lv - 11) / 19); }
+  else { minLen = 3; maxLen = Math.round(lerp(8, 12, (lv - 31) / 20)); turn = 0.5; }
+  const stones = lv < 12 ? 0 : Math.min(2 + Math.floor((lv - 12) / 9), 5) + (rng() < 0.5 ? 0 : 1) - (lv >= 31 && rng() < 0.2 ? 2 : 0);
+  const cell = Math.floor(Math.min(BOARD.w / cols, BOARD.h / rows, BOARD.maxCell));
+  return { lv, cols, rows, minLen, maxLen, turn, stones: Math.max(0, stones), cell, fill: 0.84 + rng() * 0.06 };
+}
+
+// One attempt at a board. Stones go first. Then arrows are placed one at a time: each new head looks along a
+// line that is empty all the way to the edge, and its body grows backwards from the head without crossing
+// that line. Freeing the arrows in the reverse order they were placed always works, so no board can deadlock.
+function tryBoard(sp, rng) {
+  const { cols, rows } = sp, N = cols * rows;
+  const occ = new Int16Array(N).fill(-1);   // -1 empty, -2 stone, else the arrow's index
+  const stones = [];
+  for (let tries = 0; stones.length < sp.stones && tries < 200; tries++) {
+    const x = 1 + Math.floor(rng() * (cols - 2)), y = 1 + Math.floor(rng() * (rows - 2)), k = y * cols + x;
+    let near = false;
+    for (const s of stones) if (Math.abs((s % cols) - x) <= 1 && Math.abs(((s / cols) | 0) - y) <= 1) near = true;
+    if (near) continue;
+    occ[k] = -2; stones.push(k);
+  }
+  const room = N - stones.length, target = Math.round(room * sp.fill);
+  const arrows = [], onRay = new Uint8Array(N), seen = new Uint8Array(N), queue = new Int16Array(N);
+  let filled = 0, misses = 0;
+  const rayLen = (k, d) => { // empty cells from k to the edge in direction d, or -1 if something is in the way
+    let x = k % cols, y = (k / cols) | 0, n = 0;
+    for (;;) {
+      x += DX[d]; y += DY[d];
+      if (x < 0 || y < 0 || x >= cols || y >= rows) return n;
+      if (occ[y * cols + x] !== -1) return -1;
+      n++;
+    }
+  };
+  // Empty cells cut off from the edge can never take an arrow: count them, to keep the board fillable
+  const deadCells = () => {
+    let head = 0, tail = 0, live = 0, empty = 0;
+    seen.fill(0);
+    for (let k = 0; k < N; k++) {
+      if (occ[k] !== -1) continue;
+      empty++;
+      const x = k % cols, y = (k / cols) | 0;
+      if (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) { seen[k] = 1; queue[tail++] = k; }
+    }
+    while (head < tail) {
+      const k = queue[head++], x = k % cols, y = (k / cols) | 0;
+      live++;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const j = ny * cols + nx;
+        if (!seen[j] && occ[j] === -1) { seen[j] = 1; queue[tail++] = j; }
+      }
+    }
+    return empty - live;
+  };
+  // Grow a body backwards from the head: straight runs, and bends with a straight cell between them so they read clearly
+  const grow = (h, d, want) => {
+    const cells = [h];
+    let x = h % cols, y = (h / cols) | 0, w = (d + 2) % 4, run = 0;
+    const free = (cx, cy) => cx >= 0 && cy >= 0 && cx < cols && cy < rows && occ[cy * cols + cx] === -1 && !onRay[cy * cols + cx] && !cells.includes(cy * cols + cx);
+    while (cells.length < want) {
+      const straight = free(x + DX[w], y + DY[w]);
+      const turns = [];
+      if (cells.length >= 2 && (run >= 2 || cells.length === 2)) for (const t of [(w + 1) % 4, (w + 3) % 4]) if (free(x + DX[t], y + DY[t])) turns.push(t);
+      if (!straight && !turns.length) break;
+      const nd = straight && (!turns.length || rng() >= sp.turn) ? w : turns[Math.floor(rng() * turns.length)];
+      run = nd === w && cells.length > 1 ? run + 1 : 1;
+      w = nd; x += DX[w]; y += DY[w];
+      cells.push(y * cols + x);
+    }
+    return cells;
+  };
+  const cand = [];
+  while (filled < target && misses < 40) {
+    cand.length = 0;
+    let tot = 0;
+    const need = misses < 20 ? sp.minLen : Math.min(sp.minLen, 2);   // later on, shorter arrows fill the gaps
+    for (let k = 0; k < N; k++) {
+      if (occ[k] !== -1) continue;
+      const x = k % cols, y = (k / cols) | 0;
+      for (let d = 0; d < 4; d++) {
+        const r = rayLen(k, d);
+        if (r < 0) continue;
+        const bx = x - DX[d], by = y - DY[d];
+        const back = bx >= 0 && by >= 0 && bx < cols && by < rows && occ[by * cols + bx] === -1;
+        if (!back && need > 1) continue;   // no room behind the head
+        const w = Math.pow(1 + r, 3) * (back ? 1 : 0.1);   // long open lines first: later arrows cover them
+        cand.push(k, d, w); tot += w;
+      }
+    }
+    if (!cand.length) break;
+    let pick = rng() * tot, ci = cand.length - 3;
+    for (let i = 0; i < cand.length; i += 3) { pick -= cand[i + 2]; if (pick <= 0) { ci = i; break; } }
+    const h = cand[ci], d = cand[ci + 1];
+    { let x = h % cols, y = (h / cols) | 0; for (;;) { x += DX[d]; y += DY[d]; if (x < 0 || y < 0 || x >= cols || y >= rows) break; onRay[y * cols + x] = 1; } }
+    const span = sp.maxLen - sp.minLen + 1;
+    const want = Math.min(sp.maxLen <= 2 ? (rng() < 0.8 ? 2 : 1) : sp.minLen + Math.floor(Math.pow(rng(), 0.6) * span), target - filled + 1);
+    const before = deadCells();
+    let best = null, bestScore = -1e9;
+    for (let t = 0; t < 4; t++) {
+      const cells = grow(h, d, Math.max(1, want));
+      for (const c of cells) occ[c] = 999;
+      const dead = deadCells() - before;
+      for (const c of cells) occ[c] = -1;
+      const score = -dead * 3 - Math.abs(want - cells.length) + (cells.length >= need ? 0 : -6);
+      if (score > bestScore) { bestScore = score; best = cells; }
+      if (!dead && cells.length >= want) break;
+    }
+    onRay.fill(0);
+    if (best.length < need) { misses++; continue; }
+    const idx = arrows.length;
+    for (const c of best) occ[c] = idx;
+    arrows.push({ cells: best, dir: d });
+    filled += best.length;
+  }
+  return { cols, rows, stones, arrows, occ, fill: filled / room };
+}
+
+// Neighbouring arrows get different colours
+function colourArrows(b, rng, nCol) {
+  const { cols, rows, occ } = b;
+  for (let i = 0; i < b.arrows.length; i++) {
+    const a = b.arrows[i], taken = new Set();
+    for (const c of a.cells) {
+      const x = c % cols, y = (c / cols) | 0;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const o = occ[ny * cols + nx];
+        if (o >= 0 && o !== i && b.arrows[o].col !== undefined) taken.add(b.arrows[o].col);
+      }
+    }
+    const free = [];
+    for (let k = 0; k < nCol; k++) if (!taken.has(k)) free.push(k);
+    a.col = free.length ? free[Math.floor(rng() * free.length)] : Math.floor(rng() * nCol);
+  }
+}
+
+// The board for a level number
+function generateLevel(lv) {
+  const rng = makeRng(levelSeed(lv));
+  const sp = levelSpec(lv, rng);
+  let best = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const b = tryBoard(sp, rng);
+    if (!best || b.fill > best.fill) best = b;
+    if (b.fill >= 0.8) break;
+  }
+  colourArrows(best, rng, PALETTE.length);
+  best.level = lv; best.cell = sp.cell; best.spec = sp;
+  return best;
+}
+// GEN-END
+
+// ============================================================
+// Canvas and art (the background, the board and the title arrows are drawn once into caches)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;                       // render scale: canvas pixels per game pixel
+let bgCanvas = null, boardLayer = null, dotSprites = [], drifterArt = [];
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  rs = LOW_RES ? 1 : clamp(s * (window.devicePixelRatio || 1), 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  buildArt();
+}
+
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function drawDot(col) {
+  const { c, g } = layer(24, 24);
+  const rg = g.createRadialGradient(12, 12, 0, 12, 12, 12);
+  rg.addColorStop(0, 'rgba(255,255,255,0.95)'); rg.addColorStop(0.25, hexA(col, 0.85)); rg.addColorStop(1, hexA(col, 0));
+  g.fillStyle = rg; g.fillRect(0, 0, 24, 24);
+  return c;
+}
+
+// Arrow shapes for the title screen: cells from the head back to the tail, and the way the head points
+const DRIFT_SHAPES = [
+  { xs: [2, 1, 0], ys: [0, 0, 0], d: 1 },
+  { xs: [0, 0, 1, 2], ys: [0, 1, 1, 1], d: 0 },
+  { xs: [1, 0], ys: [0, 0], d: 1 },
+  { xs: [0, 0, 0, 1, 2], ys: [2, 1, 0, 0, 0], d: 2 },
+  { xs: [2, 2, 1, 0, 0], ys: [0, 1, 1, 1, 2], d: 0 },
+  { xs: [0, 1, 2, 2], ys: [0, 0, 0, 1], d: 3 },
+  { xs: [1, 1, 1], ys: [2, 1, 0], d: 2 },
+];
+
+function buildArt() {
+  // Background: deep navy with a few soft colour clouds
+  const L = layer(W, H), g = L.g;
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#060818'); grad.addColorStop(1, '#0a0d20');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  for (const [x, y, r, col, a] of [[150, 100, 320, '#ff4f9a', 0.06], [820, 450, 330, '#4f6bff', 0.08], [880, 70, 220, '#46ffd0', 0.04], [90, 470, 240, '#b98cff', 0.05]]) {
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, hexA(col, a)); rg.addColorStop(1, hexA(col, 0));
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  bgCanvas = L.c;
+  dotSprites = [...PALETTE, '#ffffff', CFG.color.gold].map(drawDot);
+  // Title arrows, each drawn once into its own small picture
+  const S = 34;
+  drifterArt = DRIFT_SHAPES.map((sh, i) => {
+    const cw = (Math.max(...sh.xs) + 2) * S, ch = (Math.max(...sh.ys) + 2) * S;
+    const T = layer(cw, ch), geo = geomXY(sh.xs, sh.ys, sh.d, S, S / 2, S / 2, 0, 0);
+    for (let pass = 0; pass < 3; pass++) paintArrow(T.g, geo, sh.d, PALETTE[(i * 3) % PALETTE.length], S, pass);
+    return { c: T.c, w: cw, h: ch, d: sh.d };
+  });
+  boardLayer = layer(W, H);
+  G.dirty = true;
+}
+
+// ============================================================
+// Arrow drawing (shared by the board cache, moving arrows and the title)
+// ============================================================
+// Where an arrow's ribbon runs: xs / ys are its cells from the head back to the tail. s slides it forward
+// along its own path (the body follows the head; past the head the path runs straight on), and wob shifts
+// it sideways a little. Returns the ribbon's points and the head's centre, in game pixels.
+function geomXY(xs, ys, d, S, ox, oy, s, wob) {
+  const L = xs.length, last = L - 1;
+  const vx = j => (j <= last ? xs[last - j] : xs[0] + DX[d] * (j - last));
+  const vy = j => (j <= last ? ys[last - j] : ys[0] + DY[d] * (j - last));
+  const at = (u, k) => { const j = Math.floor(u), f = u - j, a = k ? vy : vx; return f ? a(j) + (a(j + 1) - a(j)) * f : a(j); };
+  const bx = ox + (-DY[d]) * wob * S, by = oy + DX[d] * wob * S;
+  const pts = [];
+  const push = (cx, cy) => pts.push(bx + cx * S, by + cy * S);
+  const u0 = s, u1 = s + last, hx = at(u1, 0), hy = at(u1, 1);
+  if (L === 1) push(hx - DX[d] * 0.36, hy - DY[d] * 0.36);
+  else { push(at(u0, 0), at(u0, 1)); for (let j = Math.floor(u0) + 1; j < u1; j++) push(vx(j), vy(j)); }
+  push(hx - DX[d] * 0.1, hy - DY[d] * 0.1);
+  return { pts, hx: bx + hx * S, hy: by + hy * S };
+}
+const ribbonW = S => clamp(S * 0.3, 11, 21);
+function ribbonPath(g, pts) {
+  g.beginPath(); g.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+}
+function headPath(g, hx, hy, d, S) {
+  const fx = DX[d], fy = DY[d], px = -fy, py = fx, tip = S * 0.42, back = S * 0.1, hw = clamp(S * 0.34, 13, 25);
+  g.beginPath();
+  g.moveTo(hx + fx * tip, hy + fy * tip);
+  g.lineTo(hx - fx * back + px * hw, hy - fy * back + py * hw);
+  g.lineTo(hx - fx * back - px * hw, hy - fy * back - py * hw);
+  g.closePath();
+}
+// An arrow in three passes: the wide faint glow, then the ribbon, then the head. The board cache runs each
+// pass over every arrow, so one arrow's glow never smudges a neighbour. No shadowBlur anywhere: it is slow.
+function paintArrow(g, geo, d, col, S, pass, alpha = 1) {
+  const bw = ribbonW(S);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  if (pass === 0) {
+    ribbonPath(g, geo.pts); g.globalAlpha = alpha * 0.17; g.strokeStyle = col; g.lineWidth = bw * 2.3; g.stroke();
+    headPath(g, geo.hx, geo.hy, d, S); g.lineWidth = bw * 1.2; g.stroke();
+  } else if (pass === 1) {
+    ribbonPath(g, geo.pts); g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = bw; g.stroke();
+    g.globalAlpha = alpha * 0.45; g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(2, bw * 0.26); g.stroke();
+  } else {
+    headPath(g, geo.hx, geo.hy, d, S); g.globalAlpha = alpha; g.fillStyle = col; g.fill();
+    g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+    g.globalAlpha = alpha * 0.6; g.strokeStyle = '#ffffff'; g.lineWidth = 1.4; g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+function paintWhole(g, geo, d, col, S, alpha = 1) { for (let pass = 0; pass < 3; pass++) paintArrow(g, geo, d, col, S, pass, alpha); }
+// The chosen arrow, drawn on top: its glow, a bright rim with a thin dark gap (so it shows on every colour), then the arrow
+function paintChosen(geo, d, S, fill, rim, alpha = 1, halo = 0) {
+  const bw = ribbonW(S);
+  paintArrow(ctx, geo, d, fill, S, 0);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const rings = [[rim, halo ? 14 : 10, alpha], ['#070a1c', 4, 1]];
+  if (halo) rings.unshift([rim, 34, halo * 0.3], [rim, 24, halo * 0.45]);
+  for (const [col, extra, a] of rings) {
+    ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.fillStyle = col;
+    ribbonPath(ctx, geo.pts); ctx.lineWidth = bw + extra; ctx.stroke();
+    headPath(ctx, geo.hx, geo.hy, d, S); ctx.lineWidth = extra; ctx.stroke(); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  paintArrow(ctx, geo, d, fill, S, 1);
+  paintArrow(ctx, geo, d, fill, S, 2);
+}
+function starPath(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r;
+    if (i) ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); else ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.closePath();
+}
+function drawStar(x, y, r, on, alpha = 1) {
+  starPath(x, y, r);
+  ctx.lineJoin = 'round';
+  if (on) {
+    ctx.globalAlpha = alpha * 0.25; ctx.strokeStyle = CFG.color.gold; ctx.lineWidth = r * 0.6; ctx.stroke();
+    ctx.globalAlpha = alpha; ctx.fillStyle = CFG.color.gold; ctx.fill();
+  } else {
+    ctx.globalAlpha = alpha * 0.6; ctx.fillStyle = 'rgba(131,144,189,0.12)'; ctx.fill();
+    ctx.strokeStyle = CFG.color.faint; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// Sound: a tiny WebAudio synth, one-shots only (nothing plays on its own)
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, muted: false, last: {},
+  init() { // browsers only allow sound after a key press, click or tap, so this runs on each one
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: the game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0) { // a note sliding from f1 to f2 Hz, with a soft start and end (no clicks)
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.7) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.2, delay);
+  },
+  // An arrow flies free: a soft rising note, one step higher each time as the board empties
+  fly(p) {
+    if (!this.ok('fly', 0.03)) return;
+    const f = NOTES[clamp(Math.round(p * (NOTES.length - 1)), 0, NOTES.length - 1)];
+    this.tone(f * 0.94, f, 0.08, 'sine', 0.03);
+    this.bell(f, 0.075, 0.02, 0.6);
+    this.tone(f * 0.5, f * 0.75, 0.22, 'triangle', 0.018, 0.02);
+  },
+  bump(delay) { if (this.ok('bump', 0.06)) { this.tone(330, 210, 0.16, 'sine', 0.07, delay); this.tone(120, 70, 0.14, 'sine', 0.08, delay); } },
+  clear() {
+    if (!this.ok('clear', 0.5)) return;
+    [392, 493.88, 587.33, 783.99, 987.77].forEach((f, i) => this.bell(f, 0.06, i * 0.08, 1.8));
+    this.tone(196, 196, 1.4, 'sine', 0.04, 0.05);
+  },
+  hint()    { if (this.ok('hint', 0.2)) { this.bell(1318.51, 0.035, 0, 0.5); this.bell(1567.98, 0.03, 0.09, 0.6); } },
+  restart() { if (this.ok('restart', 0.2)) this.tone(660, 330, 0.3, 'sine', 0.045); },
+  start()   { if (this.ok('start', 0.2)) { this.tone(440, 440, 0.12, 'sine', 0.045); this.tone(659.25, 659.25, 0.16, 'sine', 0.04, 0.05); } },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select()  { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+  },
+};
+
+// ============================================================
+// Input: controller + keyboard + mouse + touch, merged into one state.
+//   Input.up / down / left / right   one cursor or menu step this frame (keys repeat; the stick and D-pad repeat when held)
+//   Input.action                     A, Space or Enter: send the chosen arrow flying
+//   Input.hint, Input.restart        Y or H, X or R
+//   Input.pagePrev / pageNext        LB / RB, Q / E or Page Up / Page Down (the Levels screen)
+//   Input.ptr                        the mouse or finger: x, y (game pixels), down, clicked (a tap or click this frame)
+//   Input.device                     what was used last: 'kb', 'mouse', 'touch' or 'pad'
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const Input = {
+  held: new Set(), pressed: new Set(), navKeys: new Set(),   // keyboard: held now, pressed this frame, and arrow steps (with key repeat)
+  ptr: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, id: null, x0: 0, y0: 0, dragged: false },
+  pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start with tap hints
+  action: false, up: false, down: false, left: false, right: false,
+  select: false, back: false, pause: false, mute: false, hint: false, restart: false, pagePrev: false, pageNext: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'PageUp' || e.code === 'PageDown') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.held.add(e.code);
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.held.delete(e.code));
+    addEventListener('blur', () => { this.held.clear(); this.ptr.down = false; this.ptr.id = null; });
+    // Mouse and touch. The listeners are on the whole window, so the black bars beside the game work too.
+    addEventListener('pointerdown', e => {
+      const p = this.ptr;
+      if (e.pointerType === 'mouse' ? e.button !== 0 : p.id !== null) return; // left button only; one finger at a time
+      this.toWorld(e);
+      p.down = true; p.id = e.pointerId; p.x0 = p.x; p.y0 = p.y; p.dragged = false;
+      this.device = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+      Sfx.init();
+    });
+    addEventListener('pointermove', e => {
+      const p = this.ptr;
+      if (p.id !== null ? e.pointerId !== p.id : e.pointerType !== 'mouse') return;
+      this.toWorld(e);
+      p.moved = true;
+      if (e.pointerType === 'mouse') this.device = 'mouse';
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) > 14) p.dragged = true;
+    });
+    const end = e => {
+      const p = this.ptr;
+      if (p.id !== e.pointerId) return;
+      if (e.type === 'pointerup') {
+        this.toWorld(e);
+        if (!p.dragged) p.clicked = true; // a tap or click, not a drag
+        Sfx.init();                        // phones unlock sound when the finger lifts
+      }
+      p.down = false; p.id = null;
+    };
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('gamepadconnected', e => { this.padIndex = e.gamepad.index; this.prev.length = 0; showToast('Controller connected'); });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e) { // screen position -> game pixels (outside 0..W / 0..H over the black bars)
+    const r = canvas.getBoundingClientRect();
+    if (r.width && r.height) {
+      this.ptr.x = ((e.clientX - r.left) / r.width) * W;
+      this.ptr.y = ((e.clientY - r.top) / r.height) * H;
+    }
+  },
+
+  getPad() {
+    if (!navigator.getGamepads) return null;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    const cur = this.padIndex != null ? pads[this.padIndex] : null;
+    if (cur && cur.connected) return cur;
+    for (const p of pads) {
+      if (p && p.connected) { this.padIndex = p.index; this.prev.length = 0; return p; }
+    }
+    this.padIndex = null;
+    return null;
+  },
+
+  poll(dt) {
+    const P = this.pressed, N = this.navKeys;
+    let up = N.has('ArrowUp') || N.has('KeyW'), down = N.has('ArrowDown') || N.has('KeyS');
+    let left = N.has('ArrowLeft') || N.has('KeyA'), right = N.has('ArrowRight') || N.has('KeyD');
+    let action = P.has('Space') || P.has('Enter') || P.has('NumpadEnter');
+    let select = action, back = P.has('Escape') || P.has('Backspace');
+    let pause = P.has('Escape') || P.has('KeyP'), mute = P.has('KeyM');
+    let hint = P.has('KeyH'), restart = P.has('KeyR');
+    let pagePrev = P.has('KeyQ') || P.has('PageUp'), pageNext = P.has('KeyE') || P.has('PageDown');
+
+    const pad = this.getPad();
+    this.pad = pad;
+    if (pad) {
+      const prev = this.prev, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // The first frame with a controller: buttons already held (like A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      const tap = i => on(i) && !prev[i];
+      // Buttons (standard layout): 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 Back/Select, 9 Start, 12-15 D-pad.
+      // R2 is never read here: the controller block at the top turns it into Esc (pause / back).
+      if (tap(0)) { action = true; select = true; }
+      if (tap(1)) back = true;
+      if (tap(2)) restart = true;
+      if (tap(3)) hint = true;
+      if (tap(4)) pagePrev = true;
+      if (tap(5)) pageNext = true;
+      if (tap(9)) { pause = true; select = true; }
+      if (tap(8)) mute = true;
+      // D-pad or left stick: one step per push, repeating while it is held
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
+      let step = 0;
+      if (fresh) { this.stickDir = dir; this.stickHold = 0; }
+      else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
+      else if (dir && (this.stickHold += dt) > 0.35) { this.stickHold = 0.24; step = dir; }
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
+      if (any || Math.hypot(ax, ay) > 0.5) this.device = 'pad';
+      if (any) Sfx.init();
+    }
+    this.action = action; this.up = up; this.down = down; this.left = left; this.right = right;
+    this.select = select; this.back = back; this.pause = pause; this.mute = mute;
+    this.hint = hint; this.restart = restart; this.pagePrev = pagePrev; this.pageNext = pageNext;
+  },
+
+  endFrame() { this.pressed.clear(); this.navKeys.clear(); this.ptr.clicked = false; this.ptr.moved = false; },
+
+  rumble(strong, weak, ms) { // a short controller buzz, where supported
+    const a = this.pad && this.pad.vibrationActuator;
+    if (!a || !a.playEffect) return;
+    try {
+      const r = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak });
+      if (r && r.catch) r.catch(() => {});
+    } catch (e) { /* rumble not supported */ }
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function padNames() { // button names to show in hints: PlayStation pads use symbols
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+// Small print is at least 14 px on touch screens, where the whole game is drawn smaller
+const fs = n => (Input.device === 'touch' ? Math.max(n, 14) : n);
+
+// ============================================================
+// Progress: kept for each player (picked on the game list), read once here so switching player in
+// another tab never saves into someone else's slot. Aim lines and sound are shared by the device.
+// ============================================================
+const PLAYER = zuzuPlayer();
+const PKEY = 'neonArrows.progress.' + PLAYER;
+function loadProgress() {
+  let d = null;
+  try { d = JSON.parse(load(PKEY, 'null')); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object') d = {};
+  const int = (v, lo, def) => { v = Math.floor(Number(v)); return v >= lo ? Math.min(v, 999999) : def; };
+  const level = int(d.level, 1, 1), best = Math.max(level, int(d.best, 1, 1));
+  const stars = typeof d.stars === 'string' ? d.stars.replace(/[^0-3]/g, '0').slice(0, best) : '';
+  const b = d.board;
+  const board = b && typeof b === 'object' && b.level === level && typeof b.gone === 'string' && /^[01]*$/.test(b.gone)
+    ? { level, gone: b.gone, bumps: int(b.bumps, 0, 0) } : null;
+  return { level, best, stars, solved: int(d.solved, 0, 0), taught: d.taught === 1 ? 1 : 0, board };
+}
+const P = loadProgress();   // level: the one to play next (or in progress), best: the highest reached
+function saveProgress() {
+  save(PKEY, JSON.stringify({ v: 1, level: P.level, best: P.best, stars: P.stars, solved: P.solved, taught: P.taught, board: P.board }));
+}
+const starsOf = lv => Number(P.stars[lv - 1]) || 0;
+function setStars(lv, n) {
+  let s = P.stars;
+  while (s.length < lv) s += '0';
+  if (n > (Number(s[lv - 1]) || 0)) s = s.slice(0, lv - 1) + n + s.slice(lv);
+  P.stars = s;
+}
+const totalStars = () => { let t = 0; for (const c of P.stars) t += Number(c) || 0; return t; };
+let aimOn = load('neonArrows.aim', '1') === '1';
+Sfx.muted = load('neonArrows.muted', '0') === '1';
+
+// ============================================================
+// Screens and menus
+// ============================================================
+let state = 'title', stateT = 0, time = 0;   // 'title', 'howto', 'levels', 'play', 'paused' or 'win'
+let pausedFrom = 'play', howtoFrom = 'title', levelsFrom = 'title';
+let menuSel = 0;
+const menuRects = [];
+const toast = { text: '', t: 0 };
+let restartArm = false;   // "Restart from level 1" waits for a second press; moving away cancels it
+let resultInfo = null;
+const HUD_PAUSE = { x: W - 64, y: 6, w: 56, h: 56 };   // 56 px: about 40 CSS px on a small phone
+const HUD_SOUND = { x: W - 128, y: 6, w: 56, h: 56 };
+const HINT_BTN = { x: 778, y: 92, w: 168, h: 56 };
+const RESTART_BTN = { x: 778, y: 160, w: 168, h: 56 };
+const hitOf = r => ({ x: r.x - 10, y: r.y - 6, w: r.w + 20, h: r.h + 12 });   // a near miss still belongs to the button
+const HUD_HITS = [HUD_PAUSE, HUD_SOUND, HINT_BTN, RESTART_BTN].map(hitOf);
+const LX = 96, RX = 862;   // centres of the left and right panels
+
+function showToast(s, t = 2.2) { toast.text = s; toast.t = t; }
+function toggleSound() { Sfx.toggle(); save('neonArrows.muted', Sfx.muted ? 1 : 0); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
+function toggleAim() { aimOn = !aimOn; save('neonArrows.aim', aimOn ? 1 : 0); }
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; restartArm = false; }
+function pauseGame() { pausedFrom = state; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; stateT = 0; Sfx.blip(); }
+function toTitle(sel = 0) { clearFx(); setState('title'); menuSel = sel; }
+
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', hint: 'Soft notes as the arrows fly.' }; }
+function aimItem() { return { id: 'aim', label: 'Aim lines', value: aimOn ? 'On' : 'Off', hint: 'A faint dotted line shows the path ahead of the chosen arrow.' }; }
+function titleItems() {
+  const first = P.level === 1 && P.best === 1 && !P.board;
+  return [
+    { id: 'play', label: first ? 'Play' : `Continue  ·  level ${fmt(P.level)}`,
+      hint: first ? 'Begin with a small board of short arrows.' : P.board ? 'Pick up your board where you left it.' : `Your next board is level ${fmt(P.level)}.` },
+    { id: 'levels', label: 'Levels', hint: 'Replay any level you have reached, and see your stars.' },
+    { id: 'restart', label: restartArm ? 'Press again to restart' : 'Restart from level 1', hint: 'Back to the first board. Your stars and best level are kept.' },
+    aimItem(),
+    soundItem(),
+    { id: 'howto', label: 'How to Play', hint: 'Controls, stars and a few tips.' },
+    { id: 'games', label: 'All Games', hint: 'Back to Giggaboo.' },
+  ];
+}
+function pauseItems() {
+  return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: 'Restart level' }, { id: 'levels', label: 'Levels' },
+    aimItem(), soundItem(), { id: 'howto', label: 'How to Play' }, { id: 'quit', label: 'Quit to menu' }];
+}
+function winItems() {
+  return [{ id: 'next', label: `Next level  ·  ${fmt(resultInfo ? resultInfo.level + 1 : P.level)}` }, { id: 'replay', label: 'Replay' }, { id: 'levels', label: 'Levels' }];
+}
+function changeSetting(id) { // menu items with a `value` are settings: left/right or select changes them
+  if (id === 'sound') toggleSound();
+  else if (id === 'aim') toggleAim();
+}
+
+// Moves the menu cursor and returns the id of the item chosen this frame (or null)
+function menuInput(items) {
+  const I = Input, p = I.ptr, n = items.length;
+  if (menuSel >= n) menuSel = 0;
+  if (I.up) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.down) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if ((p.moved && I.device === 'mouse') || p.clicked) {
+    for (let i = 0; i < n; i++) if (menuRects[i] && inRect(p, menuRects[i]) && menuSel !== i) { menuSel = i; if (!p.clicked) Sfx.tick(); }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clicked = p.clicked && r && inRect(p, r);
+  if (it.value !== undefined) {
+    if (I.left || I.right || I.select || clicked) { changeSetting(it.id); Sfx.tick(); }
+    return null;
+  }
+  if (I.select || clicked) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// 3. Play: freeing arrows, bumps, hints and the board in progress
+// ============================================================
+const G = {
+  B: null, occ: null, alive: null, bumpFlag: null,   // the board, who is where, and who is still on it
+  S: 60, bx: 0, by: 0, bw: 0, bh: 0,                 // cell size and the board's place on screen
+  total: 0, left: 0, freed: 0, bumps: 0,
+  cursor: 0, fly: [], bumping: [], tints: [], hint: null,
+  phase: 'play', phaseT: 0, ripT: -1, restartArm: 0, dirty: true,
+};
+const cellX = k => G.bx + ((k % G.B.cols) + 0.5) * G.S;
+const cellY = k => G.by + (((k / G.B.cols) | 0) + 0.5) * G.S;
+function cellAt(x, y) {
+  const c = Math.floor((x - G.bx) / G.S), r = Math.floor((y - G.by) / G.S);
+  return c < 0 || r < 0 || c >= G.B.cols || r >= G.B.rows ? -1 : r * G.B.cols + c;
+}
+// The arrow under a point: its own cell, or one right beside it if the finger landed in an empty cell
+function arrowAt(x, y) {
+  if (!G.B || x < G.bx - 4 || y < G.by - 4 || x > G.bx + G.bw + 4 || y > G.by + G.bh + 4) return -1;
+  const k = cellAt(clamp(x, G.bx, G.bx + G.bw - 0.01), clamp(y, G.by, G.by + G.bh - 0.01));
+  if (k >= 0 && G.occ[k] >= 0) return G.occ[k];
+  let best = -1, bd = G.S * 0.3;
+  const c0 = Math.floor((x - G.bx) / G.S), r0 = Math.floor((y - G.by) / G.S);
+  for (let r = r0 - 1; r <= r0 + 1; r++) {
+    for (let c = c0 - 1; c <= c0 + 1; c++) {
+      if (c < 0 || r < 0 || c >= G.B.cols || r >= G.B.rows) continue;
+      const o = G.occ[r * G.B.cols + c];
+      if (o < 0) continue;
+      const x0 = G.bx + c * G.S, y0 = G.by + r * G.S;
+      const d = Math.hypot(Math.max(x0 - x, 0, x - x0 - G.S), Math.max(y0 - y, 0, y - y0 - G.S));
+      if (d < bd) { bd = d; best = o; }
+    }
+  }
+  return best;
+}
+// Where an arrow's line of flight first meets something: { clear, n: empty cells before it, cell }
+function rayInfo(a) {
+  const B = G.B;
+  let x = a.xs[0], y = a.ys[0], n = 0;
+  for (;;) {
+    x += DX[a.dir]; y += DY[a.dir];
+    if (x < 0 || y < 0 || x >= B.cols || y >= B.rows) return { clear: true, n, cell: -1 };
+    const k = y * B.cols + x;
+    if (G.occ[k] !== -1) return { clear: false, n, cell: k };
+    n++;
+  }
+}
+function freeArrows() {
+  const out = [];
+  G.B.arrows.forEach((a, i) => { if (G.alive[i] && !G.bumpFlag[i] && rayInfo(a).clear) out.push(i); });
+  return out;
+}
+function arrowGeom(a, s = 0, wob = 0) { return geomXY(a.xs, a.ys, a.dir, G.S, G.bx + G.S / 2, G.by + G.S / 2, s, wob); }
+
+function loadLevel(lv, restore) {
+  const B = generateLevel(lv), n = B.arrows.length;
+  for (const a of B.arrows) { a.xs = a.cells.map(c => c % B.cols); a.ys = a.cells.map(c => (c / B.cols) | 0); }
+  Object.assign(G, {
+    B, occ: Int16Array.from(B.occ), alive: new Uint8Array(n).fill(1), bumpFlag: new Uint8Array(n),
+    S: B.cell, bw: B.cols * B.cell, bh: B.rows * B.cell, total: n, left: n, freed: 0, bumps: 0,
+    fly: [], bumping: [], tints: [], hint: null, phase: 'play', phaseT: 0, ripT: -1, restartArm: 0, dirty: true,
+  });
+  G.bx = Math.round(BOARD.x + (BOARD.w - G.bw) / 2);
+  G.by = Math.round(BOARD.y + (BOARD.h - G.bh) / 2);
+  const b = P.board;
+  if (restore && b && b.level === lv && b.gone.length === n) {
+    for (let i = 0; i < n; i++) if (b.gone[i] === '1') removeArrow(i);
+    G.bumps = b.bumps;
+    if (!G.left) loadLevel(lv, false);   // never expected: a finished board starts again
+  }
+  // The cursor starts on the arrow nearest the middle
+  let best = 0, bd = Infinity;
+  for (let k = 0; k < G.occ.length; k++) {
+    if (G.occ[k] < 0) continue;
+    const d = Math.hypot(cellX(k) - (G.bx + G.bw / 2), cellY(k) - (G.by + G.bh / 2));
+    if (d < bd) { bd = d; best = k; }
+  }
+  G.cursor = best;
+}
+function removeArrow(i) {
+  G.alive[i] = 0;
+  for (const c of G.B.arrows[i].cells) G.occ[c] = -1;
+  G.left--; G.freed++;
+}
+function saveBoard() {
+  if (!G.B || G.phase !== 'play') return;
+  let gone = '';
+  for (let i = 0; i < G.total; i++) gone += G.alive[i] ? '0' : '1';
+  P.level = G.B.level;
+  P.board = { level: G.B.level, gone, bumps: G.bumps };
+  saveProgress();
+}
+function startLevel(lv, restore) {
+  Sfx.init();
+  clearFx();
+  P.level = lv;
+  P.best = Math.max(P.best, lv);
+  loadLevel(lv, restore);
+  if (!restore || !P.board || P.board.level !== lv) P.board = null;
+  saveProgress();
+  setState('play');
+  Sfx.start();
+}
+
+function tryFree(i) {
+  if (G.phase !== 'play' || i < 0 || !G.alive[i] || G.bumpFlag[i]) return;
+  const a = G.B.arrows[i], r = rayInfo(a);
+  if (r.clear) flyAway(i, r.n);
+  else bump(i, r);
+}
+function flyAway(i, n) {
+  const a = G.B.arrows[i], L = a.cells.length;
+  removeArrow(i);
+  const total = L - 1 + n + 1.45;   // the head reaches the edge after n + 0.5 cells; the tail follows it out
+  G.fly.push({ i, t: 0, dur: 0.3 + 0.03 * total, total, n, out: false });
+  if (G.hint && G.hint.i === i) G.hint = null;
+  G.dirty = true;
+  Sfx.fly(G.total > 1 ? (G.freed - 1) / (G.total - 1) : 1);
+  Input.rumble(0.05, 0.2, 40);
+  if (!G.left) boardCleared();
+  else saveBoard();
+}
+// Blocked: the head slides up to the cell before the blocker, wobbles, and slides back. One bump; nothing else changes.
+function bump(i, r) {
+  G.bumps++;
+  const n = r.n, still = REDUCE_MOTION;
+  const d = still ? 0 : n > 0 ? n : 0.25;
+  const tOut = still ? 0 : 0.07 + 0.045 * Math.min(d, 6), tWob = still ? 0 : 0.28, tBack = still ? 0 : 0.14 + 0.03 * Math.min(d, 6);
+  if (!still) { G.bumping.push({ i, t: 0, d, tOut, tWob, tBack }); G.bumpFlag[i] = 1; G.dirty = true; }
+  G.tints.push({ cell: r.cell, t: 0, delay: tOut, dur: still ? 0.7 : 0.55 });
+  Sfx.bump(tOut);
+  Input.rumble(0.25, 0.1, 70);
+  if (!P.taught) { P.taught = 1; showToast("Bumped! Something's in its way. Try another arrow.", 4); }
+  saveBoard();
+}
+function bumpShift(b) { // how far along its path a bumping arrow has slid, and its sideways wobble (in cells)
+  const t = b.t;
+  if (t < b.tOut) return [b.d * easeOut(t / b.tOut), 0];
+  if (t < b.tOut + b.tWob) { const k = (t - b.tOut) / b.tWob; return [b.d, Math.sin(k * TAU * 2.5) * (1 - k) * 0.1]; }
+  return [b.d * (1 - easeInOut(Math.min(1, (t - b.tOut - b.tWob) / b.tBack))), 0];
+}
+function flyShift(f) { // a launch: it starts gently and speeds up
+  const p = Math.min(1, f.t / f.dur);
+  return f.total * p * (0.35 + 0.65 * p);
+}
+
+// A hint lights one arrow whose path to the edge is clear: the one nearest the cursor
+function requestHint() {
+  if (G.phase !== 'play') return;
+  const list = freeArrows();
+  if (!list.length) return;
+  const cx = G.cursor % G.B.cols, cy = (G.cursor / G.B.cols) | 0;
+  let best = list[0], bd = Infinity;
+  for (const i of list) {
+    const a = G.B.arrows[i];
+    for (let j = 0; j < a.xs.length; j++) {
+      const d = Math.hypot(a.xs[j] - cx, a.ys[j] - cy) + (j ? 0.3 : 0);
+      if (d < bd) { bd = d; best = i; }
+    }
+  }
+  G.hint = { i: best, t: CFG.hintTime };
+  if (Input.device === 'pad' || Input.device === 'kb') G.cursor = G.B.arrows[best].cells[0];
+  Sfx.hint();
+}
+
+// Restart the board (and its bumps). With progress on the board, the button asks for a second press.
+function restartLevel(ask) {
+  if (!G.B || G.phase !== 'play') return;
+  if (ask && G.freed > 0 && G.restartArm <= 0) { G.restartArm = 2.5; Sfx.tick(); return; }
+  const lv = G.B.level;
+  clearFx();
+  loadLevel(lv, false);
+  P.board = null; P.level = lv; saveProgress();
+  Sfx.restart();
+}
+
+function boardCleared() {
+  const lv = G.B.level, stars = G.bumps === 0 ? 3 : G.bumps <= 2 ? 2 : 1, prev = starsOf(lv);
+  G.phase = 'clearing'; G.phaseT = 0; G.hint = null; G.restartArm = 0;
+  setStars(lv, stars);
+  P.level = lv + 1; P.best = Math.max(P.best, lv + 1); P.solved++; P.board = null;
+  saveProgress();
+  zuzuScore(1);   // family leaderboard: one more puzzle solved
+  resultInfo = { level: lv, stars, prev, bumps: G.bumps, arrows: G.total, word: WIN_WORDS[(lv - 1) % WIN_WORDS.length] };
+}
+function toWin() { if (G.ripT < 0) Sfx.clear(); G.phase = 'done'; setState('win'); }
+
+function moveCursor(dc, dr) {
+  const c = clamp((G.cursor % G.B.cols) + dc, 0, G.B.cols - 1), r = clamp(((G.cursor / G.B.cols) | 0) + dr, 0, G.B.rows - 1);
+  const k = r * G.B.cols + c;
+  if (k !== G.cursor) { G.cursor = k; Sfx.tick(); }
+}
+
+// The arrow the player is pointing at: under the cursor (controller, keys), the mouse, or a finger held down
+function chosenArrow() {
+  if (state !== 'play' || G.phase !== 'play') return -1;
+  const p = Input.ptr, dev = Input.device;
+  if (dev === 'mouse') return arrowAt(p.x, p.y);
+  if (dev === 'touch') return p.down && !p.dragged ? arrowAt(p.x0, p.y0) : -1;
+  return G.occ[G.cursor] >= 0 ? G.occ[G.cursor] : -1;
+}
+
+function playInput() {
+  const I = Input, p = I.ptr;
+  if (p.clicked && inRect(p, hitOf(HINT_BTN))) { requestHint(); return; }
+  if (p.clicked && inRect(p, hitOf(RESTART_BTN))) { restartLevel(true); return; }
+  if (G.phase !== 'play') {   // the board is clear: any press skips to the card
+    if (G.phaseT > 0.4 && (I.action || p.clicked)) toWin();
+    return;
+  }
+  if (I.hint) requestHint();
+  if (I.restart) { restartLevel(true); return; }
+  if (I.up) moveCursor(0, -1);
+  if (I.down) moveCursor(0, 1);
+  if (I.left) moveCursor(-1, 0);
+  if (I.right) moveCursor(1, 0);
+  if (I.device === 'mouse' && p.moved) { const k = cellAt(p.x, p.y); if (k >= 0) G.cursor = k; }
+  if (I.action) tryFree(G.occ[G.cursor]);
+  if (p.clicked) {
+    // A tap near a button belongs to the button, never to the board
+    for (const r of HUD_HITS) if (inRect(p, r) || inRect({ x: p.x0, y: p.y0 }, r)) return;
+    const i = arrowAt(p.x0, p.y0);
+    const k = cellAt(p.x0, p.y0);
+    if (k >= 0) G.cursor = i >= 0 ? G.B.arrows[i].cells[0] : k;
+    if (i >= 0) tryFree(i);
+  }
+}
+
+function stepBoard(dt) {
+  for (let j = G.fly.length - 1; j >= 0; j--) {
+    const f = G.fly[j];
+    f.t += dt;
+    const a = G.B.arrows[f.i], s = flyShift(f);
+    if (!f.out && s >= f.n + 0.5) { // the head crosses the edge: a soft ring where it leaves
+      f.out = true;
+      const ex = G.bx + (a.xs[0] + 0.5 + DX[a.dir] * (f.n + 0.5)) * G.S, ey = G.by + (a.ys[0] + 0.5 + DY[a.dir] * (f.n + 0.5)) * G.S;
+      ring(ex, ey, 4, G.S * 0.8, 0.5, PALETTE[a.col], 2, REDUCE_MOTION ? 0.25 : 0.8);
+      burst(ex, ey, a.col, LOW_RES ? 3 : 7, 120, 0.55, 7);
+    }
+    if (f.t >= f.dur) G.fly.splice(j, 1);
+  }
+  for (let j = G.bumping.length - 1; j >= 0; j--) {
+    const b = G.bumping[j];
+    b.t += dt;
+    if (b.t >= b.tOut + b.tWob + b.tBack) { G.bumping.splice(j, 1); G.bumpFlag[b.i] = 0; G.dirty = true; }
+  }
+  for (let j = G.tints.length - 1; j >= 0; j--) { const t = G.tints[j]; t.t += dt; if (t.t >= t.delay + t.dur) G.tints.splice(j, 1); }
+  if (G.hint && (G.hint.t -= dt) <= 0) G.hint = null;
+  if (G.restartArm > 0) G.restartArm -= dt;
+}
+
+function updatePlay(dt) {
+  G.phaseT += dt;
+  stepBoard(dt);
+  playInput();
+  if (state !== 'play') return;
+  if (G.phase === 'clearing' && !G.fly.length && G.phaseT > 0.15) { G.phase = 'ripple'; G.phaseT = 0; G.ripT = 0; Sfx.clear(); }
+  else if (G.phase === 'ripple') { G.ripT += dt; if (G.phaseT >= CFG.rippleTime) toWin(); }
+}
+
+// ============================================================
+// Levels screen: every level reached, with its stars, 30 to a page
+// ============================================================
+const LVG = { cols: 6, rows: 5, w: 108, h: 62, gap: 12, y0: 84 };
+LVG.per = LVG.cols * LVG.rows;
+LVG.x0 = Math.round((W - (LVG.cols * LVG.w + (LVG.cols - 1) * LVG.gap)) / 2);
+const BACK_BTN = { x: 16, y: 10, w: 124, h: 56 };
+const PAGE_PREV = { x: 22, y: 206, w: 72, h: 132 }, PAGE_NEXT = { x: W - 94, y: 206, w: 72, h: 132 };
+let lvPage = 0, lvSel = 0;
+const lvPages = () => Math.max(1, Math.ceil(P.best / LVG.per));
+const tileRect = i => ({ x: LVG.x0 + (i % LVG.cols) * (LVG.w + LVG.gap), y: LVG.y0 + ((i / LVG.cols) | 0) * (LVG.h + LVG.gap), w: LVG.w, h: LVG.h });
+const tileHit = i => { const r = tileRect(i), g = LVG.gap / 2; return { x: r.x - g, y: r.y - g, w: r.w + LVG.gap, h: r.h + LVG.gap }; };
+const onPage = () => Math.min(LVG.per, P.best - lvPage * LVG.per);
+function enterLevels(from) {
+  const cur = clamp((state === 'win' && resultInfo ? resultInfo.level : P.level) - 1, 0, P.best - 1);
+  setState('levels');
+  levelsFrom = from; lvPage = Math.floor(cur / LVG.per); lvSel = cur % LVG.per;
+}
+function leaveLevels() {
+  Sfx.blip();
+  if (levelsFrom === 'paused') { setState('paused'); menuSel = 2; }
+  else if (levelsFrom === 'win') { setState('win'); menuSel = 2; stateT = 1; }
+  else toTitle(1);
+}
+function turnPage(dir) {
+  const np = lvPage + dir;
+  if (np < 0 || np >= lvPages()) return false;
+  lvPage = np; lvSel = Math.min(lvSel, onPage() - 1); Sfx.tick();
+  return true;
+}
+function updateLevels() {
+  const I = Input, p = I.ptr;
+  if (p.clicked) {
+    if (inRect(p, BACK_BTN)) { leaveLevels(); return; }
+    if (inRect(p, PAGE_PREV)) { turnPage(-1); return; }
+    if (inRect(p, PAGE_NEXT)) { turnPage(1); return; }
+    for (let i = 0; i < onPage(); i++) if (inRect(p, tileHit(i))) { lvSel = i; Sfx.select(); startLevel(lvPage * LVG.per + i + 1, true); return; }
+  }
+  if (I.back) { leaveLevels(); return; }
+  if (I.pagePrev) turnPage(-1);
+  if (I.pageNext) turnPage(1);
+  if (I.device === 'mouse' && p.moved) for (let i = 0; i < onPage(); i++) if (inRect(p, tileHit(i)) && lvSel !== i) { lvSel = i; Sfx.tick(); }
+  const n = onPage(), c = lvSel % LVG.cols;
+  if (I.left) { if (c > 0) { lvSel--; Sfx.tick(); } else if (lvPage > 0) { lvPage--; lvSel = Math.min(lvSel + LVG.cols - 1, onPage() - 1); Sfx.tick(); } }
+  if (I.right) { if (c < LVG.cols - 1 && lvSel < n - 1) { lvSel++; Sfx.tick(); } else if (lvPage < lvPages() - 1) { lvPage++; lvSel = Math.min(lvSel - c, onPage() - 1); Sfx.tick(); } }
+  if (I.up && lvSel >= LVG.cols) { lvSel -= LVG.cols; Sfx.tick(); }
+  if (I.down && lvSel + LVG.cols < n) { lvSel += LVG.cols; Sfx.tick(); }
+  else if (I.down && ((lvSel / LVG.cols) | 0) < (((n - 1) / LVG.cols) | 0)) { lvSel = n - 1; Sfx.tick(); }
+  if (I.select) { Sfx.select(); startLevel(lvPage * LVG.per + lvSel + 1, true); }
+}
+
+// ============================================================
+// Effects
+// ============================================================
+const parts = new Pool(LOW_RES ? 80 : 200, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, ci: 0, size: 6 }));
+const rings = new Pool(32, () => ({ x: 0, y: 0, r0: 0, r1: 0, life: 0, max: 1, color: '#fff', w: 2, a: 0.8 }));
+function burst(x, y, ci, n, speed, life = 0.6, size = 7) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get();
+    if (!p) return;
+    const a = Math.random() * TAU, s = speed * (0.3 + Math.random() * 0.7);
+    p.x = x; p.y = y; p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s;
+    p.max = p.life = life * (0.5 + Math.random() * 0.5); p.ci = ci; p.size = size * (0.6 + Math.random() * 0.8);
+  }
+}
+function ring(x, y, r0, r1, life, color, w = 2, a = 0.8) {
+  const o = rings.get();
+  if (!o) return;
+  o.x = x; o.y = y; o.r0 = r0; o.r1 = r1; o.life = o.max = life; o.color = color; o.w = w; o.a = a;
+}
+function clearFx() { parts.clear(); rings.clear(); }
+// Title arrows drift slowly the way they point (very slowly with less motion)
+const drifters = [];
+for (let i = 0; i < 9; i++) drifters.push({ k: i % DRIFT_SHAPES.length, x: rand(0, W), y: rand(0, H), v: rand(9, 17) * (REDUCE_MOTION ? 0.12 : 1), a: rand(0.22, 0.36) });
+function updateFx(dt) {
+  const drag = Math.pow(0.1, dt);
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.vx *= drag; p.vy *= drag;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (const o of rings.items) if (o.active && (o.life -= dt) <= 0) o.active = false;
+  if (state === 'title' || state === 'howto') {
+    for (const m of drifters) {
+      const art = drifterArt[m.k];
+      if (!art) continue;
+      m.x += DX[art.d] * m.v * dt; m.y += DY[art.d] * m.v * dt;
+      if (m.x > W + 20) m.x = -art.w - 20; else if (m.x < -art.w - 20) m.x = W + 20;
+      if (m.y > H + 20) m.y = -art.h - 20; else if (m.y < -art.h - 20) m.y = H + 20;
+    }
+  }
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  const p = Input.ptr;
+  switch (state) {
+    case 'title': {
+      const items = titleItems(), id = menuInput(items);
+      if (items[menuSel].id !== 'restart') restartArm = false;
+      if (id === 'play') startLevel(P.level, true);
+      else if (id === 'levels') enterLevels('title');
+      else if (id === 'restart') {
+        if (restartArm || (P.level === 1 && !P.board)) { restartArm = false; P.board = null; startLevel(1, false); }
+        else { restartArm = true; showToast('Press again to restart'); }
+      } else if (id === 'howto') { howtoFrom = 'title'; setState('howto'); }
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (Input.back || Input.select || p.clicked) {
+        Sfx.blip();
+        if (howtoFrom === 'paused') { setState('paused'); menuSel = 5; } else toTitle(5);
+      }
+      break;
+    case 'levels': updateLevels(); break;
+    case 'play':
+      if (Input.pause || (p.clicked && inRect(p, hitOf(HUD_PAUSE)))) { pauseGame(); break; }
+      if (p.clicked && inRect(p, hitOf(HUD_SOUND))) { toggleSound(); break; }
+      updatePlay(dt);
+      break;
+    case 'paused': {
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') { resumeGame(); restartLevel(false); }
+      else if (id === 'levels') enterLevels('paused');
+      else if (id === 'howto') { howtoFrom = 'paused'; setState('howto'); }
+      else if (id === 'quit') { if (G.phase === 'play') saveBoard(); toTitle(); }
+      break;
+    }
+    case 'win':
+      if (stateT > 0.6) {
+        if (Input.back) { toTitle(); Sfx.blip(); break; }
+        const id = menuInput(winItems());
+        if (id === 'next') startLevel(resultInfo.level + 1, true);
+        else if (id === 'replay') startLevel(resultInfo.level, false);
+        else if (id === 'levels') enterLevels('win');
+      }
+      break;
+  }
+}
+
+// ============================================================
+// Rendering
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) { // a neon line: a wide faint stroke under a thin bright one (much cheaper than shadowBlur)
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color, halo = 10) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = halo; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); }
+function sprite(i, x, y, d) { ctx.drawImage(dotSprites[i], x - d / 2, y - d / 2, d, d); }
+
+// The still board (frame, grid, stones and every arrow that isn't moving) is drawn once into a cache,
+// and again only when it changes. Each frame copies it and draws just the moving arrows on top.
+function rebuildBoard() {
+  const g = boardLayer.g, S = G.S, B = G.B;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, boardLayer.c.width, boardLayer.c.height); g.setTransform(rs, 0, 0, rs, 0, 0);
+  rr(g, G.bx - 10, G.by - 10, G.bw + 20, G.bh + 20, 16);
+  g.fillStyle = 'rgba(8,11,28,0.6)'; g.fill();
+  g.strokeStyle = 'rgba(131,144,189,0.22)'; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = 'rgba(120,140,230,0.045)';
+  for (let r = 0; r < B.rows; r++) for (let c = 0; c < B.cols; c++) { rr(g, G.bx + c * S + 3, G.by + r * S + 3, S - 6, S - 6, S * 0.18); g.fill(); }
+  g.fillStyle = 'rgba(150,165,235,0.3)';
+  for (let r = 0; r < B.rows; r++) for (let c = 0; c < B.cols; c++) { g.beginPath(); g.arc(G.bx + (c + 0.5) * S, G.by + (r + 0.5) * S, 1.8, 0, TAU); g.fill(); }
+  for (const k of B.stones) paintStone(g, k);
+  const list = [];
+  B.arrows.forEach((a, i) => { if (G.alive[i] && !G.bumpFlag[i]) list.push([a, arrowGeom(a)]); });
+  for (let pass = 0; pass < 3; pass++) for (const [a, geo] of list) paintArrow(g, geo, a.dir, PALETTE[a.col], S, pass);
+  G.dirty = false;
+}
+function paintStone(g, k) { // a fixed glowing block
+  const S = G.S, x = G.bx + (k % G.B.cols) * S, y = G.by + ((k / G.B.cols) | 0) * S, m = S * 0.15;
+  rr(g, x + m, y + m, S - 2 * m, S - 2 * m, S * 0.16);
+  g.fillStyle = '#151a38'; g.fill();
+  g.strokeStyle = hexA(CFG.color.stone, 0.22); g.lineWidth = 7; g.stroke();
+  g.strokeStyle = CFG.color.stone; g.lineWidth = 2; g.stroke();
+  const cx = x + S / 2, cy = y + S / 2, q = S * 0.14;
+  g.beginPath(); g.moveTo(cx, cy - q); g.lineTo(cx + q, cy); g.lineTo(cx, cy + q); g.lineTo(cx - q, cy); g.closePath();
+  g.fillStyle = hexA(CFG.color.stone, 0.55); g.fill();
+}
+
+// A faint dotted line from an arrow's head to the edge of the board
+function aimLine(a, col, alpha) {
+  const S = G.S, B = G.B, d = a.dir;
+  const steps = d === 0 ? a.ys[0] : d === 2 ? B.rows - 1 - a.ys[0] : d === 1 ? B.cols - 1 - a.xs[0] : a.xs[0];
+  const hx = G.bx + (a.xs[0] + 0.5) * S, hy = G.by + (a.ys[0] + 0.5) * S;
+  const from = S * 0.62, to = (steps + 0.5) * S + 6;
+  if (to <= from) return;
+  ctx.beginPath(); ctx.moveTo(hx + DX[d] * from, hy + DY[d] * from); ctx.lineTo(hx + DX[d] * to, hy + DY[d] * to);
+  ctx.setLineDash([0.1, Math.max(10, S * 0.26)]); ctx.lineDashOffset = -time * 14;
+  ctx.lineCap = 'round'; ctx.strokeStyle = col;
+  ctx.globalAlpha = alpha * 0.3; ctx.lineWidth = 9; ctx.stroke();
+  ctx.globalAlpha = alpha; ctx.lineWidth = 4; ctx.stroke();
+  ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
+}
+
+function drawBoard() {
+  if (G.dirty) rebuildBoard();
+  ctx.drawImage(boardLayer.c, 0, 0, W, H);
+  const S = G.S, B = G.B, pulse = 0.5 + 0.5 * Math.sin(time * 5);
+  // A bump's blocker glows red for a moment
+  for (const t of G.tints) {
+    if (t.t < t.delay) continue;
+    const k = (t.t - t.delay) / t.dur, al = (1 - k) * (REDUCE_MOTION ? 0.85 : 0.75), o = G.occ[t.cell];
+    if (o >= 0 && G.alive[o] && !G.bumpFlag[o]) {
+      const a = B.arrows[o];
+      paintWhole(ctx, arrowGeom(a), a.dir, CFG.color.bump, S, al);
+    } else if (o === -2) {
+      const x = G.bx + (t.cell % B.cols) * S, y = G.by + ((t.cell / B.cols) | 0) * S, m = S * 0.1;
+      rrPath(x + m, y + m, S - 2 * m, S - 2 * m, S * 0.18);
+      ctx.globalAlpha = al * 0.5; ctx.fillStyle = CFG.color.bump; ctx.fill(); ctx.globalAlpha = al; glowStroke(CFG.color.bump, 2.5); ctx.globalAlpha = 1;
+    }
+  }
+  // Hint: the arrow pulses and shows its way out
+  const h = G.hint && G.phase === 'play' ? G.hint : null;
+  if (h && G.alive[h.i] && !G.bumpFlag[h.i]) {
+    const a = B.arrows[h.i], geo = arrowGeom(a), fade = Math.min(1, h.t * 2);
+    aimLine(a, CFG.color.gold, 0.9 * fade);
+    const p = REDUCE_MOTION ? 0.7 : pulse;
+    paintChosen(geo, a.dir, S, PALETTE[a.col], '#ffc23a', (0.7 + 0.3 * p) * fade, (0.4 + 0.6 * p) * fade);
+  }
+  // The chosen arrow: a bright outline, and its aim line when that option is on
+  const ci = chosenArrow();
+  if (ci >= 0 && !G.bumpFlag[ci]) {
+    const a = B.arrows[ci], geo = arrowGeom(a);
+    if (aimOn && !(h && h.i === ci)) aimLine(a, PALETTE[a.col], 0.75);
+    paintChosen(geo, a.dir, S, PALETTE[a.col], '#ffffff');
+  }
+  // Bumping arrows slide, wobble and slide back
+  for (const b of G.bumping) {
+    const a = B.arrows[b.i], [s, wob] = bumpShift(b), geo = arrowGeom(a, s, wob);
+    if (b.i === ci) paintChosen(geo, a.dir, S, PALETTE[a.col], '#ffffff');
+    else paintWhole(ctx, geo, a.dir, PALETTE[a.col], S);
+  }
+  // Freed arrows glide along their own path and fly out past the edge, fading as they go
+  if (G.fly.length) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(G.bx - S * 0.7, G.by - S * 0.7, G.bw + S * 1.4, G.bh + S * 1.4); ctx.clip();
+    for (const f of G.fly) {
+      const a = B.arrows[f.i], s = flyShift(f), out = s - (f.n + 0.5);
+      const al = out <= 0 ? 1 : clamp(1 - out / (a.xs.length + 0.9), 0, 1);
+      if (al > 0.01) paintWhole(ctx, arrowGeom(a, s, 0), a.dir, PALETTE[a.col], S, al);
+    }
+    ctx.restore();
+  }
+  // The cursor (controller and keyboard): a soft square on its cell
+  if ((Input.device === 'pad' || Input.device === 'kb') && state === 'play' && G.phase === 'play') {
+    const k = G.cursor, x = G.bx + (k % B.cols) * S, y = G.by + ((k / B.cols) | 0) * S;
+    rrPath(x + 2, y + 2, S - 4, S - 4, S * 0.2);
+    ctx.globalAlpha = 0.55 + 0.3 * pulse; glowStroke('#ffffff', 1.6); ctx.globalAlpha = 1;
+  }
+  if (G.ripT >= 0) drawRipple();
+}
+
+// The ripple across a cleared board
+function drawRipple() {
+  const S = G.S, B = G.B, t = clamp(G.ripT / CFG.rippleTime, 0, 1);
+  const cx = G.bx + G.bw / 2, cy = G.by + G.bh / 2, R = easeOut(t) * (Math.hypot(G.bw, G.bh) / 2 + S);
+  const soft = REDUCE_MOTION ? 0.25 : 1;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let r = 0; r < B.rows; r++) {
+    for (let c = 0; c < B.cols; c++) {
+      const x = G.bx + (c + 0.5) * S, y = G.by + (r + 0.5) * S, d = Math.hypot(x - cx, y - cy);
+      const b = Math.exp(-Math.pow((d - R) / (S * 0.9), 2)) * (1 - t * 0.5);
+      if (b < 0.03) continue;
+      ctx.globalAlpha = b * 0.9 * soft;
+      sprite((c + r) % PALETTE.length, x, y, S * 0.9);
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.save();
+  rrPath(G.bx - 10, G.by - 10, G.bw + 20, G.bh + 20, 16); ctx.clip();
+  circle(cx, cy, R);
+  ctx.globalAlpha = (1 - t) * 0.7 * soft; glowStroke(CFG.color.title, 2.5);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawFx() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const o of rings.items) {
+    if (!o.active) continue;
+    const p = 1 - o.life / o.max;
+    ctx.globalAlpha = (1 - p) * o.a;
+    circle(o.x, o.y, o.r0 + (o.r1 - o.r0) * easeOut(p));
+    glowStroke(o.color, o.w);
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    sprite(p.ci, p.x, p.y, p.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawButton(r, icon) { // the round-cornered pause and sound buttons, top right
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, hitOf(r));
+  rrPath(r.x + 4, r.y + 4, r.w - 8, r.h - 8, 12);
+  ctx.fillStyle = hover ? 'rgba(255,79,154,0.14)' : 'rgba(20,26,52,0.6)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath(); // speaker
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+
+function drawIcon(kind, cx, cy, col) {
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (kind === 'hint') { // a four-point sparkle
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 - Math.PI / 2, d = i % 2 ? 3.4 : 11;
+      if (i) ctx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d); else ctx.moveTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+    }
+    ctx.closePath(); ctx.fill();
+  } else { // restart: a circle arrow
+    ctx.arc(cx, cy, 9, Math.PI * 0.3, Math.PI * 1.85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 2, cy - 14); ctx.lineTo(cx + 8, cy - 8.5); ctx.lineTo(cx + 1, cy - 4); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
+function drawActionButton(r, icon, label, key, glow, enabled) {
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, hitOf(r)) && enabled;
+  const C = CFG.color;
+  ctx.globalAlpha = enabled ? 1 : 0.45;
+  rrPath(r.x, r.y, r.w, r.h, 16);
+  ctx.fillStyle = glow ? 'rgba(255,216,138,0.13)' : hover ? 'rgba(255,79,154,0.13)' : 'rgba(18,24,50,0.7)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * (glow ? 0.65 + 0.35 * Math.sin(time * 5) : hover ? 1 : 0.5);
+  glowStroke(glow ? C.warn : C.title, glow ? 2 : 1.3);
+  ctx.globalAlpha = a;
+  const cy = r.y + r.h / 2, col = glow ? C.warn : C.text;
+  drawIcon(icon, r.x + 28, cy, col);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  text(label, r.x + 50, cy + 1, `700 ${label.length > 9 ? 16 : 20}px ${SANS}`, col);
+  if (key) {
+    ctx.font = `700 13px ${SANS}`;
+    const w = Math.max(24, ctx.measureText(key).width + 12);
+    rrPath(r.x + r.w - 14 - w, cy - 12, w, 24, 8); ctx.fillStyle = 'rgba(131,144,189,0.14)'; ctx.fill();
+    ctx.textAlign = 'center';
+    text(key, r.x + r.w - 14 - w / 2, cy + 1, `700 13px ${SANS}`, C.dim);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function controlLines() {
+  const NN = padNames();
+  switch (Input.device) {
+    case 'pad': return ['D-pad: pick an arrow', `${NN.a}: send it flying`, `${NN.y}: hint  ·  ${NN.x}: restart`, `${NN.start}: pause`];
+    case 'mouse': return ['Point at an arrow', 'Click: send it flying', 'Esc or ‖: pause'];
+    case 'touch': return ['Tap an arrow to send', 'it flying. Hold a finger', 'on it to see its path,', 'slide off to cancel.'];
+    default: return ['Arrows: pick an arrow', 'Space: send it flying', 'H: hint  ·  R: restart', 'Esc: pause  ·  M: sound'];
+  }
+}
+function teachLine() {
+  const NN = padNames();
+  switch (Input.device) {
+    case 'pad': return `Move to an arrow and press ${NN.a} to send it flying`;
+    case 'mouse': return 'Click an arrow to send it flying';
+    case 'touch': return 'Tap an arrow to send it flying';
+    default: return 'Arrow keys pick an arrow  ·  Space sends it flying';
+  }
+}
+function statusLine() {
+  const C = CFG.color;
+  if (G.phase !== 'play') return null;
+  if (G.restartArm > 0) return ['Press Restart again to start this board over', C.warn];
+  if (G.hint) return ['Hint: the glowing arrow has a clear way out', C.warn];
+  if (G.B.level === 1 && !G.freed) return [teachLine(), C.text];
+  if (G.B.level === 12 && !G.freed) return ['Stones never move: nothing flies through them', C.stone];
+  return null;
+}
+const starsOnOffer = () => (G.bumps === 0 ? 3 : G.bumps <= 2 ? 2 : 1);
+
+function drawHUD() {
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // Left: level, arrows left, bumps and the stars still on offer
+  text('LEVEL', LX, 48, `800 ${fs(13)}px ${SANS}`, C.faint);
+  glowText(fmt(G.B.level), LX, 88, `800 ${G.B.level >= 1000 ? 34 : 44}px ${SANS}`, C.title);
+  text('ARROWS LEFT', LX, 146, `800 ${fs(13)}px ${SANS}`, C.faint);
+  text(String(G.left), LX, 178, `800 30px ${MONO}`, C.text);
+  rrPath(LX - 72, 202, 144, 8, 4); ctx.fillStyle = 'rgba(131,144,189,0.18)'; ctx.fill();
+  if (G.freed) { rrPath(LX - 72, 202, Math.max(8, (144 * G.freed) / G.total), 8, 4); ctx.fillStyle = C.title; ctx.fill(); }
+  text('BUMPS', LX, 246, `800 ${fs(13)}px ${SANS}`, C.faint);
+  text(String(G.bumps), LX, 276, `700 26px ${MONO}`, G.bumps ? C.warn : C.text);
+  text('STARS', LX, 322, `800 ${fs(13)}px ${SANS}`, C.faint);
+  const on = G.phase === 'play' ? starsOnOffer() : resultInfo ? resultInfo.stars : 3;
+  for (let i = 0; i < 3; i++) drawStar(LX - 36 + i * 36, 354, 14, i < on);
+  ctx.textAlign = 'center';
+  const cap = G.bumps === 0 ? 'Next bump: ★★' : G.bumps === 1 ? '2 more bumps: ★' : G.bumps === 2 ? '1 more bump: ★' : 'Every clear earns ★';
+  if (G.phase === 'play') text(cap, LX, 388, `500 ${fs(13)}px ${SANS}`, C.dim);
+  // Right: sound and pause, then Hint and Restart, and the controls
+  drawButton(HUD_SOUND, 'sound');
+  drawButton(HUD_PAUSE, 'pause');
+  const NN = padNames(), dev = Input.device, play = G.phase === 'play';
+  const key = (pad, kb) => (dev === 'pad' ? pad : dev === 'kb' ? kb : '');
+  drawActionButton(HINT_BTN, 'hint', 'Hint', key(NN.y, 'H'), false, play);
+  const armed = G.restartArm > 0;
+  drawActionButton(RESTART_BTN, 'restart', armed ? 'Press again' : 'Restart', key(NN.x, 'R'), armed, play);
+  ctx.textAlign = 'center';
+  controlLines().forEach((s, i) => text(s, RX, 262 + i * 24, `500 ${fs(14)}px ${SANS}`, i < 2 ? C.dim : C.faint));
+  if (!aimOn && play) text('Aim lines: off (menu)', RX, 262 + 4 * 24 + 8, `500 ${fs(13)}px ${SANS}`, C.faint);
+  // Under the board: teaching, hints and the restart question
+  const st = statusLine();
+  if (st) {
+    const y = Math.min(G.by + G.bh + 30, 522);
+    ctx.globalAlpha = st[1] === C.text ? 0.8 + 0.2 * Math.sin(time * 3) : 1;
+    text(st[0], BOARD.x + BOARD.w / 2, y, `600 ${fs(17)}px ${SANS}`, st[1]);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function renderPlay() {
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  drawBoard();
+  drawFx();
+  drawHUD();
+}
+
+function drawMenu(items, y0, gap = 48, enabled = true) {
+  menuRects.length = 0;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = 340, h = Math.min(40, gap - 4);
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - Math.max(h, gap) / 2, w, h: Math.max(h, gap) }); // taps between rows still land on one
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = 'rgba(255,79,154,0.1)'; ctx.fill();
+      glowStroke(CFG.color.title, 1.5);
+    }
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * (enabled ? 1 : 0.4);
+    const col = sel ? CFG.color.text : CFG.color.dim;
+    if (it.value !== undefined) {
+      text(it.label, W / 2 - 44, y, `700 20px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, W / 2 + 104, y, `700 16px ${SANS}`, sel ? CFG.color.warn : CFG.color.faint);
+    } else {
+      text(it.label, W / 2, y, `700 20px ${SANS}`, col);
+    }
+    ctx.globalAlpha = a;
+  });
+}
+function menuHelp(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingPad()) return `↑ ↓ choose   ·   ${N.a} select${side}`;
+  if (Input.device === 'touch') return 'Tap a choice';
+  if (Input.device === 'mouse') return 'Click a choice';
+  return `↑ ↓ choose   ·   Enter select${side}`;
+}
+
+function drawDrifters() {
+  for (const m of drifters) {
+    const art = drifterArt[m.k];
+    if (!art) continue;
+    ctx.globalAlpha = m.a;
+    ctx.drawImage(art.c, m.x, m.y, art.w, art.h);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTitle() {
+  const C = CFG.color;
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  drawDrifters();
+  const shade = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 400);
+  shade.addColorStop(0, 'rgba(5,7,15,0.88)'); shade.addColorStop(1, 'rgba(5,7,15,0.2)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('NEON ARROWS', W / 2, 70, `800 62px ${SANS}`, C.title);
+  text('free every arrow from the board', W / 2, 112, `500 16px ${SANS}`, C.dim);
+  const items = titleItems(), y0 = 154, gap = 40;
+  drawMenu(items, y0, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 2, `500 15px ${SANS}`, C.dim);
+  text(menuHelp(it), W / 2, y0 + items.length * gap + 26, `500 ${fs(13)}px ${SANS}`, C.faint);
+  // Footer: controller status, credits, progress
+  const yb = H - 26, pad = Input.pad;
+  circle(30, yb, 4); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  text(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button', 42, yb, `600 12px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(text, yb, `500 12px ${SANS}`, C.dim);
+  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  text(`Best level ${fmt(P.best)}  ·  ★ ${fmt(totalStars())}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fs(12)}px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  drawDrifters();
+  overlay(0.6);
+  const NN = padNames(), C = CFG.color, touch = Input.device === 'touch';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 36, `800 30px ${SANS}`, C.title);
+  const rows = [
+    ['Pick an arrow', 'D-pad / left stick', 'Arrows / W A S D', 'Point at it'],
+    ['Send it flying', NN.a, 'Space / Enter', 'Click or tap it'],
+    ['Hint', NN.y, 'H', 'Hint button'],
+    ['Restart the level', NN.x, 'R', 'Restart button'],
+    ['Pause', `${NN.start} or R2`, 'Esc / P', '‖ button, top right'],
+    ['Sound on / off', NN.select, 'M', 'Speaker button'],
+    ['Menus', `D-pad, ${NN.a}  ·  ${NN.b} back`, 'Arrows, Enter  ·  Esc', 'Tap or click a choice'],
+  ];
+  const cx = [224, 248, 456, 664];
+  const rowF = `600 ${touch ? 15 : 15}px ${SANS}`, headF = `800 ${fs(12)}px ${SANS}`;
+  ctx.textAlign = 'left';
+  text('CONTROLLER', cx[1], 72, headF, C.faint);
+  text('KEYBOARD', cx[2], 72, headF, C.faint);
+  text('MOUSE / TOUCH', cx[3], 72, headF, C.faint);
+  rows.forEach((r, i) => {
+    const y = 96 + i * 23;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, rowF, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 4; j++) text(r[j], cx[j], y, rowF, C.text);
+  });
+  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 268, W - 120, 1);
+  const col = (title, x, lines) => {
+    text(title, x, 292, headF, C.faint);
+    lines.forEach(([s, c], i) => text(s, x, 318 + i * 23, `500 15px ${SANS}`, c || C.text));
+  };
+  ctx.textAlign = 'left';
+  col('THE PUZZLE', 60, [
+    ['Each arrow flies the way its'], ['head points, and its body'], ['follows. It can go once the'],
+    ['way to the edge is clear.'], ['Free every arrow to clear', C.dim], ['the board. No timer.', C.dim],
+  ]);
+  col('STARS', 370, [['No bumps'], ['1 or 2 bumps'], ['Any clear']]);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) drawStar(510 + j * 20, 318 + i * 23, 8, true);
+  ctx.textAlign = 'left';
+  [['A blocked arrow bumps and', C.dim], ['slides back. Nothing else', C.dim], ['changes. Hints are free.', C.dim]]
+    .forEach(([s, c], i) => text(s, 370, 387 + i * 23, `500 15px ${SANS}`, c));
+  col('TIPS', 680, [
+    ['Look for heads with an'], ['open line to the edge.'], ['Aim lines (menu) show'],
+    ['the way ahead.'], ['Stones never move.', C.dim], ['You can never get stuck.', C.dim],
+  ]);
+  ctx.textAlign = 'center';
+  text(usingPad() ? `${NN.b}: back` : touch ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${fs(14)}px ${SANS}`, C.dim);
+}
+
+// A calm card behind a menu so it never competes with the board
+function card(x, y, w, h) {
+  rrPath(x, y, w, h, 24);
+  ctx.fillStyle = 'rgba(7,10,24,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = a;
+}
+
+function drawPause() {
+  overlay(0.55);
+  card(W / 2 - 240, 34, 480, 470);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 80, `800 42px ${SANS}`, CFG.color.text);
+  text(`Level ${fmt(G.B.level)}   ·   ${G.left} ${G.left === 1 ? 'arrow' : 'arrows'} left   ·   ${G.bumps} ${G.bumps === 1 ? 'bump' : 'bumps'}`, W / 2, 118, `500 ${fs(15)}px ${SANS}`, CFG.color.dim);
+  const items = pauseItems();
+  drawMenu(items, 162, 44);
+  const NN = padNames();
+  text(usingPad() ? `${NN.start} or ${NN.b}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : Input.device === 'mouse' ? 'Click an option   ·   Esc: resume' : 'Esc: resume   ·   M: sound',
+    W / 2, 474, `500 ${fs(13)}px ${SANS}`, CFG.color.faint);
+}
+
+function drawWin() {
+  overlay(Math.min(0.55, stateT * 1.5));
+  const r = resultInfo, C = CFG.color, NN = padNames();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 240, 70, 480, 404);
+  glowText(r.word, W / 2, 118, `800 44px ${SANS}`, C.title);
+  text(`Level ${fmt(r.level)} complete`, W / 2, 160, `700 ${fs(19)}px ${SANS}`, C.text);
+  const a0 = ctx.globalAlpha;
+  for (let i = 0; i < 3; i++) { // the stars arrive one by one
+    const k = clamp((stateT - 0.25 - i * 0.18) / 0.3, 0, 1), on = i < r.stars;
+    const sc = on && !REDUCE_MOTION ? 0.6 + 0.4 * easeOut(k) + 0.12 * Math.sin(k * Math.PI) : 1;
+    drawStar(W / 2 - 64 + i * 64, 210, 24 * sc, on && k > 0, a0 * (on ? Math.max(0.35, k) : 1));
+  }
+  ctx.globalAlpha = a0;
+  const better = r.prev && r.stars > r.prev ? '  ·  a new best here' : r.prev > r.stars ? `  ·  your best here: ${r.prev} ★` : '';
+  text(`${r.bumps ? r.bumps + (r.bumps === 1 ? ' bump' : ' bumps') : 'No bumps'}  ·  ${r.arrows} arrows${better}`, W / 2, 258, `500 ${fs(15)}px ${SANS}`, C.dim);
+  drawMenu(winItems(), 306, 48, stateT > 0.6);
+  text(usingPad() ? `${NN.a}: choose   ·   ${NN.b}: main menu` : Input.device === 'touch' ? 'Tap an option' : Input.device === 'mouse' ? 'Click an option' : 'Enter: choose   ·   Esc: main menu',
+    W / 2, 446, `500 ${fs(13)}px ${SANS}`, C.faint);
+  ctx.globalAlpha = 1;
+}
+
+function drawLevels() {
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  overlay(0.35);
+  const C = CFG.color, NN = padNames(), pages = lvPages();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('LEVELS', W / 2, 34, `800 30px ${SANS}`, C.title);
+  text(`Page ${lvPage + 1} of ${pages}   ·   ★ ${fmt(totalStars())} of ${fmt(P.stars.replace(/0/g, '').length * 3)}`, W / 2, 64, `600 ${fs(13)}px ${SANS}`, C.dim);
+  // Back
+  const bh = Input.device === 'mouse' && inRect(Input.ptr, BACK_BTN);
+  rrPath(BACK_BTN.x, BACK_BTN.y + 6, BACK_BTN.w, BACK_BTN.h - 12, 12);
+  ctx.fillStyle = bh ? 'rgba(255,79,154,0.16)' : 'rgba(10,12,30,0.6)'; ctx.fill();
+  ctx.globalAlpha = bh ? 1 : 0.55; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+  text('‹ Back', BACK_BTN.x + BACK_BTN.w / 2, BACK_BTN.y + BACK_BTN.h / 2 + 1, `700 ${fs(16)}px ${SANS}`, C.text);
+  // Page turners
+  for (const [r, dir, ok] of [[PAGE_PREV, -1, lvPage > 0], [PAGE_NEXT, 1, lvPage < pages - 1]]) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, hov = ok && Input.device === 'mouse' && inRect(Input.ptr, r);
+    ctx.globalAlpha = ok ? 1 : 0.2;
+    circle(cx, cy, 26); ctx.fillStyle = hov ? 'rgba(255,79,154,0.16)' : 'rgba(10,12,30,0.6)'; ctx.fill();
+    glowStroke(ok ? C.title : C.dim, 1.4);
+    ctx.beginPath(); ctx.moveTo(cx - dir * 4, cy - 10); ctx.lineTo(cx + dir * 6, cy); ctx.lineTo(cx - dir * 4, cy + 10);
+    ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = C.text; ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
+  }
+  // The levels on this page
+  const n = onPage(), pulse = 0.5 + 0.5 * Math.sin(time * 4);
+  for (let i = 0; i < n; i++) {
+    const lv = lvPage * LVG.per + i + 1, r = tileRect(i), st = starsOf(lv), sel = i === lvSel, cur = lv === P.level;
+    rrPath(r.x, r.y, r.w, r.h, 12);
+    ctx.fillStyle = sel ? 'rgba(255,79,154,0.18)' : st ? 'rgba(16,22,48,0.92)' : 'rgba(12,15,34,0.92)'; ctx.fill();
+    if (sel) glowStroke(C.title, 1.8);
+    else if (cur) { ctx.globalAlpha = 0.45 + 0.35 * pulse; glowStroke(C.title, 1.2); ctx.globalAlpha = 1; }
+    else { ctx.globalAlpha = 0.35; glowStroke(st ? C.dim : C.faint, 1); ctx.globalAlpha = 1; }
+    ctx.textAlign = 'center';
+    text(fmt(lv), r.x + r.w / 2, r.y + 23, `800 ${lv >= 1000 ? 17 : 21}px ${MONO}`, sel || st ? C.text : C.dim);
+    if (st || lv < P.best) for (let k = 0; k < 3; k++) drawStar(r.x + r.w / 2 - 20 + k * 20, r.y + 46, 7.5, k < st);
+    else text('new', r.x + r.w / 2, r.y + 46, `600 ${fs(13)}px ${SANS}`, C.warn);
+  }
+  // About the chosen level, and the keys
+  const lv = lvPage * LVG.per + lvSel + 1, st = starsOf(lv);
+  const about = st ? `Level ${fmt(lv)}  ·  ${'★'.repeat(st)}${st < 3 ? '  ·  replay it with no bumps for ★★★' : '  ·  perfect'}` : lv === P.best ? `Level ${fmt(lv)}  ·  your newest level` : `Level ${fmt(lv)}  ·  not cleared yet`;
+  text(about, W / 2, 458, `600 ${fs(15)}px ${SANS}`, C.text);
+  const keys = usingPad() ? `D-pad choose   ·   ${NN.a} play   ·   ${NN.lb} ${NN.rb} page   ·   ${NN.b} back`
+    : Input.device === 'touch' ? 'Tap a level to play it   ·   ‹ › turn the page'
+    : Input.device === 'mouse' ? 'Click a level to play it   ·   ‹ › turn the page' : 'Arrows choose   ·   Enter play   ·   Q E page   ·   Esc back';
+  text(keys, W / 2, 486, `500 ${fs(13)}px ${SANS}`, C.faint);
+}
+
+// Toasts sit in free space, never over the board, a card, the hint line, the credits or the top centre
+// (where the game list's "Playing as ..." message shows): in play, under the left panel's stars.
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.font = `600 15px ${SANS}`;
+  const spot = state === 'play' ? { x: LX, y: 468, max: 168 } : state === 'title' ? { x: 0, y: 26, max: 250 }
+    : state === 'levels' ? { x: 810, y: 36, max: 250 } : state === 'paused' ? { x: W / 2, y: 522, max: 600 }
+    : state === 'win' ? { x: W / 2, y: 506, max: 600 } : { x: W / 2, y: H - 56, max: 600 };
+  const lines = [];
+  for (const word of toast.text.split(' ')) {
+    const last = lines.length - 1, joined = last >= 0 ? `${lines[last]} ${word}` : word;
+    if (last >= 0 && ctx.measureText(joined).width <= spot.max) lines[last] = joined; else lines.push(word);
+  }
+  let w = 0;
+  for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+  w += 28;
+  const h = lines.length * 19 + 9, x = state === 'title' ? 24 + w / 2 : spot.x;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  rrPath(x - w / 2, spot.y - h / 2, w, h, 14);
+  ctx.fillStyle = 'rgba(10,14,32,0.94)'; ctx.fill();
+  lines.forEach((l, i) => text(l, x, spot.y + (i - (lines.length - 1) / 2) * 19, `600 15px ${SANS}`, CFG.color.text));
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'levels') drawLevels();
+  else {
+    renderPlay();
+    if (state === 'paused') drawPause();
+    if (state === 'win') drawWin();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 6, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05; // after a hiccup, don't jump far ahead
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's website: "Akash" is underlined with a small globe badge,
+// and a click or tap on the credits line on the title screen opens the website in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'AK Games  ·  Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  const gx = bx + badge / 2, gr = badge / 2 - 1; // a small globe: the link opens a website
+  ctx.save();
+  ctx.strokeStyle = LINK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(gx, y, gr, 0, Math.PI * 2);
+  ctx.moveTo(gx - gr, y); ctx.lineTo(gx + gr, y);
+  ctx.moveTo(gx, y - gr); ctx.quadraticCurveTo(gx + gr * 0.95, y, gx, y + gr); ctx.quadraticCurveTo(gx - gr * 0.95, y, gx, y - gr);
+  ctx.stroke();
+  ctx.restore();
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-arrows', title: 'Neon Arrows', label: 'Puzzles solved', kind: 'total', color: '#ff4f9a' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1, msg = '';
+    if (ZUZU_BOARD.kind !== 'total') msg = '★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : '');
+    else if (!before) msg = '★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard';
+    else if (rank < before) msg = '★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title;
+    zuzuOffer(msg, board.players[name].v);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+// Sharing: when a player on a mouse, touch screen or keyboard sets a new best (and now and then for running
+// totals), a Share button joins the message. It opens the device's own share sheet, or copies the link, with
+// the game's name and the score, never a player's name. The game itself sends nothing anywhere. The button
+// goes away after 7 seconds or as soon as the player taps anywhere else, so it never catches a tap meant
+// for the game, and players on a controller don't see it.
+var zuzuHandsAt = 0, zuzuShareAt = Date.now();
+function zuzuOffer(msg, total) {
+  var now = Date.now(), says = ZUZU_BOARD.title + '  ·  ' + ZUZU_BOARD.label + ': ' + total.toLocaleString();
+  var share = now - zuzuHandsAt < 120000 && /^https?:$/.test(location.protocol) &&
+    (ZUZU_BOARD.kind === 'total' ? now - zuzuShareAt > 240000 : !!msg);
+  if (share) zuzuShareAt = now;
+  if (!msg && share) msg = '★ ' + says;
+  if (msg) zuzuToast(msg, share ? says + (ZUZU_BOARD.kind === 'total' ? '. Come and play! Free, no ads.' : '. Can you beat it? Free to play, no ads.') : '');
+}
+function zuzuShare(text) {
+  var url = String(location.href).split('#')[0].split('?')[0].replace(/index\.html$/, '');
+  try {
+    if (navigator.share) { navigator.share({ title: ZUZU_BOARD.title + ' on Giggaboo', text: text, url: url }).catch(function () {}); return; }
+  } catch (e) { /* no share sheet: copy the link instead */ }
+  var shown = function () { zuzuToast(url); };
+  try { navigator.clipboard.writeText(text + ' ' + url).then(function () { zuzuToast('Link copied. Paste it to a friend!'); }, shown); } catch (e) { shown(); }
+}
+function zuzuToast(text, share) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'display:flex;align-items:center;gap:12px;padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);' +
+        'border:2px solid #ffd166;color:#fff4d6;font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
+        'white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = '';
+    var words = document.createElement('span');
+    words.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    words.textContent = text;
+    el.appendChild(words);
+    if (share) {
+      var btn = document.createElement('button'), busy = false;
+      btn.type = 'button';
+      btn.textContent = 'Share';
+      btn.style.cssText = 'flex:none;margin:-4px -12px -4px 0;padding:7px 18px;border:0;border-radius:999px;cursor:pointer;' +
+        'pointer-events:auto;background:#ffd166;color:#14102a;font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      var stop = function (e) { e.stopPropagation(); };
+      var go = function (e) {
+        e.stopPropagation(); e.preventDefault();
+        if (busy) return;
+        busy = true; setTimeout(function () { busy = false; }, 1000);
+        zuzuShare(share);
+      };
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('mousedown', stop);
+      btn.addEventListener('touchstart', stop);
+      btn.addEventListener('pointerup', go);
+      btn.addEventListener('click', go);
+      el.appendChild(btn);
+    }
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () {
+      el.style.opacity = '0';
+      var b = el.querySelector('button');
+      if (b) b.parentNode.removeChild(b);
+    }, share ? 7000 : 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  addEventListener('pointerdown', function (e) {
+    if (e.isTrusted === false) return;
+    zuzuHandsAt = Date.now();
+    var el = document.getElementById('zuzu-toast'), b = el && el.querySelector('button');
+    if (b && !el.contains(e.target)) b.parentNode.removeChild(b); // playing on: the Share button steps aside
+  }, true);
+  addEventListener('keydown', function (e) { if (e.isTrusted !== false) zuzuHandsAt = Date.now(); }, true);
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

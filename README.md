@@ -44,6 +44,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-arrows/"><img src="previews/art/neon-arrows.svg" width="150" alt="Neon Arrows"></a> | [Neon Arrows](neon-arrows/) | Free every arrow from the board: tap one and it glides away if its path is clear. Endless levels from a few short arrows to long winding ribbons, with stars and no timer |
 | <a href="https://iamgnu.github.io/giggaboo/neon-link/"><img src="previews/art/neon-link.svg" width="150" alt="Neon Link"></a> | [Neon Link](neon-link/) | Join each pair of glowing dots with paths that fill every square: 200 puzzles from 5×5 to 9×9, with hints |
 | <a href="https://iamgnu.github.io/giggaboo/neon-mines/"><img src="previews/art/neon-mines.svg" width="150" alt="Neon Mines"></a> | [Neon Mines](neon-mines/) | Find the hidden mines by logic: every board is solvable without guessing, with hints and a gentle mode |
 | <a href="https://iamgnu.github.io/giggaboo/neon-sort/"><img src="previews/art/neon-sort.svg" width="150" alt="Neon Sort"></a> | [Neon Sort](neon-sort/) | Sort coloured balls into tubes until each holds one colour |
