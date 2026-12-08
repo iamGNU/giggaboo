@@ -12,9 +12,11 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 ## Modes
 
-- **Match:** Team Giggaboo against a CPU team (the Comets, Fireflies, Moonbeams or Sparklers). Pick 1, 2 or 3 overs and whether to bat or bowl first. Each side has 3 wickets. After the first innings there's a short scorecard, then the other team chases. Your wins and losses are saved.
+- **Match:** Team Giggaboo against a CPU team (the Comets, Fireflies, Moonbeams or Sparklers). Pick 1, 2 or 3 overs and whether to bat or bowl first. Each side has 3 wickets. After the first innings there's a short scorecard, then the other team chases. On that scorecard, B, Esc or R2 first picks *Quit to menu* and a second press quits, so nobody loses a match by accident. Your wins and losses are saved.
 - **Chase:** ten batting challenges, from 8 runs off 6 balls up to 36 off 12 with a single wicket. Clear a level to unlock the next one. You can replay any level you've unlocked.
 - **Nets:** relaxed batting practice with no outs. Misses don't matter. Your runs, sixes and longest hit (in metres) are tracked, and your best ones are saved.
+
+Wins, cleared Chase levels and Nets bests are saved for whoever is picked in "Who's playing?" on the game list, so each player has their own. Sound, difficulty and match settings are shared.
 
 ## Batting
 
@@ -33,7 +35,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - Out **caught**: a fielder catches a ball in the air, or the keeper catches an edge.
 - There are no LBWs, run-outs, wides or no-balls.
 
-After a hit the view switches to the whole ground from above, with the ball's path, where it will land, and the fielders chasing it. Press any button (or tap) to skip ahead.
+After a hit the view switches to the whole ground from above, with the ball's path, where it will land, and the fielders chasing it. Press A, B, X or Y (or tap) to skip ahead.
 
 ## Bowling
 
@@ -58,8 +60,8 @@ After a hit the view switches to the whole ground from above, with the ball's pa
 | Aim (bowling) | Left stick or D-pad | Arrow keys or W A S D | Point at the pitch | Drag anywhere |
 | Pace or spin | X / □ | Q | Click the PACE / SPIN chip | Tap the PACE / SPIN chip |
 | Bowl | A / ✕ | Space | Click | **BOWL** button (bottom right) |
-| Skip ahead after a shot | Any button | Space | Click | Tap |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Skip ahead after a shot | A, B, X or Y | Space | Click | Tap |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
 All the menus work with any of these: click or tap an option to choose it. The How to Play screen and the hints during play show the controls for whatever you used last. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.

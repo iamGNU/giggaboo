@@ -24,7 +24,7 @@ The kind of choice you make most often picks the ending: **The Garden Star** (ki
 
 ## The storybook
 
-The storybook fills up as the story goes: 28 pages in all, each with its own picture. Some pages are hidden. Look for sparkles along the way, and try curious choices. A page you haven't found yet gives a small hint. Chapters you have reached can be played again from **Chapters** on the title screen.
+The storybook fills up as the story goes: 28 pages in all, each with its own picture. Some pages are hidden. Look for sparkles along the way, and try curious choices. A page you haven't found yet gives a small hint. Chapters you have reached can be played again from **Chapters** on the title screen. Playing an earlier chapter again doesn't move your place: **Continue** still takes you to the furthest point you reached.
 
 ## Controls
 

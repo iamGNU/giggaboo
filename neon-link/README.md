@@ -19,7 +19,8 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Undo** takes back one drag (or a hint, or a restart). **Restart** clears the board, and Undo brings it back.
 - **Hint** lays the correct path for one pair. It starts with a pair you drew the wrong way, otherwise it picks the longest pair left. A hint's path stays put (it shows a dashed light core). Hints are unlimited; solve a puzzle without one for a gold star.
 - **Symbols** (on by default, on the title and pause menus) put a small shape on every dot, so colours that look alike are still easy to tell apart.
-- Your board saves itself, and **Continue** on the title takes you back to it.
+- Your board saves itself, and **Continue** on the title takes you back to it. The last 10 puzzles you worked on each keep their board, so you can hop to another puzzle and come back to find your paths still there.
+- Each player picked on the game list has their own solved puzzles, stars and boards. The first time a player opens the game, any progress saved before this change is copied in for them.
 
 ## Puzzles
 
@@ -47,7 +48,7 @@ Later puzzles in a size have fewer pairs, so their paths are longer and twistier
 | Undo | B / ○ | Z, U or Backspace | Undo button | Undo button |
 | Hint | Y / △ | H | Hint button | Hint button |
 | Restart the board | X / □ | R | Restart button | Restart button |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 | Board size (puzzle list) | LB / RB (or up to the tabs) | Q / E | Click a size | Tap a size |
 

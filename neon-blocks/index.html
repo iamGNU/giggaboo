@@ -41,7 +41,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Blocks: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -91,6 +91,28 @@
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
 
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
+
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
 // ============================================================
@@ -102,8 +124,14 @@ const BOARD = { x: 214, y: 58, s: GRID * CELL };     // board top-left and side 
 const TRAY = { x: 680, y: 58, w: 252, h: 136, gap: 12, cell: 28 };
 const PANEL = { x: 24, w: 166 };
 const REFRESH_BTN = { x: PANEL.x, y: 352, w: PANEL.w, h: 52 };
+const REFRESH_HIT = { x: REFRESH_BTN.x - 4, y: REFRESH_BTN.y - 4, w: REFRESH_BTN.w + 8, h: REFRESH_BTN.h + 8 };
 const PAUSE_BTN = { x: W - 34, y: 28, r: 16 };
+// The pause button's tap area: big enough for a thumb, and it reaches down to the tray's top edge, so a
+// tap a little below the button pauses instead of picking up the first piece.
+const PAUSE_HIT = { x: PAUSE_BTN.x - 30, y: 0, w: 60, h: 56 };
 const TOUCH_LIFT = 40;                               // on touch, a dragged piece floats this far above the finger
+// Phones and tablets start with tap hints (a mouse, key or controller press switches them over as usual).
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const QS = new URLSearchParams(location.search);
 const SHOW_FPS = QS.has('fps');
 const LOW_RES = QS.has('low');
@@ -501,9 +529,9 @@ const DIGITS = ['Digit1', 'Digit2', 'Digit3'], NUMPAD = ['Numpad1', 'Numpad2', '
 const Input = {
   keys: new Set(), pressed: new Set(), navKeys: new Set(),
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
-  ptrQ: [], ptrKind: 'mouse',
+  ptrQ: [], ptrKind: COARSE ? 'touch' : 'mouse',
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0, navLock: false,
-  device: 'kb',
+  device: COARSE ? 'ptr' : 'kb',
   ls: { x: 0, y: 0, m: 0 },
   act: false, pause: false, mute: false, select: false, back: false,
   prevPiece: false, nextPiece: false, refresh: false, num: -1,
@@ -515,7 +543,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code); // key repeat moves the cursor too
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -612,14 +640,13 @@ const Input = {
       if (tap(0) || tap(9)) select = true;
       if (tap(1)) back = true;
       if (tap(4) || tap(6)) prevPiece = true;
-      if (tap(5) || tap(7)) nextPiece = true;
+      if (tap(5)) nextPiece = true;
       if (tap(3)) refresh = true;
       // D-pad or left stick as a cursor: one step per push, auto-repeat when held.
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       if (seeded && dir) this.navLock = true;       // a direction held on arrival waits for a release
       if (this.navLock) { if (dir) dir = 0; else this.navLock = false; }
       let step = 0;
@@ -653,6 +680,9 @@ const Input = {
 };
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function onTouch() { return Input.device === 'ptr' && Input.ptrKind === 'touch'; }
+// Text a player reads is at least 14px on a phone, where it fits
+function fs(px, touchPx = 14) { return onTouch() ? Math.max(px, touchPx) : px; }
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -672,10 +702,22 @@ let state = 'title', stateT = 0, time = 0;
 let pausedFrom = 'play';
 const MODES = ['classic', 'relax'];
 const MODE_LABEL = { classic: 'Classic', relax: 'Relax' };
+// Bests, counters and a game in progress belong to the player picked on the game list ("Who's playing?").
+// The name is read once, so a player switched in another tab can't save into a different slot mid-game.
+// Sound stays a device setting.
+const PLAYER = zuzuPlayer();
+function loadP(key, def) { // a player's first visit copies the old device-wide value once (it's never deleted)
+  const mine = load(key + '.' + PLAYER, null);
+  if (mine != null) return mine;
+  const old = load(key, null);
+  if (old != null) save(key + '.' + PLAYER, old);
+  return old == null ? def : old;
+}
+function saveP(key, v) { save(key + '.' + PLAYER, v); }
 const best = { classic: 0, relax: 0 };
-for (const m of MODES) best[m] = Math.max(0, parseInt(load(`neonBlocks.best.${m}`, '0'), 10) || 0);
+for (const m of MODES) best[m] = Math.max(0, parseInt(loadP(`neonBlocks.best.${m}`, '0'), 10) || 0);
 let stats = { played: { classic: 0, relax: 0 }, lines: 0 };
-try { const s = JSON.parse(load('neonBlocks.stats', '{}')); if (s && s.played) stats = { played: Object.assign(stats.played, s.played), lines: s.lines | 0 }; } catch (e) { /* ignore */ }
+try { const s = JSON.parse(loadP('neonBlocks.stats', '{}')); if (s && s.played) stats = { played: Object.assign(stats.played, s.played), lines: s.lines | 0 }; } catch (e) { /* ignore */ }
 const toast = { text: '', t: 0 };
 let resultInfo = null;
 
@@ -686,10 +728,34 @@ const G = {
   sel: 0, cur: { c: 2, r: 2 }, hold: null, nopeT: 0,
   stuck: false, stuckT: 0, ending: false, endT: 0, recorded: true,
   drag: { down: false, moved: false, sx: 0, sy: 0, wasCarry: false, off: 0 },
-  ptr: { x: W / 2, y: H / 2, kind: 'mouse' },
+  ptr: { x: W / 2, y: H / 2, kind: COARSE ? 'touch' : 'mouse' },
   fly: null,
 };
 const scratch = new Uint8Array(GRID * GRID);
+
+// A game in progress is saved after every move, so closing or reloading the page never loses it:
+// Continue on the title picks it up. It's cleared once the game's score has been recorded.
+const RUN_KEY = 'neonBlocks.game.' + PLAYER;
+function saveRun() {
+  if (G.recorded) return;
+  save(RUN_KEY, JSON.stringify({
+    m: G.mode, b: Array.from(G.board), t: G.tray.map(p => (p ? p.id : '')),
+    s: G.score, p: G.placed, l: G.lines, k: G.streak, bk: G.bestStreak, i: G.idle, r: G.refreshes,
+  }));
+}
+function loadRun() {
+  try {
+    const d = JSON.parse(load(RUN_KEY, '') || 'null');
+    if (!d || !MODES.includes(d.m) || !Array.isArray(d.b) || d.b.length !== GRID * GRID || !Array.isArray(d.t) || d.t.length !== 3) return null;
+    if (d.b.some(v => !(Number.isInteger(v) && v >= 0 && v <= PALETTE.length))) return null;
+    const tray = d.t.map(id => (id ? PIECES.find(p => p.id === id) : null));
+    if (tray.includes(undefined)) return null;
+    const n = k => Math.max(0, Math.floor(+d[k]) || 0);
+    return { mode: d.m, board: d.b, tray, score: n('s'), placed: n('p'), lines: n('l'), streak: n('k'),
+      bestStreak: n('bk'), idle: n('i'), refreshes: Math.min(CFG.refreshes, n('r')) };
+  } catch (e) { return null; }
+}
+let savedRun = loadRun();
 
 const parts = new Pool(320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 }));
 const fades = new Pool(96, () => ({ c: 0, r: 0, color: 0, delay: 0, t: 0, popped: false }));
@@ -713,7 +779,8 @@ function toTitle() { parts.clear(); setState('title'); }
 // ============================================================
 // 2. Playing: dealing, holding, placing, clearing
 // ============================================================
-function startGame(mode) {
+// `from` is a saved game to carry on (Continue on the title); without it a fresh game starts.
+function startGame(mode, from) {
   G.mode = MODES.includes(mode) ? mode : 'classic';
   G.board.fill(0); G.placeT.fill(-9);
   G.score = 0; G.shown = 0; G.placed = 0; G.lines = 0; G.streak = 0; G.bestStreak = 0; G.idle = 0;
@@ -722,10 +789,20 @@ function startGame(mode) {
   G.stuck = false; G.ending = false; G.endT = 0; G.recorded = false;
   G.drag.down = false; G.drag.off = 0;
   parts.clear(); fades.clear(); flashes.clear(); popups.clear();
-  stats.played[G.mode] = (stats.played[G.mode] || 0) + 1;
-  save('neonBlocks.stats', JSON.stringify(stats));
   setState('play');
-  deal(false);
+  if (from) {
+    G.board.set(from.board);
+    G.score = G.shown = from.score; G.placed = from.placed; G.lines = from.lines;
+    G.streak = from.streak; G.bestStreak = from.bestStreak; G.idle = from.idle; G.refreshes = from.refreshes;
+    for (let i = 0; i < 3; i++) { G.tray[i] = from.tray[i]; G.dealT[i] = -i * 0.07; }
+    if (!G.tray.some(Boolean)) deal(false);
+    else { selectAvailable(); checkStuck(); }
+  } else {
+    stats.played[G.mode] = (stats.played[G.mode] || 0) + 1;
+    saveP('neonBlocks.stats', JSON.stringify(stats));
+    deal(false);
+  }
+  saveRun();
 }
 
 function deal(isRefresh) {
@@ -850,6 +927,7 @@ function place(slot, c, r) {
   }
   if (!G.tray[0] && !G.tray[1] && !G.tray[2]) deal(false);
   else { selectAvailable(); checkStuck(); }
+  saveRun();
   return true;
 }
 
@@ -889,16 +967,23 @@ function useRefresh() {
   deal(true);
   Sfx.refresh();
   popup(TRAY.x + TRAY.w / 2, TRAY.y + 18, 'Fresh pieces', CFG.color.good, 16, 1.1);
+  saveRun();
 }
 
-// Saves the best score and counters once per game (on game over, new game or quit).
+// Counts a game's score toward the player's best and the family leaderboard, and adds its lines.
+function recordRun(r) {
+  if (r.score > best[r.mode]) { best[r.mode] = r.score; saveP(`neonBlocks.best.${r.mode}`, r.score); }
+  if (r.mode === 'classic') zuzuScore(r.score);   // family leaderboard: Classic only (Relax's helpers make its scores incomparable)
+  stats.lines += r.lines;
+  saveP('neonBlocks.stats', JSON.stringify(stats));
+}
+
+// Saves the best score and counters once per game (on game over, new game or quit), then drops the saved game.
 function endRun() {
   if (G.recorded) return;
   G.recorded = true;
-  if (G.score > best[G.mode]) { best[G.mode] = G.score; save(`neonBlocks.best.${G.mode}`, G.score); }
-  if (G.mode === 'classic') zuzuScore(G.score);   // family leaderboard: Classic only (Relax's helpers make its scores incomparable)
-  stats.lines += G.lines;
-  save('neonBlocks.stats', JSON.stringify(stats));
+  recordRun(G);
+  save(RUN_KEY, ''); savedRun = null;
 }
 
 function finishGame() {
@@ -980,8 +1065,8 @@ function handlePointer(e) {
     return;
   }
   if (e.t === 'down') {
-    if (Math.hypot(e.x - PAUSE_BTN.x, e.y - PAUSE_BTN.y) < PAUSE_BTN.r + 6) { pauseGame(); return; }
-    if (G.mode === 'relax' && inRect(e, REFRESH_BTN)) { useRefresh(); return; }
+    if (inRect(e, PAUSE_HIT)) { pauseGame(); return; }
+    if (G.mode === 'relax' && inRect(e, REFRESH_HIT)) { useRefresh(); return; }
     const s = traySlotAt(e.x, e.y);
     D.down = true; D.moved = false; D.sx = e.x; D.sy = e.y; D.off = 0; // lifts again once the finger moves
     D.wasCarry = !!(G.hold && G.hold.via === 'ptr' && G.hold.slot === s);
@@ -1052,7 +1137,9 @@ function updateFx(dt) {
 // Menus
 // ============================================================
 function titleItems() {
+  const go = savedRun ? [{ id: 'continue', label: 'Continue', hint: `Back to your ${MODE_LABEL[savedRun.mode]} game, just as you left it (score ${savedRun.score}).` }] : [];
   return [
+    ...go,
     { id: 'classic', label: 'Classic', hint: 'Fill rows and columns. The game ends when no piece fits.' },
     { id: 'relax', label: 'Relax', hint: `Friendlier pieces, plus ${CFG.refreshes} swaps for new pieces when you get stuck.` },
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
@@ -1109,13 +1196,19 @@ function update(dt) {
   switch (state) {
     case 'title': {
       const id = menuInput(titleItems());
-      if (id === 'classic' || id === 'relax') startGame(id);
+      if (id === 'continue') { const r = savedRun; savedRun = null; startGame(r.mode, r); }
+      else if (id === 'classic' || id === 'relax') {
+        if (savedRun) { recordRun(savedRun); savedRun = null; } // a saved game left behind still counts
+        startGame(id);
+      }
       else if (id === 'howto') setState('howto');
       else if (id === 'games') location.href = '../index.html';
       break;
     }
     case 'howto':
-      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 2; Sfx.blip(); }
+      if (Input.back || Input.select || Input.mouse.clicked) {
+        setState('title'); menuSel = titleItems().findIndex(it => it.id === 'howto'); Sfx.blip();
+      }
       break;
     case 'play':
       updatePlay(dt);
@@ -1225,7 +1318,7 @@ function drawBoard() {
     const k = Math.min(1, (f.t - f.delay) / 0.42), cell = CELL * (1 + 0.25 * k), o = (cell - CELL) / 2;
     drawCell(f.color, x - o, y - o, cell, 1 - k);
     if (k < 0.5) {
-      ctx.globalAlpha = 0.35 * (1 - k * 2);
+      ctx.globalAlpha = (REDUCE_MOTION ? 0.2 : 0.35) * (1 - k * 2);
       rrPath(x + 4, y + 4, CELL - 8, CELL - 8, 8); ctx.fillStyle = '#ffffff'; ctx.fill();
       ctx.globalAlpha = 1;
     }
@@ -1233,7 +1326,7 @@ function drawBoard() {
   ctx.globalCompositeOperation = 'lighter';
   for (const f of flashes.items) {
     if (!f.active) continue;
-    ctx.globalAlpha = 0.28 * (1 - f.t / 0.6);
+    ctx.globalAlpha = (REDUCE_MOTION ? 0.15 : 0.28) * (1 - f.t / 0.6); // less motion: a softer band
     ctx.fillStyle = '#bfefff';
     if (f.row) ctx.fillRect(BOARD.x - 6, BOARD.y + f.i * CELL + 6, BOARD.s + 12, CELL - 12);
     else ctx.fillRect(BOARD.x + f.i * CELL + 6, BOARD.y - 6, CELL - 12, BOARD.s + 12);
@@ -1245,7 +1338,7 @@ function drawBoard() {
 function drawLinePreview(g) {
   const L = previewLines(g.p, g.c, g.r);
   if (!L.rows.length && !L.cols.length) return;
-  const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+  const pulse = REDUCE_MOTION ? 0.5 : 0.5 + 0.5 * Math.sin(time * 6); // less motion: a steady glow
   const band = (x, y, w, h) => {
     rrPath(x, y, w, h, 12);
     ctx.globalAlpha = 0.1 + 0.08 * pulse; ctx.fillStyle = '#ffffff'; ctx.fill();
@@ -1334,14 +1427,14 @@ function drawHud() {
   const x = PANEL.x;
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   glowText('NEON BLOCKS', x, 34, `800 18px ${SANS}`, CFG.color.title, 5);
-  text(G.mode === 'relax' ? 'RELAX MODE' : 'CLASSIC MODE', x, 58, `800 11px ${SANS}`, G.mode === 'relax' ? CFG.color.good : CFG.color.accent);
-  text('SCORE', x, 100, `800 11px ${SANS}`, CFG.color.faint);
+  text(G.mode === 'relax' ? 'RELAX MODE' : 'CLASSIC MODE', x, 58, `800 ${fs(11)}px ${SANS}`, G.mode === 'relax' ? CFG.color.good : CFG.color.accent);
+  text('SCORE', x, 100, `800 ${fs(11)}px ${SANS}`, CFG.color.faint);
   text(String(Math.round(G.shown)), x, 130, `800 34px ${MONO}`, CFG.color.text);
   const b = best[G.mode], ahead = G.score > b && b > 0;
-  text('BEST', x, 170, `800 11px ${SANS}`, CFG.color.faint);
+  text('BEST', x, 170, `800 ${fs(11)}px ${SANS}`, CFG.color.faint);
   text(String(Math.max(b, G.score)), x, 192, `700 18px ${MONO}`, ahead ? CFG.color.warn : CFG.color.dim);
-  if (ahead) text('new best!', x + 90, 192, `700 12px ${SANS}`, CFG.color.warn);
-  text('STREAK', x, 232, `800 11px ${SANS}`, CFG.color.faint);
+  if (ahead) text('new best!', x + 90, 192, `700 ${fs(12)}px ${SANS}`, CFG.color.warn);
+  text('STREAK', x, 232, `800 ${fs(11)}px ${SANS}`, CFG.color.faint);
   const mult = Math.min(G.streak, CFG.streakMax);
   text(G.streak > 0 ? `×${mult}` : '–', x, 258, `800 22px ${SANS}`, G.streak > 1 ? CFG.color.accent : CFG.color.dim);
   if (G.streak > 0) { // placements left to clear again and keep the streak
@@ -1351,7 +1444,7 @@ function drawHud() {
       else { ctx.strokeStyle = 'rgba(131,144,189,0.5)'; ctx.lineWidth = 1.2; ctx.stroke(); }
     }
   }
-  text('LINES', x, 296, `800 11px ${SANS}`, CFG.color.faint);
+  text('LINES', x, 296, `800 ${fs(11)}px ${SANS}`, CFG.color.faint);
   text(String(G.lines), x, 318, `700 18px ${MONO}`, CFG.color.dim);
   if (G.mode === 'relax') drawRefreshButton();
 }
@@ -1380,12 +1473,12 @@ function drawRefreshButton() {
   ctx.globalAlpha = 1;
   const N = padNames();
   text(left > 0 ? (usingPad() ? `or press ${N.y}` : Input.device === 'kb' ? 'or press R' : 'tap when stuck') : 'no swaps left',
-    R.x + 4, R.y + R.h + 16, `500 12px ${SANS}`, CFG.color.faint);
+    R.x + 4, R.y + R.h + 16, `500 ${fs(12)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawPauseButton() {
-  const B = PAUSE_BTN;
-  ctx.beginPath(); ctx.arc(B.x, B.y, B.r, 0, TAU);
+  const B = PAUSE_BTN, r = onTouch() ? 20 : B.r; // bigger on a phone (its tap area is PAUSE_HIT)
+  ctx.beginPath(); ctx.arc(B.x, B.y, r, 0, TAU);
   ctx.fillStyle = 'rgba(12,16,36,0.8)'; ctx.fill();
   glowStroke('rgba(131,144,189,0.7)', 1.2);
   ctx.fillStyle = CFG.color.dim;
@@ -1435,7 +1528,7 @@ function drawPlay() {
   drawPopups();
   drawPauseButton();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (!G.ending) text(playHint(), W / 2, H - 22, `500 13px ${SANS}`, CFG.color.faint);
+  if (!G.ending) text(playHint(), W / 2, H - 22, `500 ${fs(13)}px ${SANS}`, CFG.color.faint);
   if (G.stuck && !G.ending) {
     const N = padNames();
     const sub = usingPad() ? `Press ${N.y} for new pieces` : Input.device === 'kb' ? 'Press R for new pieces' : 'Tap "New pieces" on the left';
@@ -1447,10 +1540,10 @@ function drawPlay() {
 function drawMenu(items, y0, enabled = true, gap = 52) {
   menuRects.length = 0;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const w = 330, h = 40;
+  const w = 330, h = Math.min(40, gap - 2);
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the tap area is the whole row, no gaps between rows
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(126,232,250,0.10)'; ctx.fill();
@@ -1484,13 +1577,13 @@ function drawTitle() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('NEON BLOCKS', W / 2, 92, `800 64px ${SANS}`, CFG.color.title);
   text('a calm block puzzle  ·  no timers, no rush', W / 2, 140, `500 15px ${SANS}`, CFG.color.dim);
-  const items = titleItems();
-  drawMenu(items, 204, true, 48);
+  const items = titleItems(), n = items.length, y0 = n > 5 ? 186 : 204, gap = n > 5 ? 42 : 48; // Continue makes 6 rows
+  drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0], N = padNames();
-  text(it.hint, W / 2, 204 + items.length * 48 + 2, `500 14px ${SANS}`, CFG.color.dim);
+  text(it.hint, W / 2, y0 + n * gap + 2, `500 14px ${SANS}`, CFG.color.dim);
   const sideHint = it.value !== undefined ? '   ·   ← → change' : '';
-  text(usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${sideHint}` : `↑ ↓ choose   ·   Enter select${sideHint}   ·   or click / tap`,
-    W / 2, 204 + items.length * 48 + 28, `500 12px ${SANS}`, CFG.color.faint);
+  text(onTouch() ? 'Tap to choose' : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${sideHint}` : `↑ ↓ choose   ·   Enter select${sideHint}   ·   or click / tap`,
+    W / 2, y0 + n * gap + 28, `500 ${fs(12)}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 26, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1499,10 +1592,12 @@ function drawTitle() {
     42, yb, `600 12px ${SANS}`, CFG.color.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
-  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 ${fs(12)}px ${SANS}`, '#ff9ee0');
+  const bests = `Best  Classic ${best.classic}  ·  Relax ${best.relax}`;
+  if (onTouch()) { ctx.textAlign = 'left'; text(bests, 24, 24, `600 14px ${MONO}`, CFG.color.dim); } // no room for 14px in the footer
+  else { ctx.textAlign = 'right'; text(bests, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim); }
   ctx.textAlign = 'right';
-  text(`Best  Classic ${best.classic}  ·  Relax ${best.relax}`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
-  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text('click or tap for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
+  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text(onTouch() ? 'Tap for sound' : 'click or tap for sound', W - 24, 24, `500 ${fs(11)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawHowTo() {
@@ -1517,25 +1612,27 @@ function drawHowTo() {
     ['Move it', 'Left stick / D-pad', 'Arrows / W A S D', 'Drag it'],
     ['Place it', N.a, 'Space or Enter', 'Let go over the board'],
     ['Put it back', N.b, 'Esc', 'Let go off the board'],
+    ['Switch held piece', `${N.lb} / ${N.rb}`, 'Q / E', 'Press another piece'],
     ['New pieces (Relax)', N.y, 'R', '"New pieces" button'],
     ['Pause', `${N.start} or R2`, 'P or Esc', 'II button, top right'],
     ['Sound on / off', N.select, 'M', 'Sound in the menu'],
   ];
   const cx = [244, 264, 474, 670];
   ctx.textAlign = 'left';
-  text('CONTROLLER', cx[1], 84, `800 11px ${SANS}`, CFG.color.faint);
-  text('KEYBOARD', cx[2], 84, `800 11px ${SANS}`, CFG.color.faint);
-  text('MOUSE / TOUCH', cx[3], 84, `800 11px ${SANS}`, CFG.color.faint);
+  const head = `800 ${fs(11)}px ${SANS}`, row = `600 ${fs(14, 16)}px ${SANS}`;
+  text('CONTROLLER', cx[1], 82, head, CFG.color.faint);
+  text('KEYBOARD', cx[2], 82, head, CFG.color.faint);
+  text('MOUSE / TOUCH', cx[3], 82, head, CFG.color.faint);
   rows.forEach((r, i) => {
-    const y = 108 + i * 22;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, CFG.color.dim);
+    const y = 104 + i * 23;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, row, CFG.color.dim);
     ctx.textAlign = 'left';
-    for (let k = 1; k < 4; k++) text(r[k], cx[k], y, `600 14px ${SANS}`, CFG.color.text);
+    for (let k = 1; k < 4; k++) text(r[k], cx[k], y, row, CFG.color.text);
   });
-  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 290, W - 180, 1);
+  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 302, W - 180, 1);
   const col = (title, x, lines) => {
-    text(title, x, 314, `800 11px ${SANS}`, CFG.color.faint);
-    lines.forEach((s, i) => text(s, x, 340 + i * 24, `500 14px ${SANS}`, CFG.color.text));
+    text(title, x, 324, head, CFG.color.faint);
+    lines.forEach((s, i) => text(s, x, 350 + i * 24, `500 14px ${SANS}`, CFG.color.text));
   };
   ctx.textAlign = 'left';
   col('HOW IT WORKS', 90, [
@@ -1551,7 +1648,7 @@ function drawHowTo() {
     'new pieces when you get stuck.',
   ]);
   ctx.textAlign = 'center';
-  text(usingPad() ? `${N.b}: back` : 'Esc, click or tap: back', W / 2, H - 28, `600 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : onTouch() ? 'Tap anywhere to go back' : 'Esc, click or tap: back', W / 2, H - 28, `600 ${fs(13)}px ${SANS}`, CFG.color.dim);
 }
 
 function drawCard(x, y, w, h) {
@@ -1567,8 +1664,8 @@ function drawPause() {
   glowText('PAUSED', W / 2, 150, `800 46px ${SANS}`, CFG.color.text);
   drawMenu(pauseItems(), 232);
   const N = padNames();
-  text(`${MODE_LABEL[G.mode]}  ·  score ${G.score}   ·   ${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}`,
-    W / 2, 440, `500 12px ${SANS}`, CFG.color.faint);
+  text(`${MODE_LABEL[G.mode]}  ·  score ${G.score}` + (onTouch() ? '' : `   ·   ${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}`),
+    W / 2, 440, `500 ${fs(12)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawOver() {
@@ -1581,7 +1678,7 @@ function drawOver() {
   text(`${MODE_LABEL[r.mode]} mode`, W / 2, 156, `700 14px ${SANS}`, CFG.color.dim);
   text(String(r.score), W / 2, 214, `800 54px ${MONO}`, CFG.color.text);
   text(`Best  ${r.best}`, W / 2, 262, `700 16px ${MONO}`, r.newBest ? CFG.color.warn : CFG.color.dim);
-  text(`Lines ${r.lines}   ·   Pieces ${r.placed}   ·   Best streak ×${Math.min(r.bestStreak, CFG.streakMax)}`,
+  text(`Lines ${r.lines}   ·   Pieces ${r.placed}   ·   Best streak ${r.bestStreak ? '×' + Math.min(r.bestStreak, CFG.streakMax) : '–'}`,
     W / 2, 296, `600 14px ${SANS}`, CFG.color.dim);
   drawMenu(OVER_ITEMS, 376, stateT > 0.8);
   ctx.globalAlpha = 1;
@@ -1591,8 +1688,11 @@ function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, 30, `600 14px ${SANS}`, CFG.color.text);
-  ctx.globalAlpha = 1;
+  // On the title the page's own "Playing as …" message takes the top centre: the toast goes top left
+  // (under the Best line on touch), clear of the logo, the menu hints and the credits.
+  if (state === 'title') { ctx.textAlign = 'left'; text(toast.text, 24, onTouch() ? 54 : 24, `600 14px ${SANS}`, CFG.color.text); }
+  else text(toast.text, W / 2, 30, `600 14px ${SANS}`, CFG.color.text);
+  ctx.textAlign = 'center'; ctx.globalAlpha = 1;
 }
 
 let cursorStyle = '';
@@ -1600,9 +1700,8 @@ function updateCursor() {
   let c = 'default';
   if (state === 'play' && !G.ending) {
     if (G.hold && G.hold.via === 'ptr') c = 'grabbing';
+    else if (inRect(Input.mouse, PAUSE_HIT) || (G.mode === 'relax' && inRect(Input.mouse, REFRESH_HIT))) c = 'pointer';
     else if (traySlotAt(Input.mouse.x, Input.mouse.y) >= 0 && G.tray[traySlotAt(Input.mouse.x, Input.mouse.y)]) c = 'grab';
-    else if (Math.hypot(Input.mouse.x - PAUSE_BTN.x, Input.mouse.y - PAUSE_BTN.y) < PAUSE_BTN.r + 6
-      || (G.mode === 'relax' && inRect(Input.mouse, REFRESH_BTN))) c = 'pointer';
   } else if (menuRects.some(r => inRect(Input.mouse, r))) c = 'pointer';
   if (c !== cursorStyle) { cursorStyle = c; canvas.style.cursor = c; }
 }

@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Mahjong: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -859,18 +881,19 @@ const Input = {
   // One pointer (mouse, pen or finger) in world coordinates
   mouse: { x: W / 2, y: H / 2, clicked: false, released: false, moved: false, down: false, id: null, type: 'mouse' },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',     // 'kb', 'pad', 'mouse' or 'touch': whatever was used last
+  // 'kb', 'pad', 'mouse' or 'touch': whatever was used last. Phones and tablets start on touch, so the first screen shows tap hints.
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   ls: { x: 0, y: 0, m: 0 },
-  act: false, pause: false, mute: false, select: false, back: false, hint: false, undo: false,
+  act: false, pause: false, mute: false, select: false, back: false, hint: false, undo: false, next: 0,
   navUp: false, navDown: false, navLeft: false, navRight: false,
 
   init() {
     addEventListener('keydown', e => {
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      if (!e.repeat) this.pressed.add(e.code);
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
+      if (!e.repeat || e.code === 'Tab') this.pressed.add(e.code);   // holding Tab keeps stepping
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -945,6 +968,7 @@ const Input = {
     let back = P.has('Escape') || P.has('Backspace');
     let hint = P.has('KeyH');
     let undo = P.has('KeyU') || P.has('KeyZ');
+    let next = P.has('Tab') ? (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? -1 : 1) : 0;
     let up = K.has('ArrowUp') || K.has('KeyW'), down = K.has('ArrowDown') || K.has('KeyS');
     let left = K.has('ArrowLeft') || K.has('KeyA'), right = K.has('ArrowRight') || K.has('KeyD');
 
@@ -965,12 +989,12 @@ const Input = {
       if (tap(1)) back = true;
       if (tap(3)) hint = true;
       if (tap(4)) undo = true;
+      if (tap(2)) next = 1;
       // D-pad or left stick as a cursor: one step per push, auto-repeat when held.
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -983,7 +1007,7 @@ const Input = {
       if (any) Sfx.init();
     }
     this.act = act; this.pause = pause; this.mute = mute; this.select = select; this.back = back;
-    this.hint = hint; this.undo = undo;
+    this.hint = hint; this.undo = undo; this.next = next;
     this.navUp = up; this.navDown = down; this.navLeft = left; this.navRight = right;
   },
 
@@ -994,12 +1018,14 @@ const Input = {
 };
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+const readPx = n => (Input.device === 'touch' ? Math.max(14, n) : n);   // text players need to read is at least 14 px on a phone
+const padRect = (r, m) => ({ x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 });
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
   return ps
-    ? { a: '✕', b: '○', y: '△', lb: 'L1', start: 'Options', select: 'Create' }
-    : { a: 'A', b: 'B', y: 'Y', lb: 'LB', start: 'Start', select: 'Back' };
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', start: 'Start', select: 'Back' };
 }
 function shortId(id) {
   const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
@@ -1013,8 +1039,21 @@ let state = 'title', stateT = 0, time = 0;
 let pausedFrom = 'play';
 let layoutIdx = Math.max(0, LAYOUTS.findIndex(l => l.id === load('neonMahjong.layout', 'terrace')));
 let dimBlocked = load('neonMahjong.dim', '1') === '1';
+// Each player (picked on the game list) keeps their own wins and board in progress. The player is read
+// once, so switching player in another tab can't make this tab save into someone else's slot.
+const PLAYER = zuzuPlayer();
+const myKey = k => 'neonMahjong.' + k + '.' + PLAYER;
+if (load(myKey('wins'), null) === null) {   // this player's first visit: copy the old shared wins (they stay)
+  const old = {};
+  for (const l of LAYOUTS) old[l.id] = Number(load('neonMahjong.wins.' + l.id, 0)) || 0;
+  save(myKey('wins'), JSON.stringify(old));
+}
 const wins = {};
-for (const l of LAYOUTS) wins[l.id] = Number(load('neonMahjong.wins.' + l.id, 0)) || 0;
+{
+  let w = {};
+  try { w = JSON.parse(load(myKey('wins'), '{}')) || {}; } catch (e) { w = {}; }
+  for (const l of LAYOUTS) wins[l.id] = Math.max(0, Number(w[l.id]) | 0);
+}
 Sfx.muted = load('neonMahjong.muted', '0') === '1';
 const toast = { text: '', t: 0 };
 let resultInfo = null;
@@ -1027,10 +1066,11 @@ function showToast(text) { toast.text = text; toast.t = 2.4; }
 
 let menuSel = 0;
 const menuRects = [];
-function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
-function pauseGame() { pausedFrom = state; setState('paused'); Sfx.blip(); }
-function resumeGame() { state = pausedFrom; Sfx.blip(); }
-function toTitle() { clearFx(); setState('title'); }
+let armed = '';   // a menu choice waiting for a second press to confirm
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; armed = ''; }
+function pauseGame() { pausedFrom = state; saveBoard(); setState('paused'); Sfx.blip(); }
+function resumeGame() { state = pausedFrom; armed = ''; Sfx.blip(); }
+function toTitle() { saveBoard(); clearFx(); setState('title'); }
 function toggleSound() {
   Sfx.toggle();
   save('neonMahjong.muted', Sfx.muted ? 1 : 0);
@@ -1051,6 +1091,7 @@ const totalWins = () => LAYOUTS.reduce((s, l) => s + wins[l.id], 0);
 // 3. Play: picking, matching, hints, undo, shuffle
 // ============================================================
 const G = {
+  live: false,     // a board is in progress (saved, so Continue can bring it back)
   phase: 'intro', phaseT: 0, sel: -1, cursor: -1, hint: null, hintT: 0, plan: null,
   undo: [], matched: 0, shuffles: 0, hints: 0, undos: 0,
   left: 0, pairs: [], openKinds: 0, flash: -1, flashT: 0, blockedTips: 0,
@@ -1066,7 +1107,7 @@ function startGame() {
   tiles = d.tiles;
   freeArr = new Uint8Array(LAY.n);
   Object.assign(G, {
-    plan: d.plan,
+    plan: d.plan, live: true,
     phase: 'intro', phaseT: 0, sel: -1, cursor: -1, hint: null, hintT: 0,
     undo: [], matched: 0, shuffles: 0, hints: 0, undos: 0,
     flash: -1, flashT: 0, bannerT: 0, boardAlpha: 1, doneT: 0,
@@ -1074,6 +1115,74 @@ function startGame() {
   refresh();
   G.cursor = nearestFree(BOARD_CX, BOARD_CY);
   setState('play');
+  saveBoard();
+}
+
+// ------------------------------------------------------------
+// Saving the board in progress (per player), so Continue and a reload take you back to it
+// ------------------------------------------------------------
+let savedBoard = null;   // the checked save, or null
+function saveBoard() {
+  if (!G.live || G.left === 0) return;
+  const d = {
+    v: 1, lay: LAY.id, t: Array.from(tiles), m: G.matched, s: G.shuffles, h: G.hints, u: G.undos, plan: G.plan,
+    undo: G.undo.slice(-20).map(x => ({ t: Array.from(x.tiles), m: x.matched, plan: x.plan })),
+  };
+  save(myKey('board'), JSON.stringify(d));
+  savedBoard = checkBoard(d);
+}
+function dropBoard() { savedBoard = null; try { localStorage.removeItem(myKey('board')); } catch (e) { /* storage blocked: ignore */ } }
+// Checks a saved board; anything odd means "no save"
+function checkBoard(d) {
+  if (!d || typeof d !== 'object' || d.v !== 1) return null;
+  const lay = LAYOUTS.find(l => l.id === d.lay);
+  if (!lay) return null;
+  const okTiles = t => {
+    if (!Array.isArray(t) || t.length !== lay.n) return null;
+    const count = new Array(KINDS.length).fill(0);
+    let left = 0;
+    for (const k of t) {
+      if (!Number.isInteger(k) || k < -1 || k >= KINDS.length) return null;
+      if (k >= 0) { count[k]++; left++; }
+    }
+    return count.every(c => c % 2 === 0) ? Int8Array.from(t) : null;
+  };
+  const okPlan = (t, plan) => (Array.isArray(plan) && plan.every(p => Array.isArray(p) && p.length === 2 && p.every(i => Number.isInteger(i) && i >= 0 && i < lay.n)) && planWorks(lay, t, plan) ? plan : null);
+  const tiles = okTiles(d.t);
+  if (!tiles || !tiles.some(k => k >= 0)) return null;
+  const undo = [];
+  if (Array.isArray(d.undo)) for (const x of d.undo) { const t = x && okTiles(x.t); if (t) undo.push({ tiles: t, matched: Math.max(0, x.m | 0), plan: okPlan(t, x.plan) }); }
+  let left = 0;
+  for (const k of tiles) if (k >= 0) left++;
+  return { lay, tiles, left, plan: okPlan(tiles, d.plan), undo, matched: Math.max(0, d.m | 0), shuffles: Math.max(0, d.s | 0), hints: Math.max(0, d.h | 0), undos: Math.max(0, d.u | 0) };
+}
+function readBoard() {
+  let d = null;
+  try { d = JSON.parse(load(myKey('board'), 'null')); } catch (e) { d = null; }
+  savedBoard = checkBoard(d);
+}
+function continueBoard() {
+  const b = savedBoard;
+  if (!b) { startGame(); return; }
+  Sfx.init();
+  clearFx();
+  LAY = b.lay;
+  tiles = Int8Array.from(b.tiles);
+  freeArr = new Uint8Array(LAY.n);
+  Object.assign(G, {
+    plan: b.plan, live: true,
+    phase: 'intro', phaseT: 0, sel: -1, cursor: -1, hint: null, hintT: 0,
+    undo: b.undo.map(x => ({ tiles: Int8Array.from(x.tiles), matched: x.matched, plan: x.plan })),
+    matched: b.matched, shuffles: b.shuffles, hints: b.hints, undos: b.undos,
+    flash: -1, flashT: 0, bannerT: 0, boardAlpha: 1, doneT: 0,
+  });
+  refresh();
+  G.cursor = nearestFree(BOARD_CX, BOARD_CY);
+  setState('play');
+  if (!G.pairs.length) {   // it was saved with no pairs open: shuffle, as play would have
+    G.phase = 'stuck'; G.phaseT = 0;
+    banner('No pairs left', 'Shuffling the tiles gently…', CFG.color.sky, CFG.stuckWait + CFG.shuffle);
+  }
 }
 
 function banner(title, sub, color, t = 2.4) {
@@ -1108,18 +1217,32 @@ function nearestFree(x, y) {
 
 // Cursor moves: jump to the nearest free tile in that direction, favouring ones in line
 const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]]; // up, down, left, right
+// The closest free tile inside a cone around the direction wins; with none there, the best one further off to the side.
 function navTarget(from, d) {
   const [dx, dy] = DIRS[d], fx = LAY.cx[from], fy = LAY.cy[from];
-  let best = -1, bestS = Infinity;
+  let best = -1, bestS = Infinity, cone = -1, coneS = Infinity;
   for (let i = 0; i < LAY.n; i++) {
     if (i === from || !freeArr[i]) continue;
     const vx = LAY.cx[i] - fx, vy = LAY.cy[i] - fy;
-    const along = vx * dx + vy * dy;
+    const along = vx * dx + vy * dy, perp = Math.abs(vx * dy - vy * dx);
     if (along < 8) continue;
-    const s = along + Math.abs(vx * dy - vy * dx) * 2.2;
+    if (perp <= along * 1.2) { const s = Math.hypot(vx, vy); if (s < coneS) { coneS = s; cone = i; } }
+    const s = along + perp * 2.2;
     if (s < bestS) { bestS = s; best = i; }
   }
-  return best;
+  return cone >= 0 ? cone : best;
+}
+// X on a controller, or Tab: the next free tile in reading order (Shift+Tab goes back). It visits every
+// free tile in turn, so no tile is ever out of the cursor's reach.
+function nextFree(from, dir) {
+  const free = [];
+  for (let i = 0; i < LAY.n; i++) if (freeArr[i]) free.push(i);
+  if (!free.length) return -1;
+  const row = i => Math.round(LAY.cy[i] / (TH / 2));
+  free.sort((a, b) => row(a) - row(b) || LAY.cx[a] - LAY.cx[b]);
+  const k = free.indexOf(from);
+  if (k < 0) return nearestFree(from >= 0 ? LAY.cx[from] : BOARD_CX, from >= 0 ? LAY.cy[from] : BOARD_CY);
+  return free[(k + dir + free.length) % free.length];
 }
 
 // Topmost tile under a point (faces first, then the edges), or -1
@@ -1185,6 +1308,7 @@ function matchPair(a, b) {
     G.phase = 'stuck'; G.phaseT = 0;
     banner('No pairs left', 'Shuffling the tiles gently…', CFG.color.sky, CFG.stuckWait + CFG.shuffle);
   }
+  saveBoard();
 }
 
 function doHint() {
@@ -1224,6 +1348,7 @@ function doUndo() {
   }
   Sfx.undo();
   if (!G.pairs.length) showToast('No pairs here: undo again, or shuffle');
+  saveBoard();
 }
 
 function startShuffle() {
@@ -1236,7 +1361,8 @@ function startShuffle() {
 
 function finishWin() {
   wins[LAY.id] = (wins[LAY.id] || 0) + 1;
-  save('neonMahjong.wins.' + LAY.id, wins[LAY.id]);
+  save(myKey('wins'), JSON.stringify(wins));
+  G.live = false; dropBoard();
   zuzuScore(1);   // family leaderboard: one more board cleared, any layout
   resultInfo = {
     name: LAY.name, wins: wins[LAY.id], pairs: G.matched, shuffles: G.shuffles,
@@ -1266,6 +1392,7 @@ function stepBoard(dt) {
         G.plan = r.plan;
         G.shuffles++;
         refresh();
+        saveBoard();
         G.phase = 'shuffleIn'; G.phaseT = 0;
         banner('Shuffled', 'Every pair can be cleared now.', CFG.color.sky, 2);
       }
@@ -1290,8 +1417,9 @@ const UNDO_BTN = { x: 20, y: 358, w: 128, h: 56 };
 function boardInput() {
   const I = Input, m = I.mouse;
   if (m.clicked) {
-    if (inRect(m, PAUSE_BTN)) { pauseGame(); return; }
-    if (inRect(m, SOUND_BTN)) { toggleSound(); return; }
+    // The small top buttons take taps a little outside them too (56 px), and those taps never pick a tile
+    if (inRect(m, padRect(PAUSE_BTN, 6))) { pauseGame(); return; }
+    if (inRect(m, padRect(SOUND_BTN, 6))) { toggleSound(); return; }
     if (inRect(m, HINT_BTN)) { doHint(); return; }
     if (inRect(m, UNDO_BTN)) { doUndo(); return; }
   }
@@ -1305,6 +1433,7 @@ function boardInput() {
       if (t >= 0) { G.cursor = t; Sfx.tick(); } else Sfx.bump();
     }
   }
+  if (I.next && G.left > 0) { const t = nextFree(G.cursor, I.next); if (t >= 0) { G.cursor = t; Sfx.tick(); } }
   if (I.act && G.phase === 'idle') pick(G.cursor);
   if (I.back && G.sel >= 0) { G.sel = -1; Sfx.drop(); }
   if (m.clicked && G.phase === 'idle') {
@@ -1403,9 +1532,11 @@ function layoutHint(l) {
   return `${l.name}: ${l.blurb}. ${l.n} tiles on ${l.maxZ + 1} layers${w ? `, cleared ${plural(w, 'time')}` : ''}.`;
 }
 function titleItems() {
-  const l = LAYOUTS[layoutIdx];
+  const l = LAYOUTS[layoutIdx], b = savedBoard, sure = armed === 'new';
   return [
-    { id: 'play', label: 'Play', hint: `A fresh ${l.name} deal. Every deal can be cleared.` },
+    ...(b ? [{ id: 'continue', label: 'Continue', hint: `Back to your ${b.lay.name} board: ${b.left} tiles left.` }] : []),
+    { id: 'play', label: !b ? 'Play' : sure ? 'New deal: sure?' : 'New deal', warn: sure,
+      hint: sure ? 'Press again to replace your saved board.' : `A fresh ${l.name} deal. Every deal can be cleared.` },
     { id: 'layout', label: 'Layout', value: l.name, cycle: d => cycleLayout(d), hint: layoutHint(l) },
     { id: 'dim', label: 'Dim blocked', value: dimBlocked ? 'On' : 'Off', cycle: () => toggleDim(), hint: 'Shades the tiles you can\'t pick yet.' },
     soundItem(),
@@ -1414,13 +1545,20 @@ function titleItems() {
   ];
 }
 function pauseItems() {
-  return [{ id: 'resume', label: 'Resume' }, { id: 'shuffle', label: 'Shuffle' }, { id: 'new', label: 'New deal' }, { id: 'quit', label: 'Quit to menu' }];
+  const sure = armed === 'new';
+  return [
+    { id: 'resume', label: 'Resume', hint: 'Back to the board.' },
+    { id: 'shuffle', label: 'Shuffle', hint: 'Mix the tiles that are left. Undo puts them back.' },
+    { id: 'new', label: sure ? 'New deal: sure?' : 'New deal', warn: sure, hint: sure ? 'Press again: a fresh deal replaces this board.' : 'Leave this board for a fresh deal.' },
+    { id: 'quit', label: 'Quit to menu', hint: 'Your board is saved: Continue on the title brings it back.' },
+  ];
 }
 function winItems() { return [{ id: 'again', label: 'Next deal' }, { id: 'menu', label: 'Main menu' }]; }
 
 function menuInput(items) {
   const I = Input, m = I.mouse, n = items.length;
   if (menuSel >= n) menuSel = 0;
+  const before = menuSel;
   if (I.navUp) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
   if (I.navDown) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
   if (m.moved || m.clicked) {
@@ -1429,6 +1567,7 @@ function menuInput(items) {
       if (r && inRect(m, r) && menuSel !== i) { menuSel = i; if (!m.clicked) Sfx.tick(); }
     }
   }
+  if (menuSel !== before) armed = '';   // moving away calls off a "sure?"
   const it = items[menuSel], r = menuRects[menuSel];
   const clickedItem = m.clicked && r && inRect(m, r);
   if (it.value !== undefined) {
@@ -1451,13 +1590,17 @@ function update(dt) {
   switch (state) {
     case 'title': {
       const id = menuInput(titleItems());
-      if (id === 'play') startGame();
+      if (id === 'continue') continueBoard();
+      else if (id === 'play') {
+        if (savedBoard && armed !== 'new') { armed = 'new'; Sfx.bump(); }   // a saved board: ask once more first
+        else startGame();
+      }
       else if (id === 'howto') setState('howto');
       else if (id === 'games') location.href = '../index.html';
       break;
     }
     case 'howto':
-      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 4; Sfx.blip(); }
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'howto'); Sfx.blip(); }
       break;
     case 'play':
       // Esc lets go of a picked tile first; a second Esc pauses
@@ -1471,8 +1614,10 @@ function update(dt) {
       else if (id === 'shuffle') {
         resumeGame();
         if (!startShuffle()) showToast('Wait a moment, then try again');
-      } else if (id === 'new') startGame();
-      else if (id === 'quit') toTitle();
+      } else if (id === 'new') {
+        if (armed !== 'new') { armed = 'new'; Sfx.bump(); }   // ask once more: this board would be lost
+        else startGame();
+      } else if (id === 'quit') toTitle();
       break;
     }
     case 'win':
@@ -1576,7 +1721,7 @@ function renderMarks() {
   }
   if (G.flash >= 0 && G.flashT > 0 && tiles[G.flash] >= 0) { // a blocked tile gives a tiny shake
     const f = G.flashT / 0.5;
-    tileRect(G.flash, 1.5, Math.sin(time * 45) * 2.5 * f);
+    tileRect(G.flash, 1.5, REDUCE_MOTION ? 0 : Math.sin(time * 45) * 2.5 * f);
     ctx.fillStyle = `rgba(4,6,18,${0.35 * f})`; ctx.fill();
     ctx.globalAlpha = f; glowStroke(C.dim, 1.6); ctx.globalAlpha = 1;
   }
@@ -1594,7 +1739,7 @@ function drawGliders() {
     ctx.drawImage(faceSprites[o.k], cx - ox, cy - oy, SW * s, SH * s);
     if (p > 0.3) { // a soft white flash as the pair meets
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = clamp((p - 0.3) / 0.7, 0, 1) * 0.5;
+      ctx.globalAlpha = clamp((p - 0.3) / 0.7, 0, 1) * (REDUCE_MOTION ? 0.25 : 0.5);
       const d = 70 * s;
       ctx.drawImage(dotSprites[KINDS.length], cx - d / 2, cy - d / 2, d, d);
       ctx.globalCompositeOperation = 'source-over';
@@ -1655,10 +1800,10 @@ function drawWideButton(r, label, sub, enabled, accent) {
 function controlLines() {
   const NN = padNames();
   switch (Input.device) {
-    case 'pad': return ['D-pad: move', `${NN.a}: pick  ·  ${NN.b}: let go`, `${NN.y}: hint  ·  ${NN.lb}: undo`, `${NN.start}: pause`];
+    case 'pad': return ['D-pad: move', `${NN.x}: next free tile`, `${NN.a}: pick  ·  ${NN.b}: let go`, `${NN.y}: hint  ·  ${NN.lb}: undo`, `${NN.start}: pause`];
     case 'mouse': return ['Click two matching', 'free tiles to clear them', 'Esc or ‖: pause'];
     case 'touch': return ['Tap two matching', 'free tiles to clear them', '‖ button: pause'];
-    default: return ['Arrows: move', 'Space: pick', 'Esc: let go', 'H: hint  ·  U: undo', 'P: pause'];
+    default: return ['Arrows: move', 'Tab: next free tile', 'Space: pick', 'Esc: let go', 'H: hint  ·  U: undo', 'P: pause'];
   }
 }
 
@@ -1667,7 +1812,7 @@ function drawHUD() {
   const LXC = 84, RX = W - 84, C = CFG.color, NN = padNames(), keyish = Input.device === 'kb' || Input.device === 'pad';
   // Left: layout, tiles left, open pairs, Hint and Undo
   glowText(LAY.name.toUpperCase(), LXC, 62, `800 24px ${SANS}`, C.title);
-  text(`${LAY.maxZ + 1} layers  ·  no clock`, LXC, 88, `500 13px ${SANS}`, C.dim);
+  text(`${LAY.maxZ + 1} layers  ·  no clock`, LXC, 88, `500 ${readPx(13)}px ${SANS}`, C.dim);
   text('TILES LEFT', LXC, 132, `800 12px ${SANS}`, C.faint);
   text(String(G.left), LXC, 162, `800 34px ${MONO}`, C.text);
   text('OPEN PAIRS', LXC, 208, `800 12px ${SANS}`, C.faint);
@@ -1679,7 +1824,7 @@ function drawHUD() {
   drawWideButton(HINT_BTN, stuck ? 'Shuffle' : 'Hint', hintKey,
     G.phase === 'idle' || G.phase === 'stuck', stuck ? C.sky : C.good);
   drawWideButton(UNDO_BTN, 'Undo', undoKey, G.undo.length > 0 && (G.phase === 'idle' || G.phase === 'stuck'), C.warn);
-  text(`${plural(G.matched, 'pair')} cleared`, LXC, 446, `500 13px ${SANS}`, C.dim);
+  text(`${plural(G.matched, 'pair')} cleared`, LXC, 446, `500 ${readPx(13)}px ${SANS}`, C.dim);
 
   // Right: buttons, the picked tile, controls
   drawButton(SOUND_BTN, 'sound');
@@ -1690,13 +1835,14 @@ function drawHUD() {
     const x = RX - (TW / 2) * s - PAD * s, y = 182 - (TH / 2) * s - PAD * s;
     ctx.drawImage(slabSprites[0], x, y, SW * s, SH * s);
     ctx.drawImage(faceSprites[k], x, y, SW * s, SH * s);
-    text('find its twin', RX, 248, `500 13px ${SANS}`, C.dim);
+    text('find its twin', RX, 248, `500 ${readPx(13)}px ${SANS}`, C.dim);
   } else {
     rrPath(RX - (TW * 1.35) / 2, 182 - (TH * 1.35) / 2, TW * 1.35, TH * 1.35, 10);
     ctx.setLineDash([5, 5]); ctx.strokeStyle = 'rgba(131,144,189,0.35)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
-    text(keyish ? 'pick a free tile' : Input.device === 'mouse' ? 'click a free tile' : 'tap a free tile', RX, 248, `500 13px ${SANS}`, C.dim);
+    text(keyish ? 'pick a free tile' : Input.device === 'mouse' ? 'click a free tile' : 'tap a free tile', RX, 248, `500 ${readPx(13)}px ${SANS}`, C.dim);
   }
-  controlLines().forEach((s, i) => text(s, RX, 410 + i * 20, `500 13px ${SANS}`, i === 0 ? C.dim : C.faint));
+  const lines = controlLines();
+  lines.forEach((s, i) => text(s, RX, (lines.length > 5 ? 400 : 410) + i * 20, `500 ${readPx(13)}px ${SANS}`, i === 0 ? C.dim : C.faint));
 }
 
 function drawBanner() {
@@ -1735,14 +1881,14 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 340, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap });   // the whole row pitch, so a tap between rows still lands
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(CFG.color.title, 0.1); ctx.fill();
       glowStroke(CFG.color.title, 1.5);
     }
     ctx.globalAlpha = enabled ? 1 : 0.4;
-    const col = sel ? CFG.color.text : CFG.color.dim;
+    const col = it.warn ? CFG.color.warn : sel ? CFG.color.text : CFG.color.dim;
     if (it.value !== undefined) {
       text(it.label, W / 2 - 50, y, `700 20px ${SANS}`, col);
       text(sel ? `‹ ${it.value} ›` : it.value, W / 2 + 100, y, `700 16px ${SANS}`, sel ? CFG.color.warn : CFG.color.faint);
@@ -1785,15 +1931,15 @@ function drawTitle() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('NEON MAHJONG', W / 2, 76, `800 60px ${SANS}`, CFG.color.title);
   text('a calm tile-pairing game', W / 2, 120, `500 16px ${SANS}`, CFG.color.dim);
-  const items = titleItems(), y0 = 172, gap = 44;
+  const items = titleItems(), many = items.length > 6, y0 = many ? 158 : 172, gap = many ? 40 : 44;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0], NN = padNames();
-  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 15px ${SANS}`, CFG.color.dim);
+  if (toast.t <= 0) text(it.hint, W / 2, y0 + items.length * gap + 4, `500 15px ${SANS}`, it.warn ? CFG.color.warn : CFG.color.dim);   // a toast takes this line's place
   const side = it.value !== undefined ? '   ·   ← → change' : '';
   const keys = Input.device === 'touch' ? 'Tap to choose'
     : Input.device === 'mouse' ? 'Click to choose'
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${NN.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
-  text(keys, W / 2, y0 + items.length * gap + 30, `500 13px ${SANS}`, CFG.color.faint);
+  text(keys, W / 2, y0 + items.length * gap + 30, `500 ${readPx(13)}px ${SANS}`, CFG.color.faint);
 
   // The chosen layout's shape, beside the menu
   const l = LAYOUTS[layoutIdx], pcx = 828, pcy = 290;
@@ -1802,7 +1948,7 @@ function drawTitle() {
   ctx.globalAlpha = menuSel === 1 ? 0.9 : 0.4; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
   drawLayoutPreview(l, pcx, pcy - 4, 0.3);
   text(l.name.toUpperCase(), pcx, pcy - 64, `800 13px ${SANS}`, CFG.color.title);
-  text(`${l.n} tiles  ·  ${plural(wins[l.id], 'win')}`, pcx, pcy + 80, `600 13px ${SANS}`, CFG.color.dim);
+  text(`${l.n} tiles  ·  ${plural(wins[l.id], 'win')}`, pcx, pcy + 80, `600 ${readPx(13)}px ${SANS}`, CFG.color.dim);
 
   const yb = H - 26, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1845,6 +1991,7 @@ function drawHowTo() {
   glowText('HOW TO PLAY', W / 2, 38, `800 30px ${SANS}`, C.title);
   const rows = [
     ['Move the cursor', 'D-pad / left stick', 'Arrows / W A S D', '–'],
+    ['Next free tile', NN.x, 'Tab', '–'],
     ['Pick a tile', NN.a, 'Space or Enter', 'Click or tap it'],
     ['Let go of it', NN.b, 'Esc', 'Tap it again'],
     ['Hint', NN.y, 'H', 'Hint button'],
@@ -1858,7 +2005,7 @@ function drawHowTo() {
   text('KEYBOARD', cx[2], 76, `800 12px ${SANS}`, C.faint);
   text('MOUSE / TOUCH', cx[3], 76, `800 12px ${SANS}`, C.faint);
   rows.forEach((r, i) => {
-    const y = 100 + i * 23;
+    const y = 98 + i * 21;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 15px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
     for (let j = 1; j < 4; j++) text(r[j], cx[j], y, `600 15px ${SANS}`, C.text);
@@ -1919,10 +2066,12 @@ function drawPause() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 132, `800 46px ${SANS}`, CFG.color.text);
   text('Take your time.', W / 2, 176, `500 15px ${SANS}`, CFG.color.dim);
-  drawMenu(pauseItems(), 238, true, 50);
+  const items = pauseItems(), it = items[menuSel] || items[0];
+  drawMenu(items, 230, true, 46);
+  text(it.hint, W / 2, 412, `500 ${readPx(13)}px ${SANS}`, it.warn ? CFG.color.warn : CFG.color.dim);
   const NN = padNames();
   text(usingPad() ? `${NN.start}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : 'Esc: resume   ·   M: sound',
-    W / 2, 440, `500 13px ${SANS}`, CFG.color.faint);
+    W / 2, 442, `500 ${readPx(13)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawWin() {
@@ -1936,7 +2085,7 @@ function drawWin() {
   text(`${r.name}  ·  cleared ${r.wins === 1 ? 'for the first time' : plural(r.wins, 'time')}`, W / 2, 218, `600 16px ${SANS}`, C.dim);
   text(`${plural(r.pairs, 'pair')} matched${r.shuffles ? `  ·  ${plural(r.shuffles, 'shuffle')}` : ''}`, W / 2, 248, `500 15px ${SANS}`, C.faint);
   drawMenu(winItems(), 328, stateT > 0.8);
-  text(usingPad() ? `${padNames().a}: choose` : Input.device === 'touch' ? 'Tap an option' : 'Enter or click: choose', W / 2, 440, `500 13px ${SANS}`, C.faint);
+  text(usingPad() ? `${padNames().a}: choose` : Input.device === 'touch' ? 'Tap an option' : 'Enter or click: choose', W / 2, 440, `500 ${readPx(13)}px ${SANS}`, C.faint);
   ctx.globalAlpha = 1;
 }
 
@@ -1945,7 +2094,11 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 15px ${SANS}`;
-  const y = state === 'play' ? H - 20 : H - 52, w = ctx.measureText(toast.text).width + 32;
+  // Clear of the credits and keys line (on the title it takes the hint line's place) and below the menu cards
+  let y = state === 'play' ? H - 20 : H - 52;
+  if (state === 'title') { const n = titleItems().length; y = (n > 6 ? 158 : 172) + n * (n > 6 ? 40 : 44) + 4; }
+  else if (state === 'paused' || state === 'win') y = 500;
+  const w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
   text(toast.text, W / 2, y, `600 15px ${SANS}`, CFG.color.text);
@@ -1991,8 +2144,11 @@ function frame(now) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'play') pauseGame();
+  else if (document.hidden) saveBoard();
 });
+addEventListener('pagehide', saveBoard);
 addEventListener('resize', resize);
+readBoard();   // this player's board in progress, for Continue
 Input.init();
 resize();
 requestAnimationFrame(t => { last = t; frame(t); });

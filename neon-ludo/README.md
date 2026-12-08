@@ -49,7 +49,7 @@ Only tokens that can move glow, so an illegal move is impossible. If no token ca
 
 Easy start, Exact finish, CPU skill and Auto-move can be changed in the middle of a game from the pause menu; Quick game starts with the next new game.
 
-Your game saves itself at every roll. Choose **Continue** on the title to carry on later.
+Your game saves itself at every roll. Choose **Continue** on the title to carry on later. The saved game and the count of wins against the CPUs belong to whoever is picked in "Who's playing?" on the game list, so each player has their own.
 
 ## Controls
 
@@ -58,7 +58,7 @@ Your game saves itself at every roll. Choose **Continue** on the title to carry 
 | Roll the die | A / ✕ | Space or Enter | Click the die (or anywhere) | Tap the die (or anywhere) |
 | Choose a token | D-pad or left stick ← →, or LB / RB | ← → (or ↑ ↓), or 1–4 | Point at it | |
 | Move it | A / ✕ | Space or Enter (or its number again) | Click it, or its landing square | Tap it, or its landing square |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 | Menus | D-pad or stick, A to choose, B to go back | Arrows, Enter, Esc | Click | Tap |
 

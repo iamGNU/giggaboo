@@ -18,10 +18,12 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Tap or double-click a card** to send it to the best spot: a foundation first, then a column.
 - Once every card is face up and the deck is empty, the game finishes itself. When you win, the cards drift gently up the screen.
 - If no helpful moves are left, a quiet card offers Undo, Restart this deal, New deal or Keep looking.
+- Your deal saves itself after every move, so a reload or a closed tab doesn't lose it: **Continue** on the title takes you back to it, Undo included.
+- Each player picked on the game list has their own deal in progress, games won and best times. The first time a player opens the game, the games won and best times saved before this change are copied in for them.
 
 ## Options (title screen)
 
-- **Draw:** 1 card or 3 cards.
+- **Draw:** 1 card or 3 cards. Changing it while a deal is in progress keeps that deal: the new setting starts with your next deal.
 - **Suits:** 2 colours, or 4 colours (every suit its own colour, easier to tell apart).
 - **Clock:** hidden or shown while you play. Best times are saved either way, along with games won.
 - **Sound:** soft chimes on or off.
@@ -38,7 +40,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Undo | LB / L1 | U or Z | Undo button |
 | New deal | – (pause menu) | N | New deal button |
 | Cancel | B / ○ | Esc | Drop it anywhere else |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 All the menus work with any of these: click or tap an option to choose it.

@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Doodle: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the toy feels)
@@ -387,7 +409,7 @@ const Input = {
   taps: [],                // presses on the screen this frame (menus and the pause screen's buttons)
   ptrs: new Map(),         // the mouse ('m') and every finger: { x0, y0, q (points since last frame), up, mode, rec }
   pad: null, padIndex: null, prev: [], guard: [], stickDir: 0, stickHold: 0, wheel: 0,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 },
   moveX: 0, moveY: 0, fineX: 0, fineY: 0, slow: false, drawHeld: false, drawPress: false,
   pause: false, mute: false, select: false, back: false,
@@ -395,7 +417,7 @@ const Input = {
 
   init() {
     addEventListener('keydown', e => {
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
       if (e.ctrlKey || e.metaKey) { // Ctrl+S saves the picture, Ctrl+Z undoes
         if (e.code === 'KeyS' || e.code === 'KeyZ') { e.preventDefault(); this.acts.add(e.code === 'KeyS' ? 'save' : 'undo'); }
@@ -545,9 +567,8 @@ const Input = {
       radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.16, this.ls);
       radial(pad.axes[2] || 0, pad.axes[3] || 0, 0.2, this.rsk);
       if (tap(0)) { select = true; drawPress = true; }   // A: draw, choose
-      if (tap(7)) drawPress = true;                      // RT: draw too
-      if (held(0) || held(7)) drawHeld = true;
-      if (tap(1)) { back = true; acts.add('new'); }      // B: back, or a new picture (asks first)
+      if (held(0)) drawHeld = true;
+      if (tap(1)) back = true;                           // B: back in menus (nothing while drawing)
       if (tap(8)) acts.add('new');                       // Back / Create: a new picture (asks first)
       if (tap(2)) acts.add('sym');                       // X: symmetry
       if (tap(3)) acts.add('brush+');                    // Y: brush
@@ -565,8 +586,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -593,6 +613,8 @@ const Input = {
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingTouch() { return Input.device === 'touch'; }
+// Text a player needs to read is at least 14 px on a phone
+const tpx = n => (usingTouch() ? Math.max(14, n) : n);
 function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
@@ -978,11 +1000,24 @@ function undo() {
 
 // A finished picture with real drawing in it counts once on the leaderboard: when you save it or
 // start a new one, whichever comes first. Empty or nearly empty canvases never count.
-let made = Math.max(0, Number(load(KEY + 'made', 0)) | 0);   // pictures made on this device
+// What a player earns (pictures made) is kept per player, picked on the game list; settings stay shared.
+// The player is read once, so switching in another tab never saves into someone else's slot.
+const PLAYER = zuzuPlayer();
+// A player's first visit copies the old shared save, so nobody loses progress (the old key stays)
+function loadMine(key, def) {
+  const v = load(key + '.' + PLAYER, null);
+  if (v !== null) return v;
+  const old = load(key, null);
+  if (old === null) return def;
+  save(key + '.' + PLAYER, old);
+  return old;
+}
+function saveMine(key, v) { save(key + '.' + PLAYER, v); }
+let made = Math.max(0, Number(loadMine(KEY + 'made', 0)) | 0);   // pictures this player has made
 function recordPicture() {
   if (pic.counted || picInk() < INK_MIN) return false;
   pic.counted = true;
-  made++; save(KEY + 'made', made);
+  made++; saveMine(KEY + 'made', made);
   zuzuScore(1);
   return true;
 }
@@ -1304,17 +1339,18 @@ function titleItems() {
   ].filter(Boolean);
 }
 function pauseItems() {
+  const all = !usingTouch();   // on a phone, Ideas, Fade and Symmetry stay on the toolbar, so the rows can be bigger
   return [
     { id: 'resume', label: 'Keep drawing' },
     { id: 'save', label: 'Save picture' },
     { id: 'new', label: 'New picture' },
-    { id: 'idea', label: 'Give me an idea' },
-    fadeItem(),
-    { id: 'sym', label: 'Symmetry', value: SYMS[tool.sym].label, cycle: d => cycleSym(d) },
+    all ? { id: 'idea', label: 'Give me an idea' } : null,
+    all ? fadeItem() : null,
+    all ? { id: 'sym', label: 'Symmetry', value: SYMS[tool.sym].label, cycle: d => cycleSym(d) } : null,
     soundItem(),
     { id: 'howto', label: 'How to Play' },
     { id: 'quit', label: 'Quit to menu' },
-  ];
+  ].filter(Boolean);
 }
 function confirmItems() {
   return [
@@ -1716,7 +1752,7 @@ function toolLabel(t) {
 function toolBadge(t) { // the key or button for each tool, for keyboard and controller players
   if (usingPad()) {
     const N = padNames();
-    return { brush: N.y, color: `${N.lb} ${N.rb}`, size: '↑ ↓', sym: N.x, fade: '→', undo: N.lt, new: N.b, idea: 'R3' }[t] || '';
+    return { brush: N.y, color: `${N.lb} ${N.rb}`, size: '↑ ↓', sym: N.x, fade: '→', undo: N.lt, idea: 'R3' }[t] || '';
   }
   if (Input.device === 'kb') return { brush: 'Q E', color: '1-8', size: '- =', sym: 'X', fade: 'F', undo: 'Z', new: 'N', idea: 'I' }[t] || '';
   return '';
@@ -1732,16 +1768,17 @@ function drawToolbar() {
       ctx.globalAlpha = on || hot ? 0.95 : 0.32; glowStroke(on ? C.title : C.ui, 1); ctx.globalAlpha = 1;
       drawIcon(t, r.x + r.w / 2, r.y + 20);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      text(toolLabel(t), r.x + r.w / 2, r.y + 42, `700 11px ${SANS}`, on ? C.text : C.dim);
+      // a little bigger on a phone (12 px is the most the longest name, "Mirror off", fits in a 64 px button)
+      text(toolLabel(t), r.x + r.w / 2, r.y + 42, `700 ${usingTouch() ? 12 : 11}px ${SANS}`, on ? C.text : C.dim);
       const b = toolBadge(t);
-      if (b) { ctx.textAlign = 'right'; text(b, r.x + r.w - 4, r.y + 8, `700 8px ${SANS}`, C.faint); }
+      if (b) { ctx.textAlign = 'right'; text(b, r.x + r.w - 4, r.y + 9, `700 10px ${SANS}`, C.faint); }
     }
     const h = hideRect(), hot = hoverUI && hoverUI.id === 'bar';
     rrPath(h.x, h.y, h.w, h.h, 10);
     ctx.fillStyle = hot ? 'rgba(36,40,78,0.85)' : 'rgba(8,10,26,0.6)'; ctx.fill();
     ctx.globalAlpha = 0.3; glowStroke(C.ui, 1); ctx.globalAlpha = 1;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    text(Input.device === 'kb' ? '‹ hide  H' : '‹ hide', h.x + h.w / 2, h.y + h.h / 2, `600 11px ${SANS}`, C.dim);
+    text(Input.device === 'kb' ? '‹ hide  H' : '‹ hide', h.x + h.w / 2, h.y + h.h / 2, `600 ${tpx(11)}px ${SANS}`, C.dim);
   }
   if (ui.barA > 0.001) {
     const r = showRect(), hot = hoverUI && hoverUI.id === 'bar';
@@ -1805,7 +1842,7 @@ function drawHint() {
   if (ui.hintT <= 0 || state !== 'play') return;
   ctx.globalAlpha = Math.min(1, ui.hintT);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  shadowText(playHint(), W / 2 + (tool.bar ? 36 : 0), H - 18, `600 13px ${SANS}`, CFG.color.text);
+  shadowText(playHint(), W / 2 + (tool.bar ? 36 : 0), H - 18, `600 ${tpx(13)}px ${SANS}`, CFG.color.text);
   ctx.globalAlpha = 1;
 }
 // The controller / keyboard cursor, and for the mouse a ring that shows the brush size.
@@ -1846,7 +1883,7 @@ function drawFresh() {
   glowText('Draw anywhere', x, H / 2 - 16, `800 34px ${SANS}`, '#c9d2ff');
   ctx.globalAlpha = ui.freshA * 0.6;
   text(how, x, H / 2 + 22, `600 15px ${SANS}`, C.dim);
-  text('Stuck? Ideas has something to draw.', x, H / 2 + 46, `500 13px ${SANS}`, C.faint);
+  text('Stuck? Ideas has something to draw.', x, H / 2 + 46, `500 ${tpx(13)}px ${SANS}`, C.faint);
   ctx.globalAlpha = 1;
 }
 function renderPlay() {
@@ -1861,7 +1898,7 @@ function renderPlay() {
   drawIdea();
   drawHint();
   drawCursor();
-  if (ui.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${(ui.flash / 0.35) * 0.22})`; ctx.fillRect(0, 0, W, H); }
+  if (ui.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${(ui.flash / 0.35) * (REDUCE_MOTION ? 0.08 : 0.22)})`; ctx.fillRect(0, 0, W, H); }
 }
 
 // ============================================================
@@ -1873,7 +1910,7 @@ function drawMenu(items, y0, enabled = true, gap = 52, h = 36) {
   const w = 360;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - Math.max(gap, h) / 2, w, h: Math.max(gap, h) }); // the tap area covers the full row, no gaps
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(CFG.color.title, 0.12); ctx.fill();
@@ -1923,7 +1960,7 @@ function drawTitle() {
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 ${tpx(12)}px ${SANS}`, C.faint);
 
   const yb = H - 22, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
@@ -1934,9 +1971,9 @@ function drawTitle() {
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`Pictures made  ${made}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`Pictures made  ${made}`, W - 24, yb, `600 ${tpx(12)}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${tpx(11)}px ${SANS}`, C.faint);
   }
 }
 
@@ -1955,7 +1992,7 @@ function drawHowTo() {
     ['Symmetry', N.x, 'X', 'Mirror button', 'Mirror button'],
     ['Fade', 'D-pad →', 'F', 'Fade button', 'Fade button'],
     ['Undo', `${N.lt} or D-pad ←`, 'Z', 'Undo button', 'Undo button'],
-    ['New picture', `${N.b} or ${N.select}`, 'N', 'New button', 'New button'],
+    ['New picture', N.select, 'N', 'New button', 'New button'],
     ['Save picture', `${N.start}, then Save`, 'Ctrl + S', 'Save button', 'Save button'],
     ['Menu', `${N.start} or R2`, 'Esc or P', '‖ button', '‖ button'],
   ];
@@ -1964,25 +2001,25 @@ function drawHowTo() {
   rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 912) - cx[active + 1] - 4, 274, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 72, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx[i + 1], 72, `800 ${tpx(11)}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 95 + i * 21.5;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${tpx(13)}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
-    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 ${tpx(13)}px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 344, W - 120, 1);
   const col = (title, x, lines) => {
-    text(title, x, 364, `800 11px ${SANS}`, C.faint);
-    lines.forEach((s, i) => text(s, x, 386 + i * 20, `500 13px ${SANS}`, C.text));
+    text(title, x, 364, `800 ${tpx(11)}px ${SANS}`, C.faint);
+    lines.forEach((s, i) => text(s, x, 386 + i * 20, `500 ${tpx(13)}px ${SANS}`, C.text));
   };
   ctx.textAlign = 'left';
   col('BRUSHES', 60, ['Neon and Rainbow draw glowing lines.', 'Sparkle leaves a trail of twinkles.', 'Stars, Hearts and Flowers are stamps.']);
   col('SYMMETRY', 362, ['Mirror copies your drawing across', 'the middle. 4, 6 and 8-way make', 'kaleidoscope patterns. Try them all!']);
   col('CALM', 664, ['Fade lets lines melt away slowly,', 'like drawing on water. Nothing to', 'win, nothing to lose. Just doodle.']);
   ctx.textAlign = 'center';
-  text('Stuck? Ideas suggests something to draw. Save puts a picture of your doodle in your downloads.', W / 2, 466, `600 13px ${SANS}`, C.warn);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text('Stuck? Ideas suggests something to draw. Save puts a picture of your doodle in your downloads.', W / 2, 466, `600 ${tpx(13)}px ${SANS}`, C.warn);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${tpx(13)}px ${SANS}`, C.dim);
 }
 
 function drawPause() {
@@ -1992,9 +2029,10 @@ function drawPause() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 74, `800 40px ${SANS}`, C.text);
   text('Your picture waits right here.', W / 2, 110, `500 14px ${SANS}`, C.dim);
-  drawMenu(pauseItems(), 152, true, 37, 33);
+  if (usingTouch()) drawMenu(pauseItems(), 160, true, 50, 40);
+  else drawMenu(pauseItems(), 152, true, 37, 33);
   const N = padNames();
-  text(usingPad() ? `${N.start} or ${N.b}: keep drawing` : usingTouch() ? 'Tap an option' : 'Esc: keep drawing   ·   M: sound', W / 2, 484, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start} or ${N.b}: keep drawing` : usingTouch() ? 'Tap an option' : 'Esc: keep drawing   ·   M: sound', W / 2, 484, `500 ${tpx(12)}px ${SANS}`, C.faint);
   if (usingTouch() || Input.device === 'mouse') { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
 }
 function drawConfirm() {
@@ -2005,7 +2043,7 @@ function drawConfirm() {
   glowText('A NEW PICTURE?', W / 2, top + 48, `800 32px ${SANS}`, C.title);
   text(pic.saved ? 'This one is saved in your downloads.' : 'This picture will swirl away.', W / 2, top + 86, `500 15px ${SANS}`, C.dim);
   drawMenu(items, top + 130, true, 48);
-  text(menuKeysHint(items[menuSel]), W / 2, top + h - 22, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(items[menuSel]), W / 2, top + h - 22, `500 ${tpx(12)}px ${SANS}`, C.faint);
 }
 
 function drawToast() {
@@ -2013,7 +2051,9 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? H - 50 : H - 64, w = ctx.measureText(toast.text).width + 32, x = W / 2 + (state === 'play' && tool.bar ? 36 : 0);
+  // the title and pause card keep the bottom for their hints and credits: there the toast sits in the free strip at the top
+  const y = state === 'play' ? H - 50 : state === 'title' ? 18 : state === 'paused' ? 15 : state === 'howto' ? H - 44 : H - 64;
+  const w = ctx.measureText(toast.text).width + 32, x = W / 2 + (state === 'play' && tool.bar ? 36 : 0);
   rrPath(x - w / 2, y - 13, w, 26, 13);
   ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
   text(toast.text, x, y, `600 14px ${SANS}`, CFG.color.text);

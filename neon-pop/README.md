@@ -15,7 +15,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Sound** (Soft / Crisp / Off) changes the pop sound.
 - **Colours** (Rainbow / Ocean / Candy / Mint / Sunset) changes the bubble colours. Rainbow gives each row its own colour.
 
-A counter shows how many bubbles you have popped in total. It's saved in the browser, and it's also shown on the title screen.
+A counter shows how many bubbles you have popped in total. It's saved in the browser for each player (the name picked on the game list), and it's also shown on the title screen. The first time a player opens the game, their count starts from this device's earlier total.
 
 ## Controls
 
@@ -23,9 +23,9 @@ A counter shows how many bubbles you have popped in total. It's saved in the bro
 |---|---|---|---|
 | Move the cursor | Left or right stick | W A S D / arrows | – |
 | Sheet: hop bubble to bubble | D-pad | W A S D / arrows | – |
-| Pop | A / ✕ (or X / □, RB / R1, RT / R2) | Space or Enter | Tap or click |
+| Pop | A / ✕ (or X / □, RB / R1) | Space or Enter | Tap or click |
 | Pop lots | Hold A and move | Hold Space and move | Press and drag |
-| Pause | Start / Options | Esc or P | II button, top right |
+| Pause | Start / Options, or R2 | Esc or P | II button, top right |
 | Sound on/off | Back / Create | M | Sound in the menu |
 
 ## Tips

@@ -20,7 +20,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 ## Modes
 
 - **Relax:** nothing ever pushes down. Clear the field and a fresh one drifts in. If the bubbles ever reach the line, the lowest rows simply drift away. Your highest Relax score is saved.
-- **Classic:** after every 6 shots that pop nothing, a new row pushes down from the top. Clear the field to go up a level. The round ends calmly when the bubbles cross the line. Your best score and best level are saved.
+- **Classic:** after every 6 shots that pop nothing, a new row pushes down from the top. Clear the field to go up a level. The round ends calmly when the bubbles cross the line. Your best score and best level are saved, and the title shows your best level.
 
 ## Controls
 
@@ -30,10 +30,12 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Fine aim | Right stick | Shift + ← → | Swipe along the strip at the bottom of the field |
 | Shoot | A / ✕ | Space, Enter or ↑ | Click, or lift your finger (or tap the launcher) |
 | Swap | X or Y / □ or △ | S, Tab or ↓ | Click or tap NEXT or the ⇄ button |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
-On a touch screen, drag down into the bottom strip before you lift your finger to cancel a shot. All the menus work with any of these: click or tap an option to choose it.
+On a touch screen, drag down into the bottom strip before you lift your finger to cancel a shot. Touches on the side panels don't shoot, and a tap near the ‖ or speaker button always counts as that button.
+
+Scores, best level and the bubbles-popped count are saved for each player (the name picked on the game list). The first time a player opens the game, they start from this device's earlier saves. All the menus work with any of these: click or tap an option to choose it.
 
 ## Options
 

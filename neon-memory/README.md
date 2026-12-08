@@ -13,7 +13,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - Every card hides a neon picture. Each picture has its own colour and its own shape, so you can tell them apart by either one.
 - Flip two cards. If they match, they stay face up with a soft glow and a chime. Each pair you find rings the next note up the scale, so a whole board plays a little tune.
 - If they don't match, they turn back over after a calm pause of about a second. You don't have to wait: tap again to turn them back straight away, and that same tap can flip your next card.
-- Find every pair to clear the board. One try (two cards) is one move, and the fewest moves for each board size is saved.
+- Find every pair to clear the board. One try (two cards) is one move, and the fewest moves for each board size is saved, separately for each player picked on the game list (settings such as size, Peek and Timer are shared).
 
 ## Options (on the title menu)
 
@@ -30,7 +30,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Move the cursor | D-pad / left stick | Arrows / W A S D | – |
 | Flip a card | A / ✕ | Space or Enter | Click or tap it |
 | Hurry a miss | A / ✕ | Space or Enter | Tap anywhere |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 All the menus work with any of these: click or tap an option to choose it.

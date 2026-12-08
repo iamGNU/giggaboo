@@ -5,7 +5,7 @@ A tiny, complete game to start your own from, with everything a Giggaboo game ne
 It already does everything a game in the collection needs:
 
 - a title menu with **Play**, **How to Play**, **Sound** and **All Games** (back to the picker)
-- a pause screen, a sound on/off setting that is remembered, and a best score that is saved
+- a pause screen, a sound on/off setting that is remembered, and a best score that is saved for each player (picked on the game list)
 - controller, keyboard, mouse and touch input, merged into one simple `Input` object
 - on phones: full screen from the first tap, drag anywhere to move, on-screen pause and sound buttons, and a "turn your phone sideways" hint
 - it keeps the screen awake during controller play, and works offline once the site has been visited

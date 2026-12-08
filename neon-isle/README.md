@@ -61,15 +61,15 @@ A full day lasts about 10 minutes: dawn, day, dusk and night. At night the islan
 |---|---|---|---|---|
 | Move / steer | Left stick or D-pad | W A S D or arrows | Hold the button on the ground: you walk or drive toward the pointer | Drag anywhere on the left half (a joystick appears where you touch) |
 | Talk, pick up, get in or out, use | A | Space, E or Enter | Click someone or something: you go to it and use it | The big A button, or tap someone or something |
-| Run (on foot) / brake (kart) | Hold B | Hold Shift | | Push the joystick all the way |
+| Walk (with Always run on; run when it's off) / brake (kart) | Hold B | Hold Shift | | Push the joystick gently to walk, all the way to run |
 | Horn (in a ride) / wave (on foot) | X | H or X | Right click | The horn button |
 | Map | Y | Tab or Q | Map button | Map button |
 | Errand to follow | LB / RB | T | Click the errand at the top | Tap the errand at the top |
-| Pause | Start | Esc or P | ‖ button | ‖ button |
+| Pause | Start, or R2 | Esc or P | ‖ button | ‖ button |
 | Sound on / off | Back | M | Speaker button | Speaker button |
 | Menus | D-pad or stick, A to choose, B to go back | Arrows, Enter, Esc | Click | Tap |
 
-On the map: move the cursor with the stick or the arrow keys, zoom with the triggers, the right stick, + / − or the mouse wheel, drag with the mouse or a finger, and pinch to zoom. Choose a lit glow gate to travel there.
+On the map: move the cursor with the stick or the arrow keys, zoom with LB / RB, the right stick, + / − or the mouse wheel, drag with the mouse or a finger, and pinch to zoom. Choose a lit glow gate to travel there.
 
 The How to Play screen and the hints show the controls for whatever you used last, one short hint at a time. The game pauses when you switch tabs or unplug a controller, and keeps the screen awake while you play.
 

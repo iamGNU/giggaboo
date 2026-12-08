@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Zombies: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,17 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 
 // ============================================================
@@ -198,8 +209,9 @@ const WALLS = {
   '|': { kind: 'gate', h: 1.2, color: '#ffd23f' },
   '=': { kind: 'shutter', h: 1.3, color: '#3be8ff' },
 };
-// Things on the floor that you bump into (drawn as sprites): r = how big they are to walk round
-const DECO = { l: { name: 'lamp', r: 0.16 }, t: { name: 'tree', r: 0.34 }, u: { name: 'bench', r: 0.32 }, x: { name: 'crates', r: 0.36 }, y: { name: 'balloons', r: 0.22 }, i: { name: 'hydrant', r: 0.16 } };
+// Things on the floor that you bump into (drawn as sprites): r = how big they are to walk round. A bench is
+// long: hl is half the length of the line along x that r is measured from (a capsule), and it is drawn fixed.
+const DECO = { l: { name: 'lamp', r: 0.16 }, t: { name: 'tree', r: 0.34 }, u: { name: 'bench', r: 0.2, hl: 0.52 }, x: { name: 'crates', r: 0.36 }, y: { name: 'balloons', r: 0.22 }, i: { name: 'hydrant', r: 0.16 } };
 
 // The town, area by area. Map letters:
 //   walls: see WALLS · . floor · p start · e exit gate · f checkpoint lantern · * secret star · a ammo crate
@@ -812,6 +824,11 @@ function buildArt() {
     rr(g, 26, 66, 204, 14, 5); fo(g, '#ff8a3d', 3);
     rr(g, 26, 34, 204, 12, 5); fo(g, '#ff8a3d', 3); rr(g, 26, 50, 204, 10, 5); fo(g, '#ff8a3d', 3);
   }, '#ff8a3d', 6);
+  SPR.benchEnd = art(64, 128, g => {
+    rr(g, 26, 76, 12, 50, 3); fo(g, '#3a3f6a', 3);
+    rr(g, 3, 66, 58, 14, 5); fo(g, '#ff8a3d', 3);
+    rr(g, 27, 32, 10, 36, 4); fo(g, '#ff8a3d', 3);
+  }, '#ff8a3d', 6);
   SPR.crates = art(256, 256, g => {
     rr(g, 40, 136, 112, 112, 8); fo(g, '#b5733a'); rr(g, 120, 160, 96, 88, 8); fo(g, '#c98a4a'); rr(g, 70, 46, 96, 92, 8); fo(g, '#d99a5a');
     g.strokeStyle = 'rgba(40,20,10,0.6)'; g.lineWidth = 5;
@@ -1045,7 +1062,7 @@ const Input = {
   mouse: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, dx: 0 },
   locked: false, wasLocked: false, wheelStep: 0, wheelT: 0, eUsed: false,
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0, stickReps: 0, navKeyRepeat: false, yT: -1, yWheel: false,
-  device: 'kb',
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start with tap hints
   ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 }, ts: { x: 0, y: 0, m: 0 },
   moveX: 0, moveY: 0, lookX: 0, turnKeys: 0, mouseDX: 0, touchDX: 0,
   fire: false, sprint: false, mapToggle: false, use: false, reload: false, next: 0, slot: -1,
@@ -1059,7 +1076,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) { this.navKeys.add(e.code); if (e.repeat) this.navKeyRepeat = true; }
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => { this.keys.delete(e.code); if (e.code === 'KeyE') this.eUsed = false; });
@@ -1458,7 +1475,10 @@ const toast = { text: '', t: 0, color: '' };
 const radio = { text: '', t: 0 };
 const banner = { text: '', sub: '', t: 0, color: '#fff' };
 const hitMark = { t: 0, cure: false };
-function showToast(text, color) { toast.text = text; toast.t = 2.4; toast.color = color || ''; }
+function showToast(text, color) {
+  if (state === 'shop') { shop.msg = text; shop.msgT = 3; toast.t = 0; return; } // in the shop, Pip says it instead
+  toast.text = text; toast.t = 2.4; toast.color = color || '';
+}
 function sayRadio(text) { if (text) { radio.text = text; radio.t = 6; } }
 let menuSel = 0;
 const menuRects = [];
@@ -1479,6 +1499,16 @@ let useTarget = null, wheelOpen = false, wheelSel = 0;
 const run = {};
 let clearInfo = null;
 const zbuf = new Float32Array(NCOLS);
+// Per screen column: how far the first full-height wall is (fbuf), and the short walls in front of it that
+// you can see over (hedges, fences): their distance and the screen y of their top. Things behind a short
+// wall show down to its top instead of vanishing (see occY).
+const OC_MAX = 4, fbuf = new Float32Array(NCOLS), ocN = new Uint8Array(NCOLS), ocD = new Float32Array(NCOLS * OC_MAX), ocY = new Float32Array(NCOLS * OC_MAX);
+// How far down a column something at distance dep shows: the top of the highest short wall in front of it.
+function occY(c, dep) {
+  let y = 1e9;
+  for (let i = c * OC_MAX, e = i + ocN[c]; i < e; i++) if (ocD[i] < dep && ocY[i] < y) y = ocY[i];
+  return y;
+}
 let miniCanvas = null;
 
 const parts = new Pool(420, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, color: '#fff', size: 0.03, g: 4 }));
@@ -1545,9 +1575,10 @@ function moveCircle(o, mx, my, r) { // slide along walls, and round lamps, trees
     if (x < 0 || y < 0 || x >= world.w || y >= world.h) continue;
     const di = world.deco[y * world.w + x];
     if (!di) continue;
-    const d = decos[di - 1], dx = o.x - d.x, dy = o.y - d.y, dd = Math.hypot(dx, dy) || 0.001, min = d.r + r;
+    const d = decos[di - 1], qx = d.hl ? clamp(o.x, d.x - d.hl, d.x + d.hl) : d.x; // nearest point of a bench's line
+    const dx = o.x - qx, dy = o.y - d.y, dd = Math.hypot(dx, dy) || 0.001, min = d.r + r;
     if (dd < min) {
-      const nx = d.x + (dx / dd) * min, ny = d.y + (dy / dd) * min;
+      const nx = qx + (dx / dd) * min, ny = d.y + (dy / dd) * min;
       if (!blocked(nx, o.y, r)) o.x = nx;
       if (!blocked(o.x, ny, r)) o.y = ny;
     }
@@ -1644,7 +1675,7 @@ function loadArea(a) {
       else if (ch === 'e') exitGate = { x: cx, y: cy, ax: 0, ay: 1, hw: 0.55 };
       else if (ch === 'q') { carousel = { x: cx, y: cy, r: 1.3, spin: 0 }; decos.push({ x: cx, y: cy, ch: 'q', r: 1.3 }); world.deco[y * world.w + x] = decos.length; }
       else if (ch === 'z') spawnPts.push({ x: cx, y: cy });
-      else if (DECO[ch]) { decos.push({ x: cx, y: cy, ch, r: DECO[ch].r }); world.deco[y * world.w + x] = decos.length; }
+      else if (DECO[ch]) { decos.push({ x: cx, y: cy, ch, r: DECO[ch].r, hl: DECO[ch].hl || 0 }); world.deco[y * world.w + x] = decos.length; }
     }
   }
   if (exitGate) aimGate(exitGate);
@@ -2331,6 +2362,7 @@ function reportCured() {
   if (n > 0) zuzuScore(n);
 }
 function areaClear() {
+  toast.t = 0; // a leftover pickup message would sit on the clear card
   const a = run.area, A = AREAS[a];
   let swept = 0;
   for (const c of coinDrops) swept += c.v;
@@ -2478,6 +2510,9 @@ const shop = { tab: 0, sel: 0, wsel: 0, lock: 0, lockKey: '', msg: '', msgT: 0, 
 const SHOP_BACK = { x: 20, y: 16, w: 96, h: 40 };
 const shopTabRects = SHOP_TABS.map((t, i) => ({ x: 150 + i * 128, y: 16, w: 120, h: 40 }));
 const BUY_BTN = { x: 620, y: 470, w: 300, h: 50 };
+// Tap areas: at least 56 px tall, a little bigger than the buttons
+const SHOP_BACK_HIT = { x: 12, y: 8, w: 112, h: 56 }, BUY_HIT = { x: 612, y: 466, w: 316, h: 58 };
+const shopTabHits = shopTabRects.map(r => ({ x: r.x - 4, y: 8, w: r.w + 8, h: 56 }));
 const PIP_LINES = ['Fresh glow, still fizzy!', 'Every blaster cures. None of them hurt!', 'Buy it once, keep it forever!', 'Sprinkles on top? Always!', 'Upgrades make your glow go further!'];
 function openShop() { setState('shop'); shop.tab = 0; shop.sel = WID[prog.eq] || 0; shop.wsel = WID[prog.eq] || 0; shop.msg = PIP_LINES[shop.pip++ % PIP_LINES.length]; shop.msgT = 99; }
 function shopRows() {
@@ -2534,11 +2569,13 @@ function shopAct(r) {
   Sfx.buy(); burstUI.push({ t: 0 });
 }
 const burstUI = [];
-function cycleShopBlaster(d) {
+function cycleShopBlaster(d, wrap = true) { // false when it can't move (no wrap, at an end)
   const L = ownedList();
-  const i = L.indexOf(shop.wsel);
-  shop.wsel = L[(Math.max(0, i) + d + L.length) % L.length];
+  const j = Math.max(0, L.indexOf(shop.wsel)) + d;
+  if (!wrap && (j < 0 || j >= L.length)) return false;
+  shop.wsel = L[(j + L.length) % L.length];
   Sfx.tick();
+  return true;
 }
 const shopRowRects = [];
 function shopUpdate(dt) {
@@ -2546,15 +2583,15 @@ function shopUpdate(dt) {
   if (shop.lock > 0) shop.lock -= dt;
   if (shop.msgT > 0) shop.msgT -= dt;
   if (I.back) { goCampFromShop(); return; }
-  if (I.mouse.clicked && inRect(I.mouse, SHOP_BACK)) { goCampFromShop(); return; }
+  if (I.mouse.clicked && inRect(I.mouse, SHOP_BACK_HIT)) { goCampFromShop(); return; }
   let tab = shop.tab;
   if (I.tabL) tab--; if (I.tabR) tab++;
   const onPick = rows[shop.sel] && rows[shop.sel].kind === 'pick';
   if (!I.navRepeat) { // tabs and the blaster picker move once per push, never on a held stick
     if (!onPick) { if (I.navLeft) tab--; if (I.navRight) tab++; }
-    else if (I.navLeft || I.navRight) cycleShopBlaster(I.navRight ? 1 : -1);
+    else if ((I.navLeft || I.navRight) && !cycleShopBlaster(I.navRight ? 1 : -1, false)) tab += I.navRight ? 1 : -1; // past the first or last blaster: the next tab
   }
-  if (I.mouse.clicked) shopTabRects.forEach((r, i) => { if (inRect(I.mouse, r)) tab = i; });
+  if (I.mouse.clicked) shopTabHits.forEach((r, i) => { if (inRect(I.mouse, r)) tab = i; });
   if (tab !== shop.tab) { shop.tab = (tab + SHOP_TABS.length) % SHOP_TABS.length; shop.sel = shop.tab === 0 ? WID[prog.eq] || 0 : 0; if (shop.tab === 1 && !prog.owned[WEAPONS[shop.wsel].id]) shop.wsel = WID[prog.eq] || 0; Sfx.tick(); return; }
   if (shop.sel >= n) shop.sel = 0;
   const was = shop.sel;
@@ -2563,7 +2600,7 @@ function shopUpdate(dt) {
   if (shop.sel !== was) Sfx.tick();
   if (I.mouse.moved || I.mouse.clicked) shopRowRects.forEach((r, i) => { if (r && inRect(I.mouse, r) && i < n && shop.sel !== i) { shop.sel = i; if (!I.mouse.clicked) Sfx.tick(); } });
   const clickedRow = I.mouse.clicked && shopRowRects[shop.sel] && inRect(I.mouse, shopRowRects[shop.sel]);
-  const clickedBuy = I.mouse.clicked && inRect(I.mouse, BUY_BTN);
+  const clickedBuy = I.mouse.clicked && inRect(I.mouse, BUY_HIT);
   if (rows[shop.sel] && (I.select || clickedBuy || (clickedRow && rows[shop.sel].kind === 'pick'))) shopAct(rows[shop.sel]);
 }
 function goCampFromShop() { saveProg(); setState('camp'); menuSel = 1; Sfx.blip(); }
@@ -2675,6 +2712,7 @@ function update(dt) {
         if (id === 'camp') goCamp();
         else if (id === 'next') startArea(clearInfo.area + 1);
         else if (id === 'victory') { setState('victory'); Sfx.clear(); }
+        else if (Input.back) { if (clearInfo.last) { setState('victory'); Sfx.clear(); } else goCamp(); } // B / Esc leave too
       }
       break;
     case 'victory':
@@ -2761,7 +2799,7 @@ function drawWalls() {
     let sx, sy, sdx, sdy, side = 0, n = 0, zset = false, prev = '', inW = -1, ws = 0, perp = 0.05;
     if (rdx < 0) { sx = -1; sdx = (px - mx) * ddx; } else { sx = 1; sdx = (mx + 1 - px) * ddx; }
     if (rdy < 0) { sy = -1; sdy = (py - my) * ddy; } else { sy = 1; sdy = (my + 1 - py) * ddy; }
-    zbuf[c] = 99;
+    zbuf[c] = 99; fbuf[c] = 99; ocN[c] = 0;
     for (let i = 0; i < 110; i++) {
       if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
       perp = Math.max(0.05, side === 0 ? sdx - ddx : sdy - ddy);
@@ -2780,12 +2818,15 @@ function drawWalls() {
       if (Wt.low && ws < WS_MAX) { inW = n; hitW0[n] = ws; wsD[ws] = perp; wsM[ws] = my * ww + mx; ws++; }
       n++;
       if (!zset && !Wt.low) { zbuf[c] = perp; zset = true; }
+      if (!Wt.short) fbuf[c] = perp;
       if (!Wt.short || n >= 4) break;
     }
     if (inW >= 0) { hitE[inW] = Math.max(perp, wsD[ws - 1] + 1); hitW1[inW] = ws; } // the edge of the map, or the ray gave up
     for (let k = n - 1; k >= 0; k--) {
-      if (WALLS[hitCh[k]].low) drawWaterTop(c * COLW, hitCh[k], k);
-      drawWallCol(c * COLW, hitCh[k], hitD[k], hitS[k], hitX[k], hitMx[k], hitMy[k]);
+      const Wk = WALLS[hitCh[k]];
+      if (Wk.low) drawWaterTop(c * COLW, hitCh[k], k);
+      const top = drawWallCol(c * COLW, hitCh[k], hitD[k], hitS[k], hitX[k], hitMx[k], hitMy[k]);
+      if (Wk.short && !Wk.low && ocN[c] < OC_MAX) { const j = c * OC_MAX + ocN[c]++; ocD[j] = hitD[k]; ocY[j] = top; }
     }
   }
 }
@@ -2821,9 +2862,9 @@ function drawWallCol(x, ch, perp, side, wx, mx, my) {
   const fill = (col, h0, h1) => { ctx.fillStyle = col; ctx.fillRect(x, Y(h1), w, Math.max(1, lh * (h1 - h0))); };
   if (kind === 'fence') { // pickets with rails: you can see the sky between them
     ctx.fillStyle = pal.hi[lv];
-    if ((wx * 5) % 1 < 0.42) { ctx.fillRect(x, Y(0.5), w, lh * 0.5); }
-    else { ctx.fillRect(x, Y(0.4), w, lh * 0.05); ctx.fillRect(x, Y(0.16), w, lh * 0.05); }
-    return;
+    if ((wx * 5) % 1 < 0.42) { ctx.fillRect(x, Y(0.5), w, lh * 0.5); return Y(0.5); }
+    ctx.fillRect(x, Y(0.4), w, lh * 0.05); ctx.fillRect(x, Y(0.16), w, lh * 0.05);
+    return Y(0.4);
   }
   let t0 = top;
   if (kind === 'hedge') t0 = top + lh * 0.07 * (1 - Math.abs(Math.sin(wx * Math.PI * 3)));
@@ -2886,30 +2927,37 @@ function drawWallCol(x, ch, perp, side, wx, mx, my) {
   ctx.fillRect(x, t0, w, eh * (kind === 'crystal' ? 2 : 1));
   if (kind !== 'water') ctx.fillRect(x, bot - eh, w, eh);
   if ((wx < 0.03 || wx > 0.97) && kind !== 'hedge' && kind !== 'water') ctx.fillRect(x, t0, w, bot - t0); // corner lines
+  return t0;
 }
 
-// A billboard sprite of world size sw × sh, its middle at height h; only the column runs not behind a wall
+// A billboard sprite of world size sw × sh, its middle at height h. It is drawn in runs of screen columns:
+// whole where nothing is in front, cut off at the top of a hedge or fence in front of it, and not at all
+// behind a full wall. Neighbouring columns cut at nearly the same height share one run.
 function drawSprite(img, wx, wy, h, sw, sh, alpha = 1) {
   const dep = project(wx, wy);
   if (dep < 0.15) return false;
   const sxc = screenX(), pw = (K * sw) / dep, ph = (K * sh) / dep, x0 = sxc - pw / 2, x1 = sxc + pw / 2;
   if (x1 < 0 || x0 > W) return false;
-  const cy = horizon + (K / dep) * (0.5 - h);
+  const top = horizon + (K / dep) * (0.5 - h) - ph / 2, bot = top + ph;
   const c0 = Math.max(0, Math.floor(x0 / COLW)), c1 = Math.min(NCOLS - 1, Math.floor(x1 / COLW));
   ctx.globalAlpha = alpha;
-  let run0 = -1, any = false;
+  let run0 = -1, runA = 0, runY = 0, any = false;
   for (let c = c0; c <= c1 + 1; c++) {
-    const vis = c <= c1 && dep < zbuf[c];
-    if (vis && run0 < 0) run0 = c;
-    else if (!vis && run0 >= 0) {
+    let y = -1; // how far down this column shows (-1: not at all)
+    if (c <= c1) {
+      if (dep < zbuf[c]) y = bot;
+      else if (dep < fbuf[c]) { y = Math.min(bot, occY(c, dep)); if (y < top + 1) y = -1; }
+    }
+    if (run0 >= 0 && (y < 0 || Math.abs(y - runA) > 1.5)) {
       const dx0 = Math.max(x0, run0 * COLW), dx1 = Math.min(x1, c * COLW);
       if (dx1 > dx0) {
-        const u0 = (dx0 - x0) / pw, u1 = (dx1 - x0) / pw;
-        ctx.drawImage(img, u0 * img.width, 0, (u1 - u0) * img.width, img.height, dx0, cy - ph / 2, dx1 - dx0, ph);
+        const u0 = (dx0 - x0) / pw, u1 = (dx1 - x0) / pw, v = (runY - top) / ph;
+        ctx.drawImage(img, u0 * img.width, 0, (u1 - u0) * img.width, v * img.height, dx0, top, dx1 - dx0, runY - top);
         any = true;
       }
       run0 = -1;
     }
+    if (y >= 0) { if (run0 < 0) { run0 = c; runA = runY = y; } else if (y < runY) runY = y; }
   }
   ctx.globalAlpha = 1;
   return any;
@@ -2927,10 +2975,12 @@ function drawPanel(img, ax, ay, bx, by, z0, z1, alpha) {
     const den = rdx * ey - rdy * ex;
     if (Math.abs(den) < 1e-6) continue;
     const t = cq / den, u = (qx * rdy - qy * rdx) / den;
-    if (u < 0 || u > 1 || t < 0.15 || t >= zbuf[c]) continue;
+    if (u < 0 || u > 1 || t < 0.15 || t >= fbuf[c]) continue;
     const lh = K / t, y1 = horizon + lh * (0.5 - z1), y0 = horizon + lh * (0.5 - z0);
+    const yc = t < zbuf[c] ? y0 : Math.min(y0, occY(c, t)); // behind a hedge: down to its top
+    if (yc <= y1) continue;
     const sx = Math.min(iw - 1, Math.floor((back ? 1 - u : u) * iw));
-    ctx.drawImage(img, sx, 0, 1, ih, c * COLW, y1, COLW + 0.6, y0 - y1);
+    ctx.drawImage(img, sx, 0, 1, ih * (yc - y1) / (y0 - y1), c * COLW, y1, COLW + 0.6, yc - y1);
   }
   ctx.globalAlpha = 1;
 }
@@ -2943,13 +2993,24 @@ function drawGate(o) {
   drawPanel(on ? SPR.exit1 : SPR.exit0, p1.x, p1.y, p2.x, p2.y, 0, 1.6, a);
   drawSprite(post, near.x, near.y, 0.62, 0.2, 1.24);
 }
+// A bench stays put: a box along x, drawn as its long side facing you and, past its end, the end facing you
+// (a box never shows more than those two, and they don't overlap). Its size matches its capsule (moveCircle).
+const BENCH_D = 0.2; // half its depth
+function drawBench(o) {
+  const img = SPR.bench, hw = (DECO_SIZE.u[0] * img.width) / img.height / 2, ex = o.hl + o.r, z1 = DECO_SIZE.u[0];
+  const fy = P.y < o.y ? o.y - BENCH_D : o.y + BENCH_D;
+  drawPanel(img, o.x - hw, fy, o.x + hw, fy, 0, z1, 1);
+  if (Math.abs(P.x - o.x) > ex) { const fx = P.x < o.x ? o.x - ex : o.x + ex; drawPanel(SPR.benchEnd, fx, o.y - BENCH_D, fx, o.y + BENCH_D, 0, z1, 1); }
+}
 // Where a world point lands on screen (null when hidden behind a wall or the camera)
 function screenPt(wx, wy, h) {
   const dep = project(wx, wy);
   if (dep < 0.2) return null;
   const x = screenX(), col = Math.floor(x / COLW);
-  if (col < 0 || col >= NCOLS || dep > zbuf[col] + 0.3) return null;
-  return { x, y: horizon + (K / dep) * (0.5 - h), s: K / dep, dep };
+  if (col < 0 || col >= NCOLS) return null;
+  const y = horizon + (K / dep) * (0.5 - h);
+  if (dep > zbuf[col] + 0.3 && (dep >= fbuf[col] || y >= occY(col, dep))) return null; // behind a wall, or below a hedge's top
+  return { x, y, s: K / dep, dep };
 }
 const rlist = [];
 let bossBar = null;
@@ -3009,6 +3070,7 @@ function drawSprites() {
       case 5: drawSprite(o.on ? SPR.lantern1 : SPR.lantern0, o.x, o.y, 0.55, 1.1, 1.1); break;
       case 6: {
         if (o.ch === 'q') { const on = run.carouselOn; drawSprite(on ? SPR.carousel1 : SPR.carousel0, o.x, o.y, 1.15 + (on ? Math.sin(time * 2) * 0.03 : 0), 2.9, 2.3); break; }
+        if (o.hl) { drawBench(o); break; }
         const sz = DECO_SIZE[o.ch], img = DECO_SPR[o.ch]();
         drawSprite(img, o.x, o.y, sz[1], (sz[0] * img.width) / img.height, sz[0]);
         break;
@@ -3053,10 +3115,11 @@ function drawSprites() {
     const dep = project(p.x, p.y);
     if (dep < 0.15) continue;
     const sx = screenX(), col = Math.floor(sx / COLW);
-    if (col < 0 || col >= NCOLS || dep > zbuf[col]) continue;
-    const s = Math.max(1.5, (K * p.size) / dep);
+    if (col < 0 || col >= NCOLS) continue;
+    const s = Math.max(1.5, (K * p.size) / dep), py = horizon + (K / dep) * (0.5 - p.z);
+    if (dep > zbuf[col] && (dep >= fbuf[col] || py >= occY(col, dep))) continue;
     ctx.globalAlpha = p.life / p.max; ctx.fillStyle = p.color;
-    ctx.fillRect(sx - s / 2, horizon + (K / dep) * (0.5 - p.z) - s / 2, s, s);
+    ctx.fillRect(sx - s / 2, py - s / 2, s, s);
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
@@ -3151,6 +3214,14 @@ function shadowText(s, x, y, font, color) { // small words that stay readable ov
   ctx.font = font; ctx.lineJoin = 'round';
   ctx.strokeStyle = 'rgba(5,4,16,0.85)'; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
   ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function wrap2(s, maxW, size, weight) { // two lines when one doesn't fit at this size (else null)
+  ctx.font = `${weight} ${size}px ${SANS}`;
+  if (ctx.measureText(s).width <= maxW) return null;
+  const w = s.split(' ');
+  let best = null;
+  for (let k = 1; k < w.length; k++) { const a = w.slice(0, k).join(' '), b = w.slice(k).join(' '), m = Math.max(ctx.measureText(a).width, ctx.measureText(b).width); if (!best || m < best[2]) best = [a, b, m]; }
+  return best && [best[0], best[1]];
 }
 function fitFont(s, maxW, size, weight) {
   let f = `${weight} ${size}px ${SANS}`; ctx.font = f;
@@ -3434,7 +3505,7 @@ function drawHUD() {
   const C = CFG.color, touch = usingTouch(), A = AREAS[run.area];
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   // Area and goal, top left
-  shadowText(`AREA ${run.area + 1}  ·  ${A.name.toUpperCase()}`, 24, 24, `800 12px ${SANS}`, C.title);
+  shadowText(`AREA ${run.area + 1}  ·  ${A.name.toUpperCase()}`, 24, 24, `800 ${touch ? 14 : 12}px ${SANS}`, C.title);
   const gl = goalLine();
   ctx.font = `800 17px ${SANS}`;
   const gw = ctx.measureText(gl).width;
@@ -3452,11 +3523,11 @@ function drawHUD() {
   // Glow Shield (bottom left; on touch, top left out of the thumbs' way)
   const sh = P.shield / maxShield(), sx = 24, sy = touch ? 130 : H - 30, bw = touch ? 170 : 210;
   ctx.textAlign = 'left';
-  shadowText('GLOW SHIELD', sx, sy - 14, `800 11px ${SANS}`, C.dim);
+  shadowText('GLOW SHIELD', sx, sy - 14, `800 ${touch ? 14 : 11}px ${SANS}`, C.dim);
   rrPath(sx, sy - 4, bw, 10, 5); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill();
   if (sh > 0) { rrPath(sx, sy - 4, Math.max(10, bw * sh), 10, 5); ctx.fillStyle = sh > 0.35 ? C.shield : '#d9a8ff'; ctx.fill(); }
-  if (P.safe > 0) shadowText('rested', sx + bw + 10, sy + 1, `700 12px ${SANS}`, C.shield);
-  if (prog.diff === 'calm') shadowText('Calm', sx + 96, sy - 14, `700 11px ${SANS}`, C.good);
+  if (P.safe > 0) shadowText('rested', sx + bw + 10, sy + 1, `700 ${touch ? 14 : 12}px ${SANS}`, C.shield);
+  if (prog.diff === 'calm') shadowText('Calm', sx + (touch ? 118 : 96), sy - 14, `700 ${touch ? 14 : 11}px ${SANS}`, C.good);
   // Blaster and glow left
   const w = curW(), a = ammoOf(w), cm = clipMax(w), inf = w.reserve === Infinity;
   const clipTxt = w.kind === 'cone' || w.kind === 'beam' ? `${Math.ceil(a.c)}%` : String(Math.ceil(a.c));
@@ -3464,10 +3535,10 @@ function drawHUD() {
   if (touch) {
     ctx.textAlign = 'center'; // above the blaster button, on a dark pill so it reads over the blaster
     const B = BLASTER_BTN, amTxt = P.reloadT > 0 ? 'reloading…' : `${clipTxt} / ${resTxt}`;
-    ctx.font = `800 13px ${SANS}`; let lw = ctx.measureText(w.name).width;
+    ctx.font = `800 14px ${SANS}`; let lw = ctx.measureText(w.name).width;
     ctx.font = `800 15px ${MONO}`; lw = Math.max(lw, ctx.measureText(amTxt).width) + 22;
     rrPath(B.x - lw / 2, B.y - B.r - 42, lw, 40, 12); ctx.fillStyle = 'rgba(8,10,26,0.72)'; ctx.fill();
-    shadowText(w.name, B.x, B.y - B.r - 31, `800 13px ${SANS}`, w.color);
+    shadowText(w.name, B.x, B.y - B.r - 31, `800 14px ${SANS}`, w.color);
     shadowText(amTxt, B.x, B.y - B.r - 13, `800 15px ${MONO}`, a.c <= 0 ? C.bad : C.text);
   } else {
     ctx.textAlign = 'right';
@@ -3487,7 +3558,7 @@ function drawHUD() {
     const k = 1 - P.reloadT / P.reloadMax;
     rrPath(W / 2 - 40, H / 2 + 26, 80, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fill();
     rrPath(W / 2 - 40, H / 2 + 26, 80 * k, 6, 3); ctx.fillStyle = w.color; ctx.fill();
-  } else if (a.c <= 0 && !inf && a.r <= 0) { ctx.textAlign = 'center'; shadowText('out of glow', W / 2, H / 2 + 30, `700 13px ${SANS}`, C.bad); }
+  } else if (a.c <= 0 && !inf && a.r <= 0) { ctx.textAlign = 'center'; shadowText('out of glow', W / 2, H / 2 + 30, `700 ${touch ? 14 : 13}px ${SANS}`, C.bad); }
   else if (w.kind === 'rail' && P.charge > 0) {
     rrPath(W / 2 - 40, H / 2 + 26, 80, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fill();
     rrPath(W / 2 - 40, H / 2 + 26, 80 * P.charge, 6, 3); ctx.fillStyle = '#fff27a'; ctx.fill();
@@ -3655,7 +3726,7 @@ function drawMenu(items, y0, enabled = true, gap = 50, w = 360, cx = W / 2) {
   const h = 36, x = cx - w / 2, C = CFG.color;
   items.forEach((it, i) => {
     const y = y0 + i * gap, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // tap area: the whole row pitch, no dead strips
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
@@ -3722,21 +3793,25 @@ function drawTitle() {
   ctx.globalAlpha = 0.35; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
-  text(it.hint, W / 2, y0 + items.length * gap - 4, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 12px ${SANS}`, C.faint);
+  const tch = usingTouch();
+  if (toast.t <= 0) { // a toast takes this spot
+    text(it.hint, W / 2, y0 + items.length * gap - 4, `500 14px ${SANS}`, C.dim);
+    text(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 ${tch ? 14 : 12}px ${SANS}`, C.faint);
+  }
 
   const yb = H - 22, n = padCount();
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n > 0 ? C.good : C.warn; ctx.fill();
   ctx.textAlign = 'left';
-  shadowText(n < 0 ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad ? Input.pad.id : '') : 'Connect a controller, press any button',
-    42, yb, `600 12px ${SANS}`, C.dim);
+  const touchOnly = tch && n <= 0; // a phone: the short line, so bigger text fits beside the credits
+  shadowText(touchOnly ? 'Touch controls on' : n < 0 ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad ? Input.pad.id : '') : 'Connect a controller, press any button',
+    42, yb, `600 ${touchOnly ? 14 : 12}px ${SANS}`, C.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`${fmt(prog.coins)} coins  ·  ${fmt(prog.cured)} cured`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`${fmt(prog.coins)} coins  ·  ${fmt(prog.cured)} cured`, W - 24, yb, `600 ${tch ? 14 : 12}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', usingTouch() ? W - 84 : W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(tch ? 'tap for sound' : 'click for sound', tch ? W - 84 : W - 24, 24, `500 ${tch ? 14 : 11}px ${SANS}`, C.faint);
   }
 }
 
@@ -3760,33 +3835,33 @@ function drawHowTo() {
     ['Sound on / off', N.select, 'M', 'Speaker button'],
   ];
   const cx = [158, 176, 400, 660], ends = [380, 640, 904], heads = ['CONTROLLER', 'KEYBOARD + MOUSE', 'TOUCH'];
-  const active = usingPad() ? 0 : usingTouch() ? 2 : 1;
+  const active = usingPad() ? 0 : usingTouch() ? 2 : 1, tch = usingTouch(), hf = tch ? 14 : 11, rf = tch ? 14 : 13; // bigger on a phone
   rrPath(cx[active + 1] - 10, 50, ends[active] - cx[active + 1] + 4, 262, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 64, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx[i + 1], 64, `800 ${hf}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 86 + i * 20.5;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${rf}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
-    for (let j = 1; j < 4; j++) text(r[j], cx[j], y, fitFont(r[j], ends[j - 1] - cx[j] - 4, 13, 600), j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
+    for (let j = 1; j < 4; j++) text(r[j], cx[j], y, fitFont(r[j], ends[j - 1] - cx[j] - 4, rf, 600), j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
   });
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 320, W - 120, 1);
-  ctx.textAlign = 'left'; text('THE ZOMBIES  (just sleepy, never scary: glow cures them)', 60, 336, `800 11px ${SANS}`, C.faint);
+  ctx.textAlign = 'left'; text('THE ZOMBIES  (just sleepy, never scary: glow cures them)', 60, 336, `800 ${hf}px ${SANS}`, C.faint);
   const Z = [['shuffler', 'Shuffler', 'slow and sleepy'], ['jogger', 'Jogger', 'quick! keep glowing'], ['spitter', 'Spitter', 'lobs purple goo'], ['chonk', 'Chonk', 'big and bouncy'], ['gloomling', 'Gloomling', 'tiny, comes in packs']];
   Z.forEach(([t, name, sub], i) => {
     const x = 120 + i * 180, y = 378, S = SPR[t][Math.floor(time * 3 + i) % 2], k = 52 / S.height;
     ctx.drawImage(S, x - 70 - (S.width * k) / 2 + 30, y - 26, S.width * k, 52);
     ctx.textAlign = 'left';
     text(name, x - 8, y - 8, `800 14px ${SANS}`, ZTYPE[t].color);
-    text(sub, x - 8, y + 12, `500 12px ${SANS}`, C.dim);
+    text(sub, x - 8, y + 12, tch ? fitFont(sub, 124, 14, 500) : `500 12px ${SANS}`, C.dim);
   });
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 414, W - 120, 1);
   ctx.textAlign = 'center';
   text('Glow a zombie until it pops back into a happy townsperson. Cured zombies drop coins.', W / 2, 434, `500 14px ${SANS}`, C.text);
   text('A zombie hug or goo drains your Glow Shield. Out of shield? You just get too sleepy and wake at the checkpoint.', W / 2, 456, fitFont('A zombie hug or goo drains your Glow Shield. Out of shield? You just get too sleepy and wake at the checkpoint.', 860, 14, 500), C.dim);
   text('Spend coins at the Glow Shop in base camp. Calm difficulty never drains the shield.', W / 2, 478, `500 14px ${SANS}`, C.dim);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : tch ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${tch ? 15 : 13}px ${SANS}`, C.dim);
 }
 
 // ---------------- Base camp: the town map ----------------
@@ -3878,22 +3953,24 @@ function drawCamp() {
     if (!open) { ctx.fillStyle = '#8a7ac0'; rrPath(x + 8, y + 8, 14, 11, 3); ctx.fill(); ctx.beginPath(); ctx.arc(x + 15, y + 8, 4, Math.PI, 0); ctx.strokeStyle = '#8a7ac0'; ctx.lineWidth = 2; ctx.stroke(); }
     if (cl) { ctx.beginPath(); ctx.arc(x + 19, y - 19, 8, 0, TAU); ctx.fillStyle = C.title; ctx.fill(); ctx.beginPath(); ctx.moveTo(x + 15, y - 19); ctx.lineTo(x + 18, y - 16); ctx.lineTo(x + 23, y - 22); ctx.strokeStyle = '#10220a'; ctx.lineWidth = 2; ctx.stroke(); }
     else if (open) { ctx.globalAlpha = 0.7 + 0.3 * Math.sin(time * 5); rrPath(x - 18, y - 56, 36, 15, 7.5); ctx.fillStyle = C.coin; ctx.fill(); text('NEW', x, y - 48, `900 9px ${SANS}`, '#2a1a00'); ctx.globalAlpha = 1; }
-    shadowText(`${i + 1}. ${A.name}`, x, y + 38, `${sel ? 800 : 600} ${sel ? 13 : 11}px ${SANS}`, sel ? C.text : open ? C.dim : C.faint);
+    shadowText(`${i + 1}. ${A.name}`, x, y + 38, `${sel ? 800 : 600} ${usingTouch() ? (sel ? 15 : 14) : sel ? 13 : 11}px ${SANS}`, sel ? C.text : open ? C.dim : C.faint);
   }
   ctx.restore();
   // heading and coins
   ctx.textAlign = 'left';
   glowText('BASE CAMP', 24, 32, `900 26px ${SANS}`, C.title);
   ctx.textAlign = 'right';
-  coinIcon(W - 150, 32, 11);
-  shadowText(fmt(prog.coins), W - 24, 33, `900 24px ${MONO}`, C.coin);
+  const cr = usingTouch() ? W - 84 : W - 24; // on touch, left of the sound button
+  coinIcon(cr - 126, 32, 11);
+  shadowText(fmt(prog.coins), cr, 33, `900 24px ${MONO}`, C.coin);
   // the menu on the right
   const items = campItems(), y0 = 98, gap = 44;
   drawMenu(items, y0, true, gap, 300, 782);
   const it = items[menuSel] || items[0];
   ctx.textAlign = 'center';
-  text(it.hint, 782, y0 + items.length * gap - 10, fitFont(it.hint, 310, 13, 500), C.dim);
-  text(usingTouch() || Input.device === 'mouse' ? 'Tap an area on the map, then Go' : menuKeysHint(it), 782, y0 + items.length * gap + 10, fitFont(menuKeysHint(it), 310, 12, 500), C.faint);
+  const tch = usingTouch(), kh = tch || Input.device === 'mouse' ? 'Tap an area on the map, then Go' : menuKeysHint(it);
+  text(it.hint, 782, y0 + items.length * gap - 10, fitFont(it.hint, 310, tch ? 14 : 13, 500), C.dim);
+  text(kh, 782, y0 + items.length * gap + 10, fitFont(kh, 310, tch ? 14 : 12, 500), C.faint);
   // Pip's van and everyone you've rescued, cheering
   const van = campArt || (campArt = vanArt());
   ctx.drawImage(van, 660, 336, 230, 153);
@@ -3908,7 +3985,7 @@ function drawCamp() {
   const friends = [];
   if (prog.saved[2]) friends.push(['Shubu', C.pink]);
   if (prog.saved[5]) friends.push(['Aryan', C.shield]);
-  friends.forEach(([n, col], i) => { if (i < Math.min(saved, 12)) shadowText(n, 642 + i * 52, 452 - Math.abs(Math.sin(time * 4 + i * 1.3)) * 8, `800 11px ${SANS}`, col); });
+  friends.forEach(([n, col], i) => { if (i < Math.min(saved, 12)) shadowText(n, 642 + i * 52, 452 - Math.abs(Math.sin(time * 4 + i * 1.3)) * 8, `800 ${tch ? 14 : 11}px ${SANS}`, col); });
   // the radio
   const msg = campRadio();
   ctx.font = fitFont(msg, 560, 14, 600);
@@ -3945,16 +4022,16 @@ function buyLabel(r) {
   const st = rowState(r), p = rowPrice(r);
   return { buy: `Buy   ${fmt(p)}`, equip: 'Equip', equipped: 'Equipped ✓', max: 'All levels bought', locked: 'Buy the blaster first', full: 'Every blaster is full', pick: 'Next blaster ›' }[st];
 }
-function drawStatBars(stats, after, x, y, col) {
-  const C = CFG.color;
+function drawStatBars(stats, after, x, y, col, big) { // big: phone text, with shorter bars to make room
+  const C = CFG.color, f = big ? 14 : 12, bw = big ? 110 : 140;
   stats.forEach((s, i) => {
     const yy = y + i * 24, a = after && after[i], up = a && a.txt !== s.txt;
-    ctx.textAlign = 'left'; text(s.label, x, yy, `600 12px ${SANS}`, C.dim);
-    rrPath(x + 84, yy - 4, 140, 8, 4); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill();
-    if (up) { rrPath(x + 84, yy - 4, Math.max(8, 140 * clamp(a.v, 0, 1)), 8, 4); ctx.fillStyle = hexA(C.good, 0.5 + 0.3 * Math.sin(time * 6)); ctx.fill(); }
-    rrPath(x + 84, yy - 4, Math.max(8, 140 * clamp(s.v, 0, 1)), 8, 4); ctx.fillStyle = col; ctx.fill();
+    ctx.textAlign = 'left'; text(s.label, x, yy, `600 ${f}px ${SANS}`, C.dim);
+    rrPath(x + 84, yy - 4, bw, 8, 4); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill();
+    if (up) { rrPath(x + 84, yy - 4, Math.max(8, bw * clamp(a.v, 0, 1)), 8, 4); ctx.fillStyle = hexA(C.good, 0.5 + 0.3 * Math.sin(time * 6)); ctx.fill(); }
+    rrPath(x + 84, yy - 4, Math.max(8, bw * clamp(s.v, 0, 1)), 8, 4); ctx.fillStyle = col; ctx.fill();
     ctx.textAlign = 'right';
-    text(up ? `${s.txt} → ${a.txt}` : s.txt, x + 316, yy, `700 12px ${MONO}`, up ? C.good : C.text);
+    text(up ? `${s.txt} → ${a.txt}` : s.txt, x + 316, yy, `700 ${f}px ${MONO}`, up ? C.good : C.text);
   });
 }
 function drawShop() {
@@ -3982,7 +4059,7 @@ function drawShop() {
   coinIcon(W - 140, 36, 11);
   shadowText(fmt(prog.coins), W - 24, 37, `900 24px ${MONO}`, C.coin);
   // the list
-  const rows = shopRows();
+  const rows = shopRows(), tch = usingTouch(), sf = tch ? 14 : 12; // sf: small text, bigger on a phone
   shopRowRects.length = 0;
   rrPath(16, 68, 578, 456, 16); ctx.fillStyle = 'rgba(10,10,28,0.8)'; ctx.fill();
   const rh = shop.tab === 0 ? 55 : 64, y0 = 74;
@@ -3995,7 +4072,7 @@ function drawShop() {
   rows.forEach((r, i) => {
     const y = y0 + i * rh, sel = i === shop.sel, st = rowState(r);
     const R = { x: 24, y, w: 562, h: rh - 6 };
-    shopRowRects.push(R);
+    shopRowRects.push({ x: 24, y: y - 3, w: 562, h: rh }); // tap area: the whole row pitch
     if (!sel) { rrPath(R.x, R.y, R.w, R.h, 12); ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fill(); }
     const cy = y + R.h / 2;
     ctx.textAlign = 'left';
@@ -4006,10 +4083,10 @@ function drawShop() {
       ctx.globalAlpha = 1;
       if (r.kind === 'pick') {
         text(`‹  ${r.w.name}  ›`, 118, cy - 8, `800 17px ${SANS}`, r.w.color);
-        text('Pick which blaster to upgrade', 118, cy + 13, `500 12px ${SANS}`, C.dim);
+        text('Pick which blaster to upgrade', 118, cy + 13, `500 ${sf}px ${SANS}`, C.dim);
       } else {
         text(r.w.name, 118, cy - 8, `800 16px ${SANS}`, own ? r.w.color : hexA(r.w.color, 0.7));
-        text(r.w.desc, 118, cy + 12, fitFont(r.w.desc, 320, 12, 500), C.dim);
+        text(r.w.desc, 118, cy + 12, fitFont(r.w.desc, 320, sf, 500), C.dim);
         ctx.textAlign = 'right';
         if (st === 'equipped') text('Equipped', 574, cy, `800 14px ${SANS}`, C.title);
         else if (st === 'equip') text('Owned', 574, cy, `700 14px ${SANS}`, C.dim);
@@ -4018,7 +4095,7 @@ function drawShop() {
     } else if (r.kind === 'up') {
       const t = tierOf(r.w, r.k);
       text(r.u.name, 40, cy - 8, `800 16px ${SANS}`, C.text);
-      text(r.u.sub, 40, cy + 12, `500 12px ${SANS}`, C.dim);
+      text(r.u.sub, 40, cy + 12, fitFont(r.u.sub, 450, sf, 500), C.dim);
       tierPips(250, cy, t, r.w.color);
       ctx.textAlign = 'right';
       if (st === 'max') text('MAX', 574, cy, `800 14px ${SANS}`, C.title);
@@ -4028,7 +4105,7 @@ function drawShop() {
       const t = prog.gear[r.g.id];
       gearIcon(r.g.id, 58, cy, 0.9);
       text(r.g.name, 96, cy - 8, `800 16px ${SANS}`, C.text);
-      text(r.g.sub, 96, cy + 12, `500 12px ${SANS}`, C.dim);
+      text(r.g.sub, 96, cy + 12, fitFont(r.g.sub, 400, sf, 500), C.dim);
       tierPips(300, cy, t, C.shield);
       ctx.textAlign = 'right';
       if (st === 'max') text('MAX', 574, cy, `800 14px ${SANS}`, C.title);
@@ -4036,7 +4113,7 @@ function drawShop() {
     } else {
       ctx.drawImage(SPR.ammo, 34, cy - 24, 48, 48);
       text('Glow refill', 96, cy - 8, `800 16px ${SANS}`, C.text);
-      text('Fills the clip and spare glow of every blaster you own', 96, cy + 12, `500 12px ${SANS}`, C.dim);
+      text('Fills the clip and spare glow of every blaster you own', 96, cy + 12, fitFont('Fills the clip and spare glow of every blaster you own', 400, sf, 500), C.dim);
       ctx.textAlign = 'right';
       if (st === 'full') text('All full', 574, cy, `700 14px ${SANS}`, C.title);
       else { coinIcon(574 - 50, cy, 8); text(fmt(AMMO_PRICE), 574, cy + 1, `800 16px ${MONO}`, AMMO_PRICE <= prog.coins ? C.coin : C.faint); }
@@ -4048,13 +4125,13 @@ function drawShop() {
     for (const w of WEAPONS) {
       if (!prog.owned[w.id] || w.reserve === Infinity) continue;
       const a = ammoOf(w);
-      text(w.name, 40, y, `600 13px ${SANS}`, w.color);
+      text(w.name, 40, y, `600 ${tch ? 14 : 13}px ${SANS}`, w.color);
       rrPath(200, y - 4, 240, 8, 4); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill();
       rrPath(200, y - 4, Math.max(8, 240 * (a.r / w.reserve)), 8, 4); ctx.fillStyle = w.color; ctx.fill();
-      ctx.textAlign = 'right'; text(`${Math.floor(a.r)} / ${w.reserve}`, 574, y, `600 12px ${MONO}`, C.dim); ctx.textAlign = 'left';
+      ctx.textAlign = 'right'; text(`${Math.floor(a.r)} / ${w.reserve}`, 574, y, `600 ${sf}px ${MONO}`, C.dim); ctx.textAlign = 'left';
       y += 26;
     }
-    if (y === y0 + rh + 18) text('The Glow Pistol never runs out. Buy more blasters first!', 40, y, `500 13px ${SANS}`, C.dim);
+    if (y === y0 + rh + 18) text('The Glow Pistol never runs out. Buy more blasters first!', 40, y, `500 ${tch ? 14 : 13}px ${SANS}`, C.dim);
   }
   // the details on the right
   const r = rows[shop.sel] || rows[0];
@@ -4064,14 +4141,14 @@ function drawShop() {
     const w = r.w;
     ctx.drawImage(ICON[w.id], 655, 72, 240, 150);
     text(w.name, 775, 232, `900 20px ${SANS}`, w.color);
-    text(w.desc, 775, 254, fitFont(w.desc, 318, 13, 500), C.dim);
+    text(w.desc, 775, 254, fitFont(w.desc, 318, tch ? 14 : 13, 500), C.dim);
     const t = r.kind === 'up' ? tierOf(w, r.k) : 0;
-    drawStatBars(blasterStats(w), r.kind === 'up' && t < 3 ? blasterStats(w, r.k, t + 1) : null, 620, 284, w.color);
+    drawStatBars(blasterStats(w), r.kind === 'up' && t < 3 ? blasterStats(w, r.k, t + 1) : null, 620, 284, w.color, tch);
   } else if (r.kind === 'gear') {
     const g = r.g, t = prog.gear[g.id];
     gearIcon(g.id, 775, 140, 2.6);
     text(g.name, 775, 232, `900 20px ${SANS}`, C.text);
-    text(g.sub, 775, 254, `500 13px ${SANS}`, C.dim);
+    text(g.sub, 775, 254, fitFont(g.sub, 318, tch ? 14 : 13, 500), C.dim);
     const now = g.id === 'shield' ? `${CFG.player.shield + 25 * t}` : g.id === 'sneak' ? `+${8 * t}%` : `${CFG.magnet[t]} m`;
     const next = t < 3 ? (g.id === 'shield' ? `${CFG.player.shield + 25 * (t + 1)}` : g.id === 'sneak' ? `+${8 * (t + 1)}%` : `${CFG.magnet[t + 1]} m`) : '';
     text(`Level ${t} of 3`, 775, 296, `700 14px ${SANS}`, C.text);
@@ -4079,8 +4156,8 @@ function drawShop() {
   } else {
     ctx.drawImage(SPR.ammo, 715, 82, 120, 120);
     text('Glow refill', 775, 232, `900 20px ${SANS}`, C.text);
-    text('Camp always tops every blaster up to half.', 775, 254, `500 13px ${SANS}`, C.dim);
-    text('Ammo crates in the areas add more.', 775, 274, `500 13px ${SANS}`, C.dim);
+    text('Camp always tops every blaster up to half.', 775, 254, `500 ${tch ? 14 : 13}px ${SANS}`, C.dim);
+    text('Ammo crates in the areas add more.', 775, 276, `500 ${tch ? 14 : 13}px ${SANS}`, C.dim);
   }
   // Pip says...
   const say = shop.msg;
@@ -4090,8 +4167,10 @@ function drawShop() {
   ctx.fillStyle = INK; ctx.fillRect(636, 419, 3, 3); ctx.fillRect(645, 419, 3, 3);
   ctx.beginPath(); ctx.arc(642, 425, 5, 0.3, Math.PI - 0.3); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left';
-  text('Pip', 666, 410, `800 11px ${SANS}`, C.pink);
-  text(say, 666, 432, fitFont(say, 258, 13, 600), C.text);
+  const pf = tch ? 14 : 13, two = wrap2(say, 258, pf, 600); // a long line wraps onto two, so it stays big
+  text('Pip', 666, two ? 405 : 410, `800 ${tch ? 14 : 11}px ${SANS}`, C.pink);
+  if (two) { text(two[0], 666, 424, fitFont(two[0], 258, pf, 600), C.text); text(two[1], 666, 441, fitFont(two[1], 258, pf, 600), C.text); }
+  else text(say, 666, 432, fitFont(say, 258, pf, 600), C.text);
   // the buy button
   const st = rowState(r), can = st === 'buy' ? rowPrice(r) <= prog.coins : st === 'equip' || st === 'pick';
   rrPath(BUY_BTN.x, BUY_BTN.y, BUY_BTN.w, BUY_BTN.h, 25);
@@ -4122,14 +4201,14 @@ function drawPause() {
   text(goalLine(), W / 2, 154, fitFont(goalLine(), 440, 14, 500), C.dim);
   drawMenu(items, 198, true, 42);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 470, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 470, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 }
 function drawMap() {
   overlay(0.72);
   const C = CFG.color, s = Math.min(820 / world.w, 400 / world.h), mw = world.w * s, mh = world.h * s, x0 = W / 2 - mw / 2, y0 = 92;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText(AREAS[run.area].name.toUpperCase(), W / 2, 36, `900 24px ${SANS}`, C.title);
-  text(goalLine(), W / 2, 66, `700 15px ${SANS}`, C.text);
+  if (toast.t <= 0) text(goalLine(), W / 2, 66, `700 15px ${SANS}`, C.text); // a toast takes this spot
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(miniCanvas, x0, y0, mw, mh);
   ctx.imageSmoothingEnabled = true;
@@ -4138,9 +4217,10 @@ function drawMap() {
   const leg = [['#ffffff', 'you'], [C.title, 'goal'], ['#ffe066', 'survivor'], [C.coin, 'key'], ['#3b8bff', 'ammo'], ['#ff7ad9', 'switch'], ['#9aa6cf', 'zombie']];
   let lx = W / 2 - 300;
   ctx.textAlign = 'left';
-  for (const [col, s2] of leg) { ctx.beginPath(); ctx.arc(lx, H - 28, 5, 0, TAU); ctx.fillStyle = col; ctx.fill(); text(s2, lx + 10, H - 27, `600 12px ${SANS}`, C.dim); lx += 86; }
+  const lf = usingTouch() ? 14 : 12;
+  for (const [col, s2] of leg) { ctx.beginPath(); ctx.arc(lx, H - 28, 5, 0, TAU); ctx.fillStyle = col; ctx.fill(); text(s2, lx + 10, H - 27, `600 ${lf}px ${SANS}`, C.dim); lx += 86; }
   ctx.textAlign = 'right';
-  text(`${keyName('map')}: close`, W - 24, H - 27, `600 12px ${SANS}`, C.faint);
+  text(`${keyName('map')}: close`, W - 24, H - 27, `600 ${lf}px ${SANS}`, C.faint);
 }
 function drawSleepy() {
   const k = clamp(stateT / 0.6, 0, 1), C = CFG.color;
@@ -4221,14 +4301,16 @@ function drawVictory() {
   if (stateT > 1.5) text(usingPad() ? `${padNames().a}: back to camp` : usingTouch() ? 'Tap: back to camp' : 'Enter or click: back to camp', W / 2, 470, `600 14px ${SANS}`, C.faint);
 }
 function drawToast() {
-  if (toast.t <= 0) return;
+  if (toast.t <= 0 || state === 'shop') return; // (in the shop, Pip says it)
   ctx.globalAlpha = clamp(toast.t * 3, 0, 1);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const y = state === 'play' ? H / 2 + 116 : H - 60;
+  // Each screen's free spot, clear of hints, credits and card borders (the title and map hide the line it replaces)
+  const y = { play: H / 2 + 116, title: 441, howto: 30, camp: 32, paused: 443, map: 66, clear: H - 18, victory: 515 }[state] || H - 60, ph = state === 'clear' ? 30 : 34;
+  const x = state === 'howto' ? W - 180 : W / 2; // How to Play: beside its heading
   ctx.font = `800 16px ${SANS}`;
   const tw = ctx.measureText(toast.text).width + 40;
-  rrPath(W / 2 - tw / 2, y - 17, tw, 34, 17); ctx.fillStyle = 'rgba(8,10,26,0.85)'; ctx.fill(); glowStroke(toast.color || CFG.color.title, 1.3);
-  text(toast.text, W / 2, y + 1, `800 16px ${SANS}`, toast.color || CFG.color.text);
+  rrPath(x - tw / 2, y - ph / 2, tw, ph, ph / 2); ctx.fillStyle = 'rgba(8,10,26,0.85)'; ctx.fill(); glowStroke(toast.color || CFG.color.title, 1.3);
+  text(toast.text, x, y + 1, `800 16px ${SANS}`, toast.color || CFG.color.text);
   ctx.globalAlpha = 1;
 }
 
@@ -4239,7 +4321,7 @@ function render() {
   ctx.setTransform(rs, 0, 0, rs, 0, 0);
   const inWorld = state === 'title' || state === 'play' || state === 'paused' || state === 'map' || state === 'sleepy' || state === 'clear' || state === 'howto' && howtoFrom === 'title';
   if (inWorld) {
-    const sx = shake ? rand(-shake, shake) : 0, sy = shake ? rand(-shake, shake) : 0;
+    const sk = REDUCE_MOTION ? 0 : shake, sx = sk ? rand(-sk, sk) : 0, sy = sk ? rand(-sk, sk) : 0;
     ctx.save(); ctx.translate(sx, sy);
     renderWorld();
     if (state !== 'title' && state !== 'howto') drawGun();
@@ -4259,7 +4341,7 @@ function render() {
   }
   drawToast();
   drawTouchUI();
-  if (P.hurt > 0 && (state === 'play' || state === 'sleepy')) { ctx.globalAlpha = Math.min(1, P.hurt); ctx.fillStyle = hurtGrad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } // purple edges, never red
+  if (P.hurt > 0 && (state === 'play' || state === 'sleepy')) { ctx.globalAlpha = Math.min(REDUCE_MOTION ? 0.36 : 1, P.hurt); ctx.fillStyle = hurtGrad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } // purple edges, never red (with less motion, at most 0.25 at the edges)
   if (SHOW_FPS) {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     shadowText(`${fpsShown} fps  ·  ${frameMs.toFixed(1)} ms`, 12, H - 12, `600 12px ${MONO}`, '#ffffff');

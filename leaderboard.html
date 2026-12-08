@@ -218,6 +218,17 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
 // The leaderboard lives in this browser's storage: each game writes zuzu.board.<folder> =
 // { title, label, kind: 'high' | 'low' | 'total', color, players: { name: { v, t } } } (see the end
 // of any game's script). This page only reads those boards, plus the player names.
@@ -510,8 +521,7 @@ function poll(now) {
     if (tap(14)) move('left');
     if (tap(15)) move('right');
     const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-    const dir = Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay) ? (ax > 0 ? 'right' : 'left')
-      : Math.abs(ay) > 0.6 ? (ay > 0 ? 'down' : 'up') : '';
+    const DIRS = ['', 'up', 'down', 'left', 'right'], dir = DIRS[stickMenuDir(ax, ay, DIRS.indexOf(stickDir))];
     if (dir !== stickDir) { stickDir = dir; stickHold = 0; if (dir) move(dir); }
     else if (dir && (stickHold += dt) > 0.4) { stickHold = 0.25; move(dir); }
     const go = tap(0), leave = tap(1) || tap(8);

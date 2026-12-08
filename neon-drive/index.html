@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Drive: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -722,7 +744,7 @@ function buildTrackArt() {
 // Sound: tiny synth, no audio files
 // ============================================================
 const Sfx = {
-  ctx: null, master: null, noiseBuf: null, muted: false, last: {}, engine: null,
+  ctx: null, master: null, noiseBuf: null, muted: load('neonDrive.muted', '0') === '1', last: {}, engine: null,
   init() {
     try {
       if (!this.ctx) {
@@ -833,8 +855,9 @@ const Input = {
   keys: new Set(), pressed: new Set(), navKeys: new Set(),
   mouse: { x: W / 2, y: H / 2, clicked: false, released: false, moved: false, down: false, id: null, type: 'mouse', onBtn: false },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start on touch
   ls: { x: 0, y: 0, m: 0 },
+  brakeId: null,               // touch: a second finger held down brakes
   act: false, pause: false, mute: false, select: false, back: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
   gas: 0, brake: 0, steer: 0,   // driving controls from keyboard and controller (pointer steering is added in play)
@@ -845,15 +868,23 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.mouse.down = false; this.mouse.id = null; });
-    canvas.addEventListener('pointerdown', e => {
+    addEventListener('blur', () => { this.keys.clear(); this.mouse.down = false; this.mouse.id = null; this.brakeId = null; });
+    // Pointers are read on the whole page, so a thumb on the black side bars of a phone still steers.
+    // The mouse only counts on the canvas; buttons and links on the page keep their own taps.
+    const onPage = e => e.target === canvas || (e.pointerType !== 'mouse' && (e.target === document.body || e.target === document.documentElement));
+    addEventListener('pointerdown', e => {
       const m = this.mouse;
+      if (!onPage(e)) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (m.down && m.id !== e.pointerId) return; // ignore a second finger
+      if (m.down && m.id !== e.pointerId) { // a second finger: hold it down to brake
+        const p = this.world(e);
+        if (e.pointerType === 'touch' && this.brakeId == null && !inRect(p, PAUSE_HIT) && !inRect(p, SOUND_HIT)) { e.preventDefault(); this.brakeId = e.pointerId; }
+        return;
+      }
       e.preventDefault();
       this.toWorld(e);
       m.down = true; m.id = e.pointerId; m.clicked = true; m.moved = true;
@@ -862,21 +893,23 @@ const Input = {
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
       Sfx.init();
     });
-    canvas.addEventListener('pointermove', e => {
+    addEventListener('pointermove', e => {
       const m = this.mouse;
       if (m.down && m.id !== e.pointerId) return;
+      if (!m.down && !onPage(e)) return;
       this.toWorld(e); m.moved = true;
       if (!m.down && e.pointerType === 'mouse' && this.device !== 'pad') this.device = 'mouse';
     });
     const up = e => {
       const m = this.mouse;
+      if (e.pointerId === this.brakeId) { this.brakeId = null; return; }
       if (!m.down || m.id !== e.pointerId) return;
       this.toWorld(e);
       m.down = false; m.id = null; m.released = true; m.onBtn = false;
       Sfx.init(); // touch only unlocks audio on release
     };
-    canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('gamepadconnected', e => {
       this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
@@ -889,11 +922,14 @@ const Input = {
     });
   },
 
-  toWorld(e) {
+  world(e) { // a pointer in world units, clamped to the screen (fingers on the side bars land on the edge)
     const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    this.mouse.x = ((e.clientX - r.left) / r.width) * W;
-    this.mouse.y = ((e.clientY - r.top) / r.height) * H;
+    if (!r.width || !r.height) return { x: this.mouse.x, y: this.mouse.y };
+    return { x: clamp(((e.clientX - r.left) / r.width) * W, 0, W), y: clamp(((e.clientY - r.top) / r.height) * H, 0, H) };
+  },
+  toWorld(e) {
+    const p = this.world(e);
+    this.mouse.x = p.x; this.mouse.y = p.y;
   },
 
   getPad() {
@@ -939,8 +975,8 @@ const Input = {
       if (tap(8)) mute = true;
       if (tap(0) || tap(9)) select = true;
       if (tap(1)) back = true;
-      // Driving: RT or A for gas, LT, B or X to brake, stick or D-pad to steer
-      gas = Math.max(gas, val(7), on(0) ? 1 : 0);
+      // Driving: A for gas, LT, B or X to brake, stick or D-pad to steer (R2 is the menu button)
+      gas = Math.max(gas, on(0) ? 1 : 0);
       brake = Math.max(brake, val(6), on(1) || on(2) ? 1 : 0);
       const sx = pad.axes[0] || 0;
       const ps = Math.abs(sx) < 0.12 ? 0 : Math.sign(sx) * Math.pow((Math.abs(sx) - 0.12) / 0.88, 1.3);
@@ -951,8 +987,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -961,7 +996,7 @@ const Input = {
 
       let any = false;
       for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) any = true; prev[i] = v; }
-      if (any || this.ls.m > 0 || val(7) > 0.2 || val(6) > 0.2) this.device = 'pad';
+      if (any || this.ls.m > 0 || val(6) > 0.2) this.device = 'pad';
       if (any) Sfx.init();
     }
     this.act = act; this.pause = pause; this.mute = mute; this.select = select; this.back = back;
@@ -976,6 +1011,7 @@ const Input = {
 };
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+const fz = n => (Input.device === 'touch' ? Math.max(14, n) : n);   // phones: small text at least 14 px
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -1001,16 +1037,28 @@ let pausedFrom = 'play';
 let mode = 'race';                                          // 'race' or 'cruise'
 let diff = DIFFS.includes(load('neonDrive.diff', 'easy')) ? load('neonDrive.diff', 'easy') : 'easy';
 let assist = load('neonDrive.assist', '1') !== '0';
-let totalKm = Number(load('neonDrive.km', 0)) || 0;
-let wins = Number(load('neonDrive.wins', 0)) || 0;
+// Wins, km and records are saved per player (the name picked on the game list), read once so a switch in another
+// tab can't move a race to someone else. A player's first visit copies the old device-wide save.
+const PLAYER = zuzuPlayer();
+function loadP(key, def) {
+  const k = key + '.' + PLAYER, v = load(k, null);
+  if (v != null) return v;
+  const old = load(key, null);
+  if (old == null) return def;
+  save(k, old);
+  return old;
+}
+function saveP(key, v) { save(key + '.' + PLAYER, v); }
+let totalKm = Number(loadP('neonDrive.km', 0)) || 0;
+let wins = Number(loadP('neonDrive.wins', 0)) || 0;
 const toast = { text: '', t: 0 };
 let resultInfo = null;
 
 function showToast(text) { toast.text = text; toast.t = 2; }
 const bestLapKey = i => `neonDrive.lap.${i}`;
 const bestTimeKey = (i, d) => `neonDrive.time.${i}.${d}`;
-const bestLap = i => Number(load(bestLapKey(i), 0)) || 0;
-const bestTime = (i, d) => Number(load(bestTimeKey(i, d), 0)) || 0;
+const bestLap = i => Number(loadP(bestLapKey(i), 0)) || 0;
+const bestTime = (i, d) => Number(loadP(bestTimeKey(i, d), 0)) || 0;
 
 let menuSel = 0;
 const menuRects = [];
@@ -1020,6 +1068,7 @@ function resumeGame() { state = pausedFrom; Sfx.blip(); }
 function toTitle() { saveKm(); setupDemo(); setState('title'); }
 function toggleSound() {
   Sfx.init(); Sfx.toggle();
+  save('neonDrive.muted', Sfx.muted ? '1' : '0');
   showToast(Sfx.muted ? 'Sound off' : 'Sound on');
   if (!Sfx.muted) Sfx.blip();
 }
@@ -1035,7 +1084,7 @@ function cycleDiff(d) {
 }
 function toggleAssist() { assist = !assist; save('neonDrive.assist', assist ? '1' : '0'); }
 function saveKm() {
-  if (P.km > 0) { totalKm += P.km; P.km = 0; save('neonDrive.km', totalKm.toFixed(2)); }
+  if (P.km > 0) { totalKm += P.km; P.km = 0; saveP('neonDrive.km', totalKm.toFixed(2)); }
 }
 
 // The player's car
@@ -1125,11 +1174,14 @@ function banner(title, sub, color, t = 2.2) {
 // ============================================================
 const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
 const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+// Tap boxes: 56 x 60, so a near-miss on a phone still hits the button (and never steers)
+const SOUND_HIT = { x: SOUND_BTN.x - 8, y: SOUND_BTN.y - 8, w: 56, h: 60 };
+const PAUSE_HIT = { x: PAUSE_BTN.x - 4, y: PAUSE_BTN.y - 8, w: 64, h: 60 };
 
 function controls() {
   const I = Input, m = I.mouse;
   let gas = I.gas, brake = I.brake, steer = I.steer;
-  if (m.clicked) m.onBtn = inRect(m, PAUSE_BTN) || inRect(m, SOUND_BTN);
+  if (m.clicked) m.onBtn = inRect(m, PAUSE_HIT) || inRect(m, SOUND_HIT);
   if (m.down && !m.onBtn) {
     const ps = clamp((m.x - W / 2) / (W * 0.3), -1, 1);
     if (Math.abs(ps) > Math.abs(steer)) steer = ps;
@@ -1137,6 +1189,7 @@ function controls() {
   }
   if (I.device === 'touch') P.autoGas = true;
   else if (gas > 0.05 || I.device === 'pad' || I.device === 'kb') P.autoGas = false;
+  if (I.brakeId != null) brake = 1;   // touch: a second finger brakes
   if (P.autoGas && brake < 0.1) gas = 1;
   return { gas, brake, steer };
 }
@@ -1270,8 +1323,8 @@ function standings() {
 
 function updatePlay(dt) {
   const I = Input, m = I.mouse;
-  if (m.clicked && inRect(m, PAUSE_BTN)) { pauseGame(); return; }
-  if (m.clicked && inRect(m, SOUND_BTN)) toggleSound();
+  if (m.clicked && inRect(m, PAUSE_HIT)) { pauseGame(); return; }
+  if (m.clicked && inRect(m, SOUND_HIT)) toggleSound();
   if (G.hintT > 0) G.hintT -= dt;
   if (G.bannerT > 0) G.bannerT -= dt;
   if (G.shake > 0) G.shake = Math.max(0, G.shake - dt);
@@ -1318,7 +1371,7 @@ function updatePlay(dt) {
       P.lapStart = G.raceT;
       P.lapTimes.push(lapT);
       const isBest = !G.bestLap || lapT < G.bestLap;
-      if (isBest) { G.bestLap = lapT; save(bestLapKey(trackIdx), lapT.toFixed(3)); }
+      if (isBest) { G.bestLap = lapT; saveP(bestLapKey(trackIdx), lapT.toFixed(3)); }
       if (ld >= LAPS) finishRace();
       else {
         Sfx.lap();
@@ -1345,9 +1398,9 @@ function finishRace() {
   P.place = place;
   G.phase = 'finished'; G.finishWait = 3.2;
   const prevBest = bestTime(trackIdx, diff), isRecord = !prevBest || P.finishT < prevBest;
-  if (isRecord) save(bestTimeKey(trackIdx, diff), P.finishT.toFixed(3));
+  if (isRecord) saveP(bestTimeKey(trackIdx, diff), P.finishT.toFixed(3));
   // Runs once per race (only Race mode reaches the line, and P.finished stops a second call): a win counts on the leaderboard
-  if (place === 1) { wins++; save('neonDrive.wins', wins); zuzuScore(1); }
+  if (place === 1) { wins++; saveP('neonDrive.wins', wins); zuzuScore(1); }
   resultInfo = { place, time: P.finishT, best: Math.min(...P.lapTimes), isRecord, prevBest, list: null };
   banner(place === 1 ? 'You win!' : `${PLACE_WORD[place]} place`, `finished in ${fmtTime(P.finishT)}`, place === 1 ? CFG.color.warn : CFG.color.accent, 3);
   Sfx.finish(place);
@@ -1401,7 +1454,7 @@ function titleItems() {
     { id: 'cruise', label: 'Cruise', hint: totalKm >= 0.1 ? `An endless, easy drive with no rivals. ${totalKm.toFixed(1)} km driven so far.` : 'An endless, easy drive: no rivals, no timer. Collect lights if you like.' },
     { id: 'track', label: 'Track', value: TRACKS[trackIdx].name, cycle: d => cycleTrack(d), hint: TRACKS[trackIdx].sub + (bl ? `  Best lap ${fmtTime(bl)}.` : '') },
     { id: 'rivals', label: 'Rivals', value: DIFF_LABEL[diff], cycle: d => cycleDiff(d), hint: 'How fast the other cars drive in a race.' },
-    { id: 'assist', label: 'Assist', value: assist ? 'On' : 'Off', cycle: () => toggleAssist(), hint: assist ? 'On: bends barely push you, and you drift back onto the road.' : 'Off: bends push harder, so ease off the gas to take them.' },
+    { id: 'assist', label: 'Assist', value: assist ? 'On' : 'Off', cycle: () => toggleAssist(), hint: assist ? 'On: bends barely push you, and you drift back onto the road.' : Input.device === 'touch' ? 'Off: bends push harder, so hold a second finger down to brake for them.' : 'Off: bends push harder, so ease off the gas to take them.' },
     soundItem(),
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
     { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
@@ -1752,7 +1805,7 @@ function controlHint() {
   switch (Input.device) {
     case 'pad': return `${NN.a}: gas   ·   ${NN.lt} or ${NN.b}: brake   ·   stick: steer   ·   ${NN.start}: pause`;
     case 'mouse': return 'Hold the mouse button to drive   ·   steer toward the pointer   ·   Esc: pause';
-    case 'touch': return 'The gas is automatic   ·   hold left or right of the screen to steer';
+    case 'touch': return 'Gas is automatic   ·   hold left or right to steer\nHold a second finger down to brake';
     default: return '↑ gas   ·   ↓ brake   ·   ← → steer   ·   Esc: pause';
   }
 }
@@ -1771,7 +1824,7 @@ function drawSpeedo() {
   ctx.lineCap = 'butt';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   text(String(Math.round(P.speed * KMH)), cx, cy - 2, `800 30px ${MONO}`, C.text);
-  text('km/h', cx, cy + 24, `600 11px ${SANS}`, C.dim);
+  text('km/h', cx, cy + 24, `600 ${fz(11)}px ${SANS}`, C.dim);
   if (P.boostT > 0) glowText('BOOST', cx, cy - R - 26, `800 14px ${SANS}`, C.accent);
 }
 
@@ -1781,13 +1834,13 @@ function drawHUD() {
   if (mode === 'race') {
     // Position and lap, top left
     ctx.textAlign = 'left';
-    shadowText('POS', 30, 28, `800 11px ${SANS}`, C.dim);
+    shadowText('POS', 30, 28, `800 ${fz(11)}px ${SANS}`, C.dim);
     const pulse = P.placePulse > 0 ? 1 + P.placePulse * 0.25 : 1;
     ctx.save(); ctx.translate(30, 62); ctx.scale(pulse, pulse);
     shadowText(String(P.place), 0, 0, `800 44px ${SANS}`, P.placePulse > 0 ? (P.placeUp ? C.good : C.warn) : C.text);
     ctx.restore();
     shadowText(`/ ${RIVALS.length + 1}`, 62, 70, `700 16px ${SANS}`, C.dim);
-    shadowText('LAP', 130, 28, `800 11px ${SANS}`, C.dim);
+    shadowText('LAP', 130, 28, `800 ${fz(11)}px ${SANS}`, C.dim);
     shadowText(`${Math.min(LAPS, P.laps + 1)}`, 130, 62, `800 44px ${SANS}`, C.text);
     shadowText(`/ ${LAPS}`, 162, 70, `700 16px ${SANS}`, C.dim);
     // Standings
@@ -1797,9 +1850,9 @@ function drawHUD() {
       ctx.globalAlpha = e.you ? 1 : 0.85;
       if (e.you) { rrPath(22, y - 9, 150, 18, 9); ctx.fillStyle = 'rgba(255,92,138,0.18)'; ctx.fill(); }
       ctx.beginPath(); ctx.arc(46, y, 4, 0, TAU); ctx.fillStyle = CAR_COLORS[e.art]; ctx.fill();
-      shadowText(String(i + 1), 30, y, `700 12px ${MONO}`, C.dim);
-      shadowText(e.name, 58, y, `${e.you ? 800 : 600} 13px ${SANS}`, e.you ? C.text : C.dim);
-      if (e.done) shadowText('✓', 150, y, `700 12px ${SANS}`, C.good);
+      shadowText(String(i + 1), 30, y, `700 ${fz(12)}px ${MONO}`, C.dim);
+      shadowText(e.name, 58, y, `${e.you ? 800 : 600} ${fz(13)}px ${SANS}`, e.you ? C.text : C.dim);
+      if (e.done) shadowText('✓', 150, y, `700 ${fz(12)}px ${SANS}`, C.good);
     });
     ctx.globalAlpha = 1;
     // Times, top centre
@@ -1808,11 +1861,11 @@ function drawHUD() {
     if (G.phase !== 'countdown') {
     shadowText(fmtTime(raceT), W / 2, 30, `800 26px ${MONO}`, C.text);
     const lapT = P.finished ? P.lapTimes[P.lapTimes.length - 1] : G.raceT - P.lapStart;
-    shadowText(`lap ${fmtTime(lapT)}${G.bestLap ? `   ·   best ${fmtTime(G.bestLap)}` : ''}`, W / 2, 58, `600 13px ${MONO}`, C.dim);
+    shadowText(`lap ${fmtTime(lapT)}${G.bestLap ? `   ·   best ${fmtTime(G.bestLap)}` : ''}`, W / 2, 58, `600 ${fz(13)}px ${MONO}`, C.dim);
     }
   } else {
     ctx.textAlign = 'left';
-    shadowText('CRUISE', 30, 28, `800 11px ${SANS}`, C.dim);
+    shadowText('CRUISE', 30, 28, `800 ${fz(11)}px ${SANS}`, C.dim);
     shadowText(`${P.km.toFixed(2)} km`, 30, 60, `800 30px ${SANS}`, C.text);
     ctx.drawImage(art.spr.orb.c, 26, 84, 26, 26);
     shadowText(`${P.orbs} lights`, 56, 97, `700 15px ${SANS}`, C.dim);
@@ -1825,11 +1878,12 @@ function drawHUD() {
   if (G.hintT > 0) {
     ctx.globalAlpha = Math.min(1, G.hintT);
     ctx.textAlign = 'left';
-    shadowText(controlHint(), 24, H - 18, `600 13px ${SANS}`, C.text);
+    const lines = controlHint().split('\n'); // two short lines on touch, clear of the car
+    lines.forEach((s, i) => shadowText(s, 24, H - 18 - (lines.length - 1 - i) * 20, `600 ${fz(13)}px ${SANS}`, C.text));
     ctx.globalAlpha = 1;
   }
   if (Input.device === 'touch' && state === 'play') { // where to hold to steer
-    ctx.globalAlpha = 0.3; ctx.textAlign = 'center';
+    ctx.globalAlpha = Input.mouse.down ? 0.3 : 0.6; ctx.textAlign = 'center';
     glowText('‹', 60, H / 2 + 60, `800 64px ${SANS}`, C.text);
     glowText('›', W - 60, H / 2 + 60, `800 64px ${SANS}`, C.text);
     ctx.globalAlpha = 1;
@@ -1880,7 +1934,7 @@ function drawParts() {
 }
 
 function renderPlay() {
-  const sh = G.shake > 0 ? G.shake * 10 : 0;
+  const sh = G.shake > 0 && !REDUCE_MOTION ? G.shake * 10 : 0;
   ctx.save();
   if (sh) ctx.translate(rand(-sh, sh), rand(-sh, sh) * 0.6);
   renderWorld(P.t - PLAYER_Z, P.x);
@@ -1899,7 +1953,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 360, h = 36;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the whole row pitch, so taps between rows still count
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(255,92,138,0.12)'; ctx.fill();
@@ -1938,7 +1992,7 @@ function drawTitle() {
   const keys = Input.device === 'touch' ? 'Tap to choose'
     : Input.device === 'mouse' ? 'Click to choose'
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${NN.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
-  text(keys, W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, CFG.color.faint);
+  text(keys, W / 2, y0 + items.length * gap + 28, `500 ${fz(12)}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 22, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1949,9 +2003,9 @@ function drawTitle() {
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, CFG.color.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`Wins ${wins}  ·  ${totalKm.toFixed(1)} km`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
+  shadowText(`Wins ${wins}  ·  ${totalKm.toFixed(1)} km`, W - 24, yb, `600 ${fz(12)}px ${MONO}`, CFG.color.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
+    shadowText(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fz(11)}px ${SANS}`, CFG.color.faint);
   }
 }
 
@@ -1963,16 +2017,16 @@ function drawHowTo() {
   glowText('HOW TO PLAY', W / 2, 40, `800 30px ${SANS}`, C.title);
   const rows = [
     ['Gas', `${NN.a}`, '↑ or W', 'Hold the button (touch: automatic)'],
-    ['Brake', `${NN.lt}, ${NN.b} or ${NN.x}`, '↓, S or Space', 'Let go of the button'],
+    ['Brake', `${NN.lt}, ${NN.b} or ${NN.x}`, '↓, S or Space', 'Let go (touch: a second finger)'],
     ['Steer', 'Left stick or D-pad', '← → or A D', 'Hold left or right side'],
     ['Pause', `${NN.start} or R2`, 'Esc or P', '‖ button, top right'],
     ['Sound on / off', NN.select, 'M', 'Speaker button'],
   ];
   const cx = [212, 232, 432, 612];
   ctx.textAlign = 'left';
-  text('CONTROLLER', cx[1], 82, `800 11px ${SANS}`, C.faint);
-  text('KEYBOARD', cx[2], 82, `800 11px ${SANS}`, C.faint);
-  text('MOUSE / TOUCH', cx[3], 82, `800 11px ${SANS}`, C.faint);
+  text('CONTROLLER', cx[1], 82, `800 ${fz(11)}px ${SANS}`, C.faint);
+  text('KEYBOARD', cx[2], 82, `800 ${fz(11)}px ${SANS}`, C.faint);
+  text('MOUSE / TOUCH', cx[3], 82, `800 ${fz(11)}px ${SANS}`, C.faint);
   rows.forEach((r, i) => {
     const y = 108 + i * 24;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
@@ -1981,7 +2035,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(70, 238, W - 140, 1);
   const col = (title, x, lines) => {
-    text(title, x, 266, `800 11px ${SANS}`, C.faint);
+    text(title, x, 266, `800 ${fz(11)}px ${SANS}`, C.faint);
     lines.forEach((s, i) => text(s, x, 292 + i * 22, `500 14px ${SANS}`, C.text));
   };
   col('RACE', 70, [
@@ -2006,7 +2060,7 @@ function drawHowTo() {
     'you on the road in bends.',
   ]);
   ctx.textAlign = 'center';
-  text(usingPad() ? `${NN.b}: back` : Input.device === 'touch' ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 28, `600 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${NN.b}: back` : Input.device === 'touch' ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 28, `600 ${fz(13)}px ${SANS}`, C.dim);
 }
 
 function card(x, y, w, h) {
@@ -2025,7 +2079,7 @@ function drawPause() {
   drawMenu(pauseItems(), 236, true, 50);
   const NN = padNames();
   text(usingPad() ? `${NN.start}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : 'Esc: resume   ·   M: sound',
-    W / 2, 438, `500 12px ${SANS}`, CFG.color.faint);
+    W / 2, 438, `500 ${fz(12)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawResult() {
@@ -2036,9 +2090,9 @@ function drawResult() {
   card(W / 2 - 260, 40, 520, 466);
   glowText(r.place === 1 ? 'You win!' : `${PLACE_WORD[r.place]} place`, W / 2, 88, `800 48px ${SANS}`, r.place === 1 ? C.warn : C.title);
   text(`${track.theme.name}  ·  ${DIFF_LABEL[diff]} rivals`, W / 2, 128, `500 14px ${SANS}`, C.dim);
-  text('TIME', W / 2 - 110, 160, `800 11px ${SANS}`, C.faint);
+  text('TIME', W / 2 - 110, 160, `800 ${fz(11)}px ${SANS}`, C.faint);
   text(fmtTime(r.time), W / 2 - 110, 186, `800 26px ${MONO}`, C.text);
-  text('BEST LAP', W / 2 + 110, 160, `800 11px ${SANS}`, C.faint);
+  text('BEST LAP', W / 2 + 110, 160, `800 ${fz(11)}px ${SANS}`, C.faint);
   text(fmtTime(r.best), W / 2 + 110, 186, `800 26px ${MONO}`, C.text);
   text(r.isRecord ? (r.prevBest ? `New record! ${(r.prevBest - r.time).toFixed(2)} s faster than before` : 'First finish here: that time is your record') : `Record ${fmtTime(r.prevBest)}`,
     W / 2, 218, `600 14px ${SANS}`, r.isRecord ? C.warn : C.dim);
@@ -2046,7 +2100,7 @@ function drawResult() {
   (r.list || []).forEach((e, i) => {
     const x = W / 2 - 170 + (i >= 3 ? 190 : 0), y = 254 + (i % 3) * 22;
     ctx.textAlign = 'left';
-    text(PLACE_WORD[i + 1], x, y, `700 13px ${SANS}`, C.faint);
+    text(PLACE_WORD[i + 1], x, y, `700 ${fz(13)}px ${SANS}`, C.faint);
     ctx.beginPath(); ctx.arc(x + 40, y, 4, 0, TAU); ctx.fillStyle = CAR_COLORS[e.art]; ctx.fill();
     text(e.name, x + 52, y, `${e.you ? 800 : 600} 14px ${SANS}`, e.you ? C.text : C.dim);
   });
@@ -2060,10 +2114,12 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? H - 120 : H - 54, w = ctx.measureText(toast.text).width + 32;
-  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  const w = ctx.measureText(toast.text).width + 32;
+  const y = { play: 96, title: 146, paused: H - 36, result: H - 17 }[state] || H - 54;
+  const x = state === 'title' ? W - 24 - w / 2 : W / 2;   // play: the sky under the timer; title: the free space right of the menu
+  rrPath(x - w / 2, y - 13, w, 26, 13);
   ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
-  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  text(toast.text, x, y, `600 14px ${SANS}`, CFG.color.text);
   ctx.globalAlpha = 1;
 }
 

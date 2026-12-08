@@ -23,9 +23,11 @@ The **Glow Shop** is an ice-cream van. Spend coins on:
 
 The Glow Pistol never runs out, and every area can be cleared with it.
 
+Change tabs with LB / RB, Q / E or left / right. On **Upgrades**, left / right first pick which blaster to upgrade, then move on to the next tab.
+
 ## Areas
 
-Clear an area's goals to open its **exit gate**, then walk through it. Each clear opens the next area, and you can replay any area for more coins and its three secret stars.
+Clear an area's goals to open its **exit gate**, then walk through it. Each clear opens the next area, and you can replay any area for more coins and its three secret stars. On the **Area clear** screen, B / Esc goes back to base camp (after the last area, you see the whole town first).
 
 | # | Area | Goals |
 |---|---|---|

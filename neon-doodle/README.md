@@ -27,7 +27,7 @@ The toolbar on the left has big buttons for touch and mouse. Tap **‹ hide** to
 
 | Action | Controller | Keyboard | Mouse | Touch |
 |---|---|---|---|---|
-| Draw | Hold A / ✕ (or RT) | Hold Space (or Enter) | Hold the left button | Draw with one finger or several |
+| Draw | Hold A / ✕ | Hold Space (or Enter) | Hold the left button | Draw with one finger or several |
 | Move the cursor | Left stick (speeds up as you hold it), right stick for slow, fine moves | Arrow keys or W A S D (Shift: slow) | Move the mouse | |
 | Colour | LB / RB | 1 to 8, or C for the next | Colour button | Colour button |
 | Brush | Y / △ | Q / E | Brush button | Brush button |
@@ -35,20 +35,20 @@ The toolbar on the left has big buttons for touch and mouse. Tap **‹ hide** to
 | Symmetry | X / □ | X | Mirror button | Mirror button |
 | Fade on/off | D-pad → | F | Fade button | Fade button |
 | Undo | LT or D-pad ← | Z (or Ctrl+Z, Backspace) | Undo button | Undo button |
-| New picture | B / ○ or Back / Create | N | New button | New button |
+| New picture | Back / Create | N | New button | New button |
 | Save picture | Start, then Save picture | Ctrl+S | Save button | Save button |
 | An idea | Right stick click | I | Ideas button | Ideas button |
 | Hide the toolbar | | H | ‹ hide | ‹ hide |
-| Menu (pause) | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Menu (pause) | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | In the menu | M | Speaker button | Speaker button |
 
-The controller and keyboard cursor can also press the toolbar buttons: move it onto one and press A or Space. All the menus work with any device: click or tap an option to choose it. The How to Play screen and the hints show the controls for whatever you used last. The toy pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
+The controller and keyboard cursor can also press the toolbar buttons: move it onto one and press A or Space. All the menus work with any device: click or tap an option to choose it, and B / ○ goes back. On a phone the pause menu leaves out Ideas, Fade and Symmetry, which are on the toolbar. The How to Play screen and the hints show the controls for whatever you used last. The toy pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
 
 Symmetry is on **X** on the keyboard (like the controller), because S moves the cursor down.
 
 ## Leaderboard
 
-The board counts **Pictures made**. A picture counts once, when you save it or start a new one, and only if it has real drawing in it (a few strokes or a handful of stamps). Saving the same picture again, or saving it and then starting a new one, still counts it once.
+The board counts **Pictures made**. A picture counts once, when you save it or start a new one, and only if it has real drawing in it (a few strokes or a handful of stamps). Saving the same picture again, or saving it and then starting a new one, still counts it once. The title screen shows how many pictures the player picked on the game list has made.
 
 ## For slower computers
 

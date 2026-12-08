@@ -20,8 +20,9 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 ## Modes
 
 - **Zen:** endless, with no move limit and nothing to lose. Your level rises as your score grows, and your highest Zen score is saved.
-- **Moves:** 30 moves to make your best score. Your best is saved and shown on the title screen.
+- **Moves:** 30 moves to make your best score. Your best is saved and shown on the title screen. A round you leave early from the pause menu still counts.
 - **Pace** (Relaxed / Normal / Quick) sets how fast gems swap, pop and fall.
+- Bests and the gems-matched count are saved for each player (the name picked under "Who's playing?" on the game list). Pace and sound are shared by everyone on the device.
 
 ## Controls
 
@@ -31,7 +32,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Pick up a gem | A / ✕ | Space or Enter | Click or tap it |
 | Swap it | Push a direction | Press an arrow | Drag or swipe it onto a neighbour, or tap the neighbour |
 | Put it down | B / ○ | Esc | Tap it again |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right); tap it again to resume |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 All the menus work with any of these: click or tap an option to choose it.

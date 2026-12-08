@@ -20,13 +20,15 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 - Levels are endless. They start with 3 colours and grow slowly to 12. Above 7 tubes, the tubes sit in two rows.
 - Each level is dealt from its own seed, so level N is always the same puzzle. A built-in solver checks every deal before you see it, so **every level can be solved** and no level starts already sorted.
-- Your level, your highest level and how many you've solved are saved. **Continue** picks up where you left off. **Restart from level 1** asks you to press it twice, and your record is kept.
+- Each player (the name picked on the game list) has their own level, highest level, levels solved and board in progress. Sound and Symbols are shared by the device. **Continue** picks up exactly where you left off, with the board as you left it, even after closing the tab. **Restart from level 1** asks you to press it twice, and your record is kept.
+- Progress saved before players were separate carries over to each player's first visit.
 
 ## Helpers
 
 - **Undo:** as often as you like, all the way back to the deal.
 - **Restart:** goes back to the deal. Undo brings your moves back if you change your mind.
-- **Hint:** the solver suggests a good next move and shows it with a dashed arrow. Following hints always finishes the level. If you're in a spot with no way through, it gently says so and suggests Undo, or the extra tube if that would help.
+- **Hint:** the solver suggests a good next move and shows it with a dashed arrow. Following hints always finishes the level.
+- **Dead ends:** after every move the game quietly checks that the level can still be finished. If it can't, it gently says so once and Undo glows (or + Tube, when the extra tube would get you through). This never counts as a hint.
 - **+ Tube:** one extra empty tube per level. It stays through Undo and Restart.
 
 ## Controls
@@ -40,7 +42,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Hint | Y / △ | H | Hint button |
 | Extra tube | X / □ | X or E | + Tube button |
 | Restart level | Pause menu | R | Restart button |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 With a controller or keyboard, a lifted ball hovers over whichever tube the cursor is on, and tubes it can go into glow green. All the menus work with any of these: click or tap an option to choose it.

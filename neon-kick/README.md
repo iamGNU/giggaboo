@@ -12,9 +12,9 @@ On a phone or tablet, hold it sideways and tap. On-screen controls appear once y
 
 ## Modes
 
-- **Match vs CPU**: two 90-second halves, you (cyan) against the computer (pink). Each team has a keeper and 4 outfield players. A draw at full time can be decided on penalties. Your win/draw/loss record is saved.
+- **Match vs CPU**: two 90-second halves, you (cyan) against the computer (pink). Each team has a keeper and 4 outfield players. A draw at full time can be decided on penalties. Your win/draw/loss record is saved for whoever is picked in "Who's playing?" on the game list.
 - **Penalty Shootout**: five kicks each, then sudden death. You take your kicks and keep goal for the CPU's.
-- **Difficulty** (Easy / Normal / Hard) changes the CPU's speed, tackling, passing, shooting, and how well its keeper reads your penalties.
+- **Difficulty** (Easy / Normal / Hard, Easy to start) changes the CPU's speed, tackling, passing, shooting, and how well its keeper reads your penalties.
 
 ## Controls
 
@@ -25,11 +25,13 @@ On a phone or tablet, hold it sideways and tap. On-screen controls appear once y
 | Shoot: hold for power | B / ○ (or X / □) | K or Space | Hold **SHOOT**, let go to shoot |
 | Slide tackle (without the ball) | B / ○ (or X / □) | K or Space | **TACKLE** (the SHOOT button) |
 | Switch player (without the ball) | A / ✕ or LB / L1 | J or Q | **SWITCH** (the PASS button) |
-| Sprint (uses stamina) | RB / R1 or RT / R2 | Shift or L | Push the stick right to its edge |
-| Pause | Start / Options | Esc | Pause button (top right) |
-| Sound on/off | Back / Create | M | Speaker button (top right) |
+| Sprint (uses stamina) | RB / R1 | Shift or L | Push the stick right to its edge |
+| Pause | Start / Options, or R2 | Esc | Pause button (top right) |
+| Sound on/off | Back / Create | M | Speaker button (top right), or Sound in the menus |
 
 On a touch screen the two right-hand buttons change their label with the situation: PASS and SHOOT when you have the ball, SWITCH and TACKLE when you don't. Menus work by tapping an option.
+
+The pause menu can resume, restart the match or shootout, switch the sound on or off, or quit. The game also pauses when its window loses focus. Sound on/off is remembered.
 
 ## Tips
 

@@ -26,11 +26,11 @@ python3 -m http.server 8000
 | Action | Controller | Keyboard + mouse | Touch |
 |---|---|---|---|
 | Move / menu cursor | Left stick / D-pad | W A S D / arrow keys | Drag anywhere on the left half (the stick appears under your thumb) |
-| Aim + shoot | Right stick (fires while held), or hold RT/R2 | Mouse + hold left click, or arrow keys | Drag anywhere on the right half (fires while held) |
+| Aim + shoot | Right stick (fires while held) | Mouse + hold left click, or arrow keys | Drag anywhere on the right half (fires while held) |
 | Dash (dodges through anything) | A / ✕ or RB / R1 | Space / Shift | **DASH** button (right side, above the right thumb) |
 | Select (menus) | A / ✕ | Enter / Space / click | Tap the option |
 | Back | B / ○ | Esc | Tap (How to Play) |
-| Pause | Start / Options | Esc / P | ‖ button, top right (▶ resumes) |
+| Pause | Start / Options, or R2 | Esc / P | ‖ button, top right (▶ resumes) |
 | Sound on/off | Back / Create | M | Speaker button, top right |
 
 The on-screen sticks and buttons show on phones and tablets, or as soon as you touch the screen; once you use a keyboard, mouse or controller they hide and the screen looks as usual. Browsers only allow sound after a click, tap or key press on the page, so click or tap once on the page if you want sound while playing with the controller.
@@ -51,6 +51,6 @@ Before each enemy appears, a pulsing ✕ marks where it will come in.
 
 - **Combo**: kills less than 2 seconds apart raise your score multiplier, up to x5. Getting hit resets it.
 - **Power-ups**: spread shot (cyan), rapid fire (yellow), shield (blue, absorbs one hit), +1 life (pink).
-- **Lives and best score**: you have 3 lives, and your best score is saved in the browser.
+- **Lives and best score**: you have 3 lives. Your best score is saved in the browser for each player (the name picked under "Who's playing?" on the game list), and a run you quit from the pause menu still counts.
 - **Options**: add `?fps` to the URL for a frame counter, or `?low` for very weak machines.
 - **Tuning**: speeds, fire rate, wave sizes and drop rates are in the `CFG` and `ETYPES` objects at the top of the script in `index.html`.

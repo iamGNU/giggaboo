@@ -41,7 +41,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Pop: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -91,6 +91,28 @@
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
 
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
+
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
 // ============================================================
@@ -125,6 +147,7 @@ const THEMES = {
 const SOUND_IDS = ['soft', 'crisp', 'off'];
 const SOUND_LABEL = { soft: 'Soft', crisp: 'Crisp', off: 'Off' };
 const PAUSE_BTN = { x: W - 56, y: 10, w: 44, h: 44 };   // on-screen pause button for touch
+const PAUSE_HIT = { x: PAUSE_BTN.x - 8, y: PAUSE_BTN.y - 8, w: PAUSE_BTN.w + 16, h: PAUSE_BTN.h + 16 };   // its tap box: near-misses pause, never pop
 
 // ============================================================
 // Helpers
@@ -384,7 +407,8 @@ const DPAD = [12, 13, 14, 15];   // up, down, left, right
 const Input = {
   keys: new Set(), pressed: new Set(), navKeys: new Set(),
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
-  ptrs: new Map(), strokes: [], ptrType: 'mouse',   // pointers held down, and pop strokes since last frame
+  ptrs: new Map(), strokes: [],   // pointers held down, and pop strokes since last frame
+  ptrType: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse',   // phones start with tap hints
   pad: null, padIndex: null, prev: [], rep: [], stickDir: 0, stickHold: 0,
   device: 'pointer',
   ls: { x: 0, y: 0, m: 0 }, rstick: { x: 0, y: 0, m: 0 },
@@ -400,7 +424,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -414,7 +438,7 @@ const Input = {
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not supported */ }
       const x = this.mouse.x, y = this.mouse.y;
       // Only a press that starts during play pops (not the tap that started the game).
-      const pop = isPlaying() && !inRect(this.mouse, PAUSE_BTN);
+      const pop = isPlaying() && !inRect(this.mouse, PAUSE_HIT);
       this.ptrs.set(e.pointerId, { x, y, pop });
       if (pop) this.strokes.push({ x0: x, y0: y, x1: x, y1: y, tap: true, touch: this.ptrType !== 'mouse' });
       Sfx.init();
@@ -495,8 +519,8 @@ const Input = {
       const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0);
       const dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
       hx += dx; hy += dy;
-      if (tap(0) || tap(2) || tap(5) || tap(7)) popTap = true;     // A, X, RB, RT pop
-      if (on(0) || on(2) || on(5) || on(7)) popHeld = true;
+      if (tap(0) || tap(2) || tap(5)) popTap = true;     // A, X, RB pop (R2 is the menu button)
+      if (on(0) || on(2) || on(5)) popHeld = true;
       if (tap(9)) pause = true;
       if (tap(8)) mute = true;
       if (tap(0) || tap(9)) select = true;
@@ -513,8 +537,7 @@ const Input = {
       // Left stick as a menu cursor: one step per push, auto-repeat when held.
       const lx = pad.axes[0] || 0, ly = pad.axes[1] || 0;
       let dir = 0;
-      if (Math.abs(ly) > 0.6 && Math.abs(ly) >= Math.abs(lx)) dir = ly < 0 ? 1 : 2;
-      else if (Math.abs(lx) > 0.6) dir = lx < 0 ? 3 : 4;
+      dir = stickMenuDir(lx, ly, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
@@ -574,7 +597,18 @@ let pausedFrom = 'sheet';
 let theme = THEME_IDS.includes(load('neonPop.theme', 'rainbow')) ? load('neonPop.theme', 'rainbow') : 'rainbow';
 let soundSet = SOUND_IDS.includes(load('neonPop.sound', 'soft')) ? load('neonPop.sound', 'soft') : 'soft';
 let lastStyle = soundSet === 'off' ? 'soft' : soundSet;
-let total = Math.max(0, parseInt(load('neonPop.total', '0'), 10) || 0);   // lifetime bubbles popped
+// The popped count is saved per player (the name picked on the game list), read once so a switch in another
+// tab can't move it to someone else. A player's first visit copies the old device-wide count.
+const PLAYER = zuzuPlayer();
+function loadP(key, def) {
+  const k = key + '.' + PLAYER, v = load(k, null);
+  if (v != null) return v;
+  const old = load(key, null);
+  if (old == null) return def;
+  save(k, old);
+  return old;
+}
+let total = Math.max(0, parseInt(loadP('neonPop.total', '0'), 10) || 0);   // lifetime bubbles popped, this player
 let dirty = false, saveT = 0;
 let boardPops = 0;        // pops not yet added to this player's leaderboard total
 let session = 0, counterBump = 0, hintT = 0, lastBuzz = -1;
@@ -585,7 +619,7 @@ const rings = new Pool(48, () => ({ x: 0, y: 0, r: 0, t: 0, max: 1, color: '#fff
 function showToast(text) { toast.text = text; toast.t = 2; }
 function isPlaying() { return state === 'sheet' || state === 'drift'; }
 function saveTotal() {
-  if (dirty) { save('neonPop.total', total); dirty = false; }
+  if (dirty) { save('neonPop.total.' + PLAYER, total); dirty = false; }
   if (boardPops > 0) { zuzuScore(boardPops); boardPops = 0; }
   saveT = 0;
 }
@@ -998,7 +1032,7 @@ function update(dt) {
       break;
     case 'sheet':
     case 'drift':
-      if (Input.pause || (Input.mouse.clicked && inRect(Input.mouse, PAUSE_BTN))) { pauseGame(); break; }
+      if (Input.pause || (Input.mouse.clicked && inRect(Input.mouse, PAUSE_HIT))) { pauseGame(); break; }
       hintT += dt;
       if (session >= 4) hintT = Math.max(hintT, 5);
       if (state === 'sheet') updateSheet(dt); else updateDrift(dt);
@@ -1162,6 +1196,9 @@ function drawPauseButton() {
   ctx.fillRect(b.x + 16, b.y + 14, 4, 16); ctx.fillRect(b.x + 24, b.y + 14, 4, 16);
 }
 
+const onTouch = () => Input.device === 'pointer' && Input.ptrType === 'touch';
+const fz = n => (onTouch() ? Math.max(14, n) : n);   // phones: small text at least 14 px
+
 function playHint() {
   const N = padNames();
   if (usingPad()) return `${N.a} pops   ·   hold ${N.a} and move to pop lots   ·   ${N.start} pause`;
@@ -1181,7 +1218,7 @@ function drawHUD() {
   ctx.font = `800 ${size.toFixed(1)}px ${MONO}`;
   const num = fmtNum(total), nw = ctx.measureText(num).width;
   text(num, 50, y + 1, ctx.font, CFG.color.text);
-  text('popped', 58 + nw, y + 2, `600 13px ${SANS}`, CFG.color.dim);
+  text('popped', 58 + nw, y + 2, `600 ${fz(13)}px ${SANS}`, CFG.color.dim);
   if (scene === 'sheet') {
     ctx.textAlign = 'right';
     text(`Sheet ${SH.num}`, PAUSE_BTN.x - 14, y, `600 14px ${SANS}`, CFG.color.dim);
@@ -1191,7 +1228,7 @@ function drawHUD() {
   if (ha > 0 && state !== 'paused') {
     const s = playHint(), hy = scene === 'sheet' ? H - 11 : H - 24;
     ctx.globalAlpha = ha; ctx.textAlign = 'center';
-    ctx.font = `600 12px ${SANS}`;
+    ctx.font = `600 ${fz(12)}px ${SANS}`;
     if (scene === 'drift') {
       const tw = ctx.measureText(s).width + 32;
       rrPath(W / 2 - tw / 2, hy - 14, tw, 28, 14); ctx.fillStyle = 'rgba(5,7,15,0.75)'; ctx.fill();
@@ -1207,7 +1244,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 330, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the whole row pitch, so taps between rows still count
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(143,233,255,0.10)'; ctx.fill();
@@ -1238,7 +1275,7 @@ function drawTitle() {
   const ctl = Input.device === 'kb' ? `↑ ↓ choose   ·   Enter select${sideHint}`
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${sideHint}`
     : it.value !== undefined ? 'Tap or click to change' : 'Tap or click to choose';
-  text(ctl, W / 2, y0 + items.length * gap + 24, `500 12px ${SANS}`, CFG.color.faint);
+  text(ctl, W / 2, y0 + items.length * gap + 24, `500 ${fz(12)}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 26, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1249,8 +1286,8 @@ function drawTitle() {
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  text(`${fmtNum(total)} popped`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
-  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) text('click for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
+  text(`${fmtNum(total)} popped`, W - 24, yb, `600 ${fz(12)}px ${MONO}`, CFG.color.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) text(onTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fz(11)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawHowTo() {
@@ -1268,9 +1305,9 @@ function drawHowTo() {
     ['Sound on / off', N.select, 'M', 'Sound in the menu'],
   ];
   ctx.textAlign = 'left';
-  text('CONTROLLER', X[1], 88, `800 11px ${SANS}`, CFG.color.faint);
-  text('KEYBOARD', X[2], 88, `800 11px ${SANS}`, CFG.color.faint);
-  text('TOUCH / MOUSE', X[3], 88, `800 11px ${SANS}`, CFG.color.faint);
+  text('CONTROLLER', X[1], 88, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
+  text('KEYBOARD', X[2], 88, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
+  text('TOUCH / MOUSE', X[3], 88, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
   rows.forEach((r, i) => {
     const y = 114 + i * 24;
     ctx.textAlign = 'right'; text(r[0], X[0], y, `600 14px ${SANS}`, CFG.color.dim);
@@ -1279,7 +1316,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 266, W - 180, 1);
   const col = (title, x, lines) => {
-    text(title, x, 294, `800 11px ${SANS}`, CFG.color.faint);
+    text(title, x, 294, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
     lines.forEach((s, i) => text(s, x, 322 + i * 25, `500 14px ${SANS}`, CFG.color.text));
   };
   col('SHEET', 110, [
@@ -1294,7 +1331,7 @@ function drawHowTo() {
   ]);
   ctx.textAlign = 'center';
   text('No timers and nothing to lose. Pop at your own pace.', W / 2, 432, `600 15px ${SANS}`, CFG.color.title);
-  text(usingPad() ? `${N.b}: back` : 'Esc, click or tap: back', W / 2, H - 28, `600 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : onTouch() ? 'Tap to go back' : 'Esc, click or tap: back', W / 2, H - 28, `600 ${fz(13)}px ${SANS}`, CFG.color.dim);
 }
 
 function drawPause() {
@@ -1307,14 +1344,15 @@ function drawPause() {
   text(`${fmtNum(session)} popped this time`, W / 2, 200, `500 14px ${SANS}`, CFG.color.dim);
   drawMenu(pauseItems(), 246);
   const N = padNames();
-  text(`${usingPad() ? N.select : 'M'}: sound on / off`, W / 2, 450, `500 12px ${SANS}`, CFG.color.faint);
+  text(usingPad() ? `${N.select}: sound on / off` : onTouch() ? 'Tap an option' : 'M: sound on / off', W / 2, 450, `500 ${fz(12)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, state === 'title' || state === 'howto' ? H - 50 : 32, `600 14px ${SANS}`, CFG.color.text);
+  ctx.textBaseline = 'middle';
+  if (state === 'title') { ctx.textAlign = 'right'; text(toast.text, W - 24, H - 50, `600 14px ${SANS}`, CFG.color.text); } // free corner: clear of the credits and the controls hint
+  else { ctx.textAlign = 'center'; text(toast.text, W / 2, state === 'howto' ? H - 50 : 32, `600 14px ${SANS}`, CFG.color.text); }
   ctx.globalAlpha = 1;
 }
 

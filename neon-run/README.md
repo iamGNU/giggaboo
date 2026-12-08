@@ -15,6 +15,8 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 The run summary shows your distance, your stars and your best.
 
+Bests and the star total are saved for each player (the name picked on the game list), so everyone sharing a device keeps their own. On a player's first visit the game copies this device's earlier bests over. Difficulty and sound are kept for the whole device.
+
 ## Difficulty
 
 - **Easy** (the default): a gentle pace and simple patterns, one thing at a time. For the first few hundred metres, the obstacles say what to do (**JUMP**, **SLIDE**, **GO ROUND**).
@@ -45,7 +47,7 @@ In every mode, the path speeds up gently the further you run. Cruise always keep
 | Switch lanes | Left stick or D-pad ← → | ← → or A D | Click the left or right half | Swipe ← →, or tap the left or right side |
 | Jump | A, Y or ↑ | ↑, W or Space | Jump button (bottom right), or scroll up | Swipe ↑ |
 | Slide | B, X or ↓ | ↓ or S | Slide button (bottom left), or scroll down | Swipe ↓ |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 | Menus | D-pad or stick, A to choose, B to go back | Arrows, Enter, Esc | Click | Tap |
 

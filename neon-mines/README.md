@@ -18,6 +18,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Hint** lights up one tile that logic proves safe (green) or a mine (pink), outlines the number or numbers that prove it, and says why in one line, like "This 1 already has its mine, so this tile is safe." Asking again shows the same hint without counting it twice.
 - There's no clock unless you turn on **Timer** on the title screen.
 - Your board saves itself, and **Continue** on the title takes you back to it.
+- Each player picked on the game list has their own boards cleared, best times and saved board. The first time a player opens the game, anything saved before this change is copied in for them.
 
 ## Sizes
 
@@ -27,7 +28,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Medium | Tuktuk's Garden | 14 × 10 | 22 |
 | Large | Aryan's Meadow | 20 × 12 | 40 |
 
-Every size fits the screen without zooming, on phones too.
+Every size fits the screen without zooming, on phones too. Large's tiles are small on a phone, so on a touch screen the menu says it's best on a big screen.
 
 ## Modes
 
@@ -43,7 +44,7 @@ Every size fits the screen without zooming, on phones too.
 | Flag a tile (or take the flag off) | X / □ or Y / △ | F | Right click | Hold the tile until the ring fills, or turn on **FLAG** mode (bottom right) and tap |
 | Open around a number | A / ✕ on the number | Space on the number | Click the number | Tap the number |
 | Hint | B / ○ | H | **Hint** button (top right) | **HINT** button (bottom left) |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
 All the menus work with any of these: click or tap an option to choose it. The How to Play screen and the hints during play show the controls for whatever you used last. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.

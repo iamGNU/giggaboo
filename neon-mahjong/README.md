@@ -19,6 +19,8 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **No pairs left?** A gentle message shows and the tiles shuffle themselves into an arrangement that can still be cleared. You can also shuffle from the pause menu at any time.
 - **Dim blocked** (on the menu, on by default) shades the tiles you can't pick yet.
 - Clearing a board shows a calm card. Wins are saved per layout.
+- Your board saves itself, so **Continue** on the title (or after a reload) takes you back to it, Undo included. **New deal** asks you to press it again first, so a board in progress isn't lost by accident.
+- Each player picked on the game list has their own wins and board in progress. The first time a player opens the game, the wins saved before this change are copied in for them.
 
 ## Layouts
 
@@ -34,11 +36,12 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Action | Controller | Keyboard | Mouse / touch |
 |---|---|---|---|
 | Move the cursor (free tiles only) | D-pad / left stick | Arrows / W A S D | – |
+| Next free tile (visits every free tile in turn) | X / □ | Tab (Shift+Tab goes back) | – |
 | Pick a tile | A / ✕ | Space or Enter | Click or tap it |
 | Let go of it | B / ○ | Esc | Tap it again |
 | Hint | Y / △ | H | Hint button |
 | Undo | LB / L1 | U or Z | Undo button |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 All the menus work with any of these: click or tap an option to choose it.

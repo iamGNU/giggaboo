@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Temple: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -1194,7 +1216,7 @@ const Input = {
   swipes: [],              // touch swipes this frame: directions 0..3
   gest: new Map(),         // fingers on the screen: id -> { ax, ay, x, y, t, moved, btn }
   pads: [], padState: new Map(), pad: null, padIndex: null,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   pause: false, menu: false, mute: false, select: false, back: false, use: false, alt: false,
   undo: false, hint: false, restart: false, prev: false, next: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
@@ -1346,8 +1368,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, st.dir);
       let step = 0;
       if (fresh) { st.dir = dir; st.hold = 0; }
       else if (dir !== st.dir) { st.dir = dir; st.hold = 0; step = dir; }
@@ -1442,7 +1463,7 @@ function newView() {
 }
 const G = newView();
 Object.assign(G, {
-  hist: [], queue: [], auto: [], holdT: 0, idleT: 0, pendingShow: false,
+  hist: [], base: 0, bases: [], queue: [], auto: [], holdT: 0, idleT: 0, pendingShow: false,
   hint: null, tip: { text: '', t: 0 }, fade: null, wake: -1, wakeT: 0, solvedNow: false, from: 'in',
   stepped: 0, roomT: 0,
 });
@@ -1486,7 +1507,7 @@ function enterRoom(t, r, from) {
   if (!freeFor(R, S, place)) S = freshState(R);
   S.p = place; S.f = face;
   loadView(G, t, r, S);
-  G.hist = []; G.queue.length = 0; G.auto.length = 0; G.hint = null; G.from = from; G.wake = S.aw ? 99 : -1; G.wakeT = 0;
+  G.hist = []; G.base = 0; G.bases = []; G.leaveAt = 0; G.queue.length = 0; G.auto.length = 0; G.hint = null; G.from = from; G.wake = S.aw ? 99 : -1; G.wakeT = 0;
   G.solvedNow = !!prog.solved[def.id]; G.pendingShow = false; G.roomT = 0; G.stepped = 0;
   G.tip = { text: prog.solved[def.id] ? '' : def.tip, t: prog.solved[def.id] ? 0 : CFG.tipT };
   prog.t = t; prog.last[t] = r; saveProg();
@@ -1513,15 +1534,17 @@ function leaveRoom(dir) {
     G.banner = { text: G.def.name, sub: `${TEMPLES[t].name}  ·  ${G.r + 1} / ${n}`, t: 0 };
   } };
 }
+// Moves made since the room was entered or last restarted (a restart stays in the undo history, but starts the count again)
+function moves() { return G.hist.length - G.base; }
 // The room's way on opened and you walked through it: it stays solved, and counts once on the leaderboard
 function roomSolved() {
   const id = G.def.id, first = !prog.solved[id];
   prog.solved[id] = 1;
-  const star = G.def.par && G.hist.length <= G.def.par && !prog.stars[id];
+  const star = G.def.par && moves() <= G.def.par && !prog.stars[id];
   if (star) prog.stars[id] = 1;
   saveProg();
   if (first) zuzuScore(1);
-  if (star) { Sfx.star(); showToast(`★ Star for ${G.def.name}: ${G.hist.length} moves (par ${G.def.par})`, 2.6); }
+  if (star) { Sfx.star(); showToast(`★ Star for ${G.def.name}: ${moves()} moves (par ${G.def.par})`, 2.6); }
   else if (first) showToast(`${G.def.name}: solved!`, 1.6);
 }
 function templeComplete(t) {
@@ -1561,6 +1584,12 @@ function doAction(tok, face) {
     return res;
   }
   if (res.ev === EV.BACK) { // out through the door you came in by
+    if (G.r === 0 && !(G.leaveAt && time - G.leaveAt > 0.6 && time - G.leaveAt < 4)) {
+      // the temple's front door: the first push only bumps and says so, so one stray press never leaves the temple
+      if (!G.leaveAt || time - G.leaveAt >= 4) { G.leaveAt = time; showToast('The temple door  ·  go this way again to leave', 2.4); }
+      G.S = before; G.S.f = S.f; G.auto.length = 0; Sfx.bump();
+      return { ev: EV.NONE };
+    }
     S.p = R.inI;
     Sfx.walk(); leaveRoom(-1);
     return res;
@@ -1598,6 +1627,7 @@ function doAction(tok, face) {
 function undo() {
   if (!G.hist.length) { Sfx.nothing(); showToast(G.stepped ? 'Back at the start of the room' : 'Nothing to undo yet', 1.4); return; }
   const prev = G.hist.pop(), S = G.S;
+  if (G.hist.length < G.base) G.base = G.bases.pop() || 0; // undoing a restart brings its moves back
   for (let j = 0; j < G.R.mir.length; j++) if (((prev.mo ^ S.mo) >> j) & 1) G.angT[j] -= Math.PI / 2;
   G.S = prev; G.D = settle(G.R, G.S, G.D);
   if (G.wake >= 0 && !prev.aw) G.wake = -1;
@@ -1608,6 +1638,7 @@ function restartRoom() {
   const F = freshState(G.R), D = settle(G.R, F); // as the room starts: lit by its sunbeams
   if (sameState(F, G.S)) { showToast('The room is already fresh', 1.4); return; }
   G.hist.push(copyState(G.S)); // a restart can be undone too
+  G.bases.push(G.base); G.base = G.hist.length; // ... and the move count starts again
   G.S = F; G.D = D;
   const keep = G.shown;
   snapView(G); G.shown = keep; G.pendingShow = true;
@@ -1940,7 +1971,7 @@ function update(dt) {
       }
       break;
   }
-  Sfx.ambience(state === 'play' || state === 'paused' || state === 'confirm' || state === 'map', G.shown ? G.shown.lit.reduce((a, b) => a + b, 0) : 0);
+  Sfx.ambience(state === 'play', G.shown ? G.shown.lit.reduce((a, b) => a + b, 0) : 0); // they rest on pause, menus and the map
 }
 function toTitle() { setState('title'); }
 
@@ -2038,11 +2069,11 @@ function templesInput() {
   let go = I.select ? templeRow : -1;
   if (m.clicked) {
     for (let t = 0; t < TEMPLES.length; t++) if (templeCards[t] && inRect(m, templeCards[t])) { templeRow = 0; if (selT === t) go = 0; else { selT = t; Sfx.tick(); } }
-    if (exRect && inRect(m, exRect)) { templeRow = 1; go = 1; }
-    if (backRect && inRect(m, backRect)) { templeRow = 2; go = 2; }
+    if (exRect && inRect(m, padRect(exRect, 4))) { templeRow = 1; go = 1; }
+    else if (backRect && inRect(m, padRect(backRect, 4))) { templeRow = 2; go = 2; }
   } else if (m.moved) {
-    if (exRect && inRect(m, exRect)) templeRow = 1;
-    else if (backRect && inRect(m, backRect)) templeRow = 2;
+    if (exRect && inRect(m, padRect(exRect, 4))) templeRow = 1;
+    else if (backRect && inRect(m, padRect(backRect, 4))) templeRow = 2;
   }
   if (go === 0) {
     if (unlocked(selT)) { Sfx.select(); enterTemple(selT); }
@@ -2056,9 +2087,10 @@ let exRect = null, backRect = null;
 // The temple map (from the menu): every room you've reached; travel to any of them
 let mapSel = 0;
 const mapRects = [];
+const MAP_BACK = { x: 18, y: 14, w: 132, h: 58 }; // the map's Back button, top left
 function mapInput() {
   const I = Input, m = I.mouse, T = TEMPLES[G.t], n = T.rooms.length;
-  if (I.back || I.menu || I.pause) { setState('paused'); menuSel = 3; Sfx.blip(); return; }
+  if (I.back || I.menu || I.pause || (m.clicked && inRect(m, padRect(MAP_BACK, 6)))) { setState('paused'); menuSel = 3; Sfx.blip(); return; }
   const here = T.rooms[mapSel];
   const near = (dx, dy) => { // the closest room that way on the map
     let best = -1, bd = 1e9;
@@ -2743,17 +2775,18 @@ function drawHUD() {
   rrPath(10, 8, W - 20, HUD_H - 8, 16); ctx.fillStyle = 'rgba(8,6,22,0.72)'; ctx.fill();
   ctx.globalAlpha = 0.45; glowStroke(P.edge, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  text(`${T.name.toUpperCase()}  ·  ${G.r + 1} / ${T.rooms.length}`, 28, 28, `800 12px ${SANS}`, P.edge);
+  const hf = usingTouch() ? 14 : 13; // HUD text: 14 px on phones
+  text(`${T.name.toUpperCase()}  ·  ${G.r + 1} / ${T.rooms.length}`, 28, 28, `800 ${hf - 1}px ${SANS}`, P.edge);
   glowText(G.def.name, 26, 54, fitFont(G.def.name, 300, 22, 800), C.title);
-  const n = G.hist.length, par = G.def.par, star = prog.stars[G.def.id];
-  text(`Moves ${n}`, 28, 80, `600 13px ${SANS}`, C.dim);
-  ctx.font = `600 13px ${SANS}`;
+  const n = moves(), par = G.def.par, star = prog.stars[G.def.id];
+  text(`Moves ${n}`, 28, 80, `600 ${hf}px ${SANS}`, C.dim);
+  ctx.font = `600 ${hf}px ${SANS}`;
   const mw = ctx.measureText(`Moves ${n}`).width;
-  text(`·  ★ par ${par}`, 36 + mw, 80, `600 13px ${SANS}`, star ? C.title : n <= par ? C.warn : C.faint);
+  text(`·  ★ par ${par}`, 36 + mw, 80, `600 ${hf}px ${SANS}`, star ? C.title : n <= par ? C.warn : C.faint);
   drawMiniMap(G.t, 400, 42, G.r);
   const c = templeCount(G.t);
   ctx.textAlign = 'center';
-  text(`◆ ${c.gems}/${c.gemsAll}    ★ ${c.stars}/${c.roomsAll}`, 400, 80, `700 13px ${SANS}`, C.dim);
+  text(`◆ ${c.gems}/${c.gemsAll}    ★ ${c.stars}/${c.roomsAll}`, 400, 80, `700 ${hf}px ${SANS}`, C.dim);
   drawTopButton(HINT_BTN, 'hint', btnLabel('hint'));
   drawTopButton(UNDO_BTN, 'undo', btnLabel('undo'));
   drawTopButton(RESTART_BTN, 'restart', btnLabel('restart'));
@@ -2813,10 +2846,10 @@ function drawFx() {
 function drawMenu(items, y0, gap = 46, w = 380) {
   menuRects.length = 0;
   ctx.textBaseline = 'middle';
-  const h = 36, x = W / 2 - w / 2, C = CFG.color;
+  const h = 36, x = W / 2 - w / 2, C = CFG.color, hit = Math.max(h, gap);
   items.forEach((it, i) => {
     const y = y0 + i * gap, sel = i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - hit / 2, w, h: hit }); // the whole row counts, for fingers
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
@@ -2872,7 +2905,7 @@ function drawTitle() {
   drawMenu(items, y0, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 120, 14, 500), C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   const yb = H - 22, n = Input.pads.length;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
   ctx.textAlign = 'left';
@@ -2883,9 +2916,9 @@ function drawTitle() {
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
   const solvedN = ROOM_LIST.filter(d => prog.solved[d.id]).length, gemsN = Object.keys(prog.gems).length;
-  shadowText(`Rooms ${solvedN}/${ROOM_LIST.length}  ·  ◆ ${gemsN}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`Rooms ${solvedN}/${ROOM_LIST.length}  ·  ◆ ${gemsN}`, W - 24, yb, `600 ${usingTouch() ? 14 : 12}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${usingTouch() ? 14 : 11}px ${SANS}`, C.faint);
   }
 }
 // Little pictures for How to Play
@@ -2927,7 +2960,7 @@ function drawHowTo() {
   rrPath(cx0[active + 1] - 10, 50, (cx0[active + 2] || 906) - cx0[active + 1] - 4, 208, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx0[i + 1], 64, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx0[i + 1], 64, `800 ${usingTouch() ? 14 : 11}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 86 + i * 22;
     ctx.textAlign = 'right'; text(r[0], cx0[0], y, `600 14px ${SANS}`, C.dim);
@@ -2947,8 +2980,8 @@ function drawHowTo() {
   });
   ctx.textAlign = 'center';
   text('No enemies, no timer: take your time. Undo and restart always work.', W / 2, 452, `500 14px ${SANS}`, C.text);
-  text('Light every eye crystal of a room to open the way on, and wake each temple\'s stone guardian.', W / 2, 474, `500 13px ${SANS}`, C.dim);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text('Light every eye crystal of a room to open the way on, and wake each temple\'s stone guardian.', W / 2, 474, `500 ${usingTouch() ? 14 : 13}px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, C.dim);
 }
 function drawTemples() {
   drawBackdrop(0.86);
@@ -2977,8 +3010,9 @@ function drawTemples() {
       rrPath(tx - 12, ty - 2, 24, 18, 4); ctx.fillStyle = C.dim; ctx.fill();
     }
     text(T.name, tx, y0 + 116, fitFont(T.name, cw - 16, 16, 800), open ? (sel ? C.title : C.text) : C.faint);
-    text(open ? `Rooms ${c.rooms}/${c.roomsAll}` : 'Locked', tx, y0 + 142, `600 13px ${SANS}`, open ? C.dim : C.faint);
-    if (open) text(`◆ ${c.gems}/${c.gemsAll}   ★ ${c.stars}/${c.roomsAll}`, tx, y0 + 164, `600 13px ${SANS}`, C.dim);
+    const cf = usingTouch() ? 14 : 13;
+    text(open ? `Rooms ${c.rooms}/${c.roomsAll}` : 'Locked', tx, y0 + 142, `600 ${cf}px ${SANS}`, open ? C.dim : C.faint);
+    if (open) text(`◆ ${c.gems}/${c.gemsAll}   ★ ${c.stars}/${c.roomsAll}`, tx, y0 + 164, `600 ${cf}px ${SANS}`, C.dim);
     if (templeDone(t)) text(`${T.guardian} is awake`, tx, y0 + 186, fitFont(`${T.guardian} is awake`, cw - 12, 12, 700), C.good);
   }
   // the chosen temple's rooms
@@ -2988,20 +3022,20 @@ function drawTemples() {
   text(line, W / 2, 376, `600 14px ${SANS}`, C.dim);
   // explorer and back
   const E = explorer();
-  exRect = { x: W / 2 - 190, y: 398, w: 380, h: 38 };
-  backRect = { x: W / 2 - 100, y: 446, w: 200, h: 36 };
+  exRect = { x: W / 2 - 190, y: 390, w: 380, h: 44 };
+  backRect = { x: W / 2 - 100, y: 442, w: 200, h: 46 };
   for (const [r, row] of [[exRect, 1], [backRect, 2]]) {
     rrPath(r.x, r.y, r.w, r.h, r.h / 2);
     ctx.fillStyle = templeRow === row ? hexA(C.title, 0.13) : 'rgba(10,8,24,0.6)'; ctx.fill();
     ctx.globalAlpha = templeRow === row ? 1 : 0.4; glowStroke(C.title, 1.3); ctx.globalAlpha = 1;
   }
-  ctx.beginPath(); ctx.arc(exRect.x + 26, exRect.y + 19, 9, 0, TAU); ctx.fillStyle = E.cloak; ctx.fill();
-  text(`Explorer:  ${templeRow === 1 ? '‹ ' + E.name + ' ›' : E.name}`, W / 2, exRect.y + 20, `700 17px ${SANS}`, templeRow === 1 ? C.text : C.dim);
-  text('Back', W / 2, backRect.y + 19, `700 17px ${SANS}`, templeRow === 2 ? C.text : C.dim);
+  ctx.beginPath(); ctx.arc(exRect.x + 26, exRect.y + exRect.h / 2, 9, 0, TAU); ctx.fillStyle = E.cloak; ctx.fill();
+  text(`Explorer:  ${templeRow === 1 ? '‹ ' + E.name + ' ›' : E.name}`, W / 2, exRect.y + exRect.h / 2 + 1, `700 17px ${SANS}`, templeRow === 1 ? C.text : C.dim);
+  text('Back', W / 2, backRect.y + backRect.h / 2 + 1, `700 17px ${SANS}`, templeRow === 2 ? C.text : C.dim);
   const N = padNames();
   const hint = usingTouch() ? 'Tap a temple, then tap it again to go in' : Input.device === 'mouse' ? 'Click a temple, then click it again to go in' :
     usingPad() ? `← → or ${N.lb} ${N.rb} temple   ·   ${N.a} go in   ·   ↓ explorer   ·   ${N.b} back` : '← → temple   ·   Enter go in   ·   ↓ explorer   ·   Esc back';
-  text(hint, W / 2, H - 20, `500 12px ${SANS}`, C.faint);
+  if (toast.t <= 0) text(hint, W / 2, H - 20, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 }
 function drawMapScreen() {
   overlay(0.82);
@@ -3027,11 +3061,16 @@ function drawMapScreen() {
     const cnt = (d.map.match(/\*/g) || []).length;
     let gems = 0; for (let j = 0; j < cnt; j++) if (prog.gems[d.id + ':' + j]) gems++;
     const info = (sv ? 'Solved' : reach ? 'Open' : 'Not reached') + (prog.stars[d.id] ? '  ★' : '') + (cnt ? `  ◆ ${gems}/${cnt}` : '');
-    text(info, p.x + bw / 2, p.y + 64, `600 12px ${SANS}`, sv ? C.good : C.dim);
+    text(info, p.x + bw / 2, p.y + 64, `600 ${usingTouch() ? 14 : 12}px ${SANS}`, sv ? C.good : C.dim);
     if (here) { ctx.beginPath(); ctx.arc(p.x + bw - 18, p.y + 18, 7, 0, TAU); ctx.fillStyle = explorer().cloak; ctx.fill(); }
   });
+  // Back, for fingers and the mouse
+  const B = MAP_BACK, hov = Input.device === 'mouse' && inRect(Input.mouse, B);
+  rrPath(B.x, B.y, B.w, B.h, B.h / 2); ctx.fillStyle = 'rgba(10,8,24,0.95)'; ctx.fill(); if (hov) { ctx.fillStyle = hexA(C.title, 0.16); ctx.fill(); }
+  ctx.globalAlpha = hov ? 1 : 0.6; glowStroke(C.title, 1.3); ctx.globalAlpha = 1;
+  text('‹ Back', B.x + B.w / 2, B.y + B.h / 2 + 1, `700 18px ${SANS}`, C.text);
   const N = padNames();
-  text(usingTouch() ? 'Tap a room twice to go there' : Input.device === 'mouse' ? 'Click a room twice to go there' : usingPad() ? `${N.a} go there   ·   ${N.b} back` : 'Enter go there   ·   Esc back', W / 2, H - 24, `500 12px ${SANS}`, C.faint);
+  text(usingTouch() ? 'Tap a room twice to go there   ·   Back to return' : Input.device === 'mouse' ? 'Click a room twice to go there   ·   Back to return' : usingPad() ? `${N.a} go there   ·   ${N.b} back` : 'Enter go there   ·   Esc back', W / 2, H - 24, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 }
 function drawPause() {
   overlay(0.55);
@@ -3039,10 +3078,11 @@ function drawPause() {
   card(W / 2 - 240, 40, 480, 460);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 86, `800 40px ${SANS}`, C.text);
-  text(`${TEMPLES[G.t].name}  ·  ${G.def.name}  ·  ${G.hist.length} moves`, W / 2, 124, fitFont(`${TEMPLES[G.t].name}  ·  ${G.def.name}  ·  ${G.hist.length} moves`, 440, 14, 600), C.dim);
+  const sub = `${TEMPLES[G.t].name}  ·  ${G.def.name}  ·  ${moves()} move${moves() === 1 ? '' : 's'}`;
+  text(sub, W / 2, 124, fitFont(sub, 440, 14, 600), C.dim);
   drawMenu(items, 166, 42);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   drawTopButton(SOUND_BTN, 'sound'); drawTopButton(PAUSE_BTN, 'pause');
 }
 function drawConfirm() {
@@ -3064,17 +3104,26 @@ function drawComplete() {
   text(T.name, W / 2, 130, `700 18px ${SANS}`, PALS[T.id].edge);
   text(`${explorer().name}'s lantern woke ${T.guardian}.`, W / 2, 162, `600 16px ${SANS}`, C.text);
   const cols = [[W / 2 - 160, `${k.rooms}/${k.roomsAll}`, 'rooms'], [W / 2, `◆ ${k.gems}/${k.gemsAll}`, 'gems'], [W / 2 + 160, `★ ${k.stars}/${k.roomsAll}`, 'stars']];
-  for (const [x, v, l] of cols) { text(v, x, 216, `800 26px ${MONO}`, l === 'gems' ? '#9ff8ff' : l === 'stars' ? C.title : C.text); text(l, x, 244, `600 13px ${SANS}`, C.faint); }
+  for (const [x, v, l] of cols) { text(v, x, 216, `800 26px ${MONO}`, l === 'gems' ? '#9ff8ff' : l === 'stars' ? C.title : C.text); text(l, x, 244, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, C.faint); }
   text(k.gems < k.gemsAll ? 'Some gems are still hidden here. Come back any time.' : 'Every gem found. Wonderful!', W / 2, 282, `500 14px ${SANS}`, C.dim);
   drawMenu(completeItems(), 336, 46, 360);
   ctx.globalAlpha = 1;
+}
+// Where a toast goes: in free space, never over a menu, a card's hint or border, or the title's credits
+function toastY() {
+  if (state === 'play') return GY0 + 26;
+  if (state === 'title') return 446;                          // under the menu's hints, above the credits
+  if (state === 'paused' || state === 'complete') return 520; // below the card
+  if (state === 'temples') return H - 20;                     // in place of the keys hint, which waits until it's gone
+  if (state === 'howto') return 428;
+  return H - 60;
 }
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? GY0 + 26 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  const y = toastY(), w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(12,10,32,0.92)'; ctx.fill();
   text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);

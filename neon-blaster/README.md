@@ -20,7 +20,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 ## Zones
 
-There are six zones. Clearing one opens the next, and you can replay any zone you've reached. Your best score and stars for each zone are saved.
+There are six zones. Clearing one opens the next, and you can replay any zone you've reached. The zones you've opened, and your best score and stars for each zone, are saved for each player (the name picked under "Who's playing?" on the game list).
 
 | # | Zone | What's there |
 |---|---|---|
@@ -66,9 +66,9 @@ The zones get gently harder as you go. If your shield runs out, a "Try again" sc
 | Action | Controller | Keyboard | Mouse | Touch |
 |---|---|---|---|---|
 | Aim | Left or right stick, or D-pad | W A S D or arrows | Move the mouse | Touch where you want to zap |
-| Zap (hold to keep zapping) | A or RT / R2 | Space or J | Left button | Tap, or hold and drag to sweep |
+| Zap (hold to keep zapping) | A / ✕ | Space or J | Left button | Tap, or hold and drag to sweep |
 | Mega Blast | X, Y, LB or RB | E, K or Shift | Right button | **MEGA** button (bottom right, when charged) |
-| Pause | Start / Options | Esc or P | ‖ button | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button (top right) |
 | Menus | D-pad or stick, A to choose, B to go back | Arrows, Enter, Esc | Click | Tap |
 

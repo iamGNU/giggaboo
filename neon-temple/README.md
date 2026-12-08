@@ -18,7 +18,9 @@ Five temples, eight rooms each (40 rooms in all). Solve the eighth room, the gua
 4. **Prism Garden:** prisms split light in two, and coloured glass tints it for coloured eye crystals.
 5. **Starlight Summit:** everything together.
 
-Each temple has a map: travel back to any room you have reached. Rooms you have solved stay solved, and their way on stays open.
+Each temple has a map (in the menu): travel back to any room you have reached. Rooms you have solved stay solved, and their way on stays open. Leave the map with its Back button, B or Esc.
+
+To leave a temple, choose Temples in the menu, or walk out of the first room's door: the first push only bumps the door, and a second push goes out.
 
 ## In the rooms
 
@@ -32,7 +34,7 @@ Each temple has a map: travel back to any room you have reached. Rooms you have 
 - Plates, levers, gates and their lamps share a colour, so you can see what opens what.
 - **Guardian:** sleeps until all of its crystals glow at once. Then it yawns, smiles and lets you on.
 
-Finish a room within its par (a few moves more than the shortest way) to earn its star. The three explorers can be changed on the temple screen or in the menu.
+Finish a room within its par (a few moves more than the shortest way) to earn its star. A restart starts the move count again. The three explorers can be changed on the temple screen or in the menu.
 
 ## Controls
 

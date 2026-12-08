@@ -13,6 +13,8 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Play a Course:** pick a course and play its 9 holes in a row, from hole 1. At the end there's a scorecard with your strokes on every hole, your total against par, and your best round on that course.
 - **Practice:** play any hole you've reached, as often as you like. Finishing a hole (in a course or in Practice) opens the next one.
 
+Best rounds, holes reached, best scores per hole and holes in one are saved for whoever is picked in "Who's playing?" on the game list, so each player has their own. Sound and difficulty are shared.
+
 ## The courses
 
 **Glowworm Garden** (par 23), nine gentle holes that bring in one new idea at a time:
@@ -66,7 +68,7 @@ The par and your strokes are shown at the top. Scores below par are a *Birdie* (
 | Power and putt | Hold A / ✕, let go | Hold Space (or Enter), let go | The pull length, let go | The pull length, let go |
 | Cancel a putt | B / ○ | Backspace | Let go near where you started | Let go near where you started |
 | Next hole | A / ✕ | Space | Click | Tap |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
 Mouse and touch work like a slingshot: press anywhere, pull back away from where you want the ball to go, and let go. The keyboard and controller power meter fills up and then eases back down while you hold, so you can wait for the power you want.

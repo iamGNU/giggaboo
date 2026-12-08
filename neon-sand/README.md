@@ -39,17 +39,17 @@ Starting a scene asks first if your jar has something in it.
 | Pour | Hold A / ✕ | Hold Space (or Enter) | Hold the left button | Hold a finger down (several fingers pour at once) |
 | Erase | Hold B / ○ | Hold X | Hold the right button | Pick the Eraser |
 | Change element | LB / RB, or X / Y (□ / △) | 1 to 7, or Q / E | The wheel, or 1 to 7 | Tap the bar along the bottom |
-| Brush size | LT / RT | [ and ] (or - and =) | Brush button | Brush button |
+| Brush size | LT | [ and ] (or - and =) | Brush button | Brush button |
 | Flip gravity | Click either stick | G | Gravity button | Gravity button |
 | Clear the jar | Pause menu, or the Clear button | C | Clear button | Clear button |
-| Menu (pause) | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Menu (pause) | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
-The controller and keyboard cursor can also press the bar's buttons: move it onto one and press A or Space. All the menus work with any device: click or tap an option to choose it. The How to Play screen and the hints show the controls for whatever you used last. The toy pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
+The controller and keyboard cursor can also press the bar's buttons: move it onto one and press A or Space. All the menus work with any device: click or tap an option to choose it. On a phone the pause menu leaves Brush and Gravity to the bar's big buttons. The How to Play screen and the hints show the controls for whatever you used last. The toy pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
 
 ## Leaderboard
 
-The board counts **Flowers grown**, added up over time. Flowers are recorded in batches, never one at a time while you play: when you pause, clear the jar, start a scene, go back to the menu or leave the page. Each flower is counted exactly once. The flowers that grow in the jar behind the title screen never count.
+The board counts **Flowers grown**, added up over time. Flowers are recorded in batches, never one at a time while you play: when you pause, clear the jar, start a scene, go back to the menu or leave the page. Each flower is counted exactly once. The title screen shows the flowers grown by the player picked on the game list. The flowers that grow in the jar behind the title screen never count.
 
 ## For slower computers
 

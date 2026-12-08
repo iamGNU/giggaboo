@@ -15,7 +15,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - Edge pieces have a flat side. **Edges** brings every loose edge piece to the front of the pile.
 - **Ghost** (Off, Faint or Clear) shows a faint copy of the picture on the board. A piece's spot glows as you bring it close.
 - When the last piece goes in, the seams fade and the whole picture glows. Then choose **New picture** or **Admire it**.
-- Your puzzle saves itself as you go. Choose **Continue** to carry on later. The game counts how many puzzles you finish at each size.
+- Your puzzle saves itself as you go. Choose **Continue** to carry on later. The game counts how many puzzles you finish at each size. Each player picked on the game list gets a separate puzzle in progress and a separate count (the picture, size and Ghost settings are shared).
 
 ## Controls
 
@@ -27,7 +27,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Next / previous piece | RB / LB | Tab / Shift+Tab | – |
 | Edge pieces to the front | Y / △ | E | Edges button (top right) |
 | Put it back where it was | B / ○ | Esc | – |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 On a touch screen, a piece you drag lifts a little above your finger so you can see it. All the menus work with any of these: click or tap an option to choose it.

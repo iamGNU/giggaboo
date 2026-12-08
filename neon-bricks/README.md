@@ -70,24 +70,26 @@ The grey striped capsules only fall on Normal and Hard, and never in Relax. The 
 
 Your best Classic score is kept for each difficulty.
 
+The levels you've reached and your bests are saved for each player (the name picked on the game list), so everyone sharing a device keeps their own. On a player's first visit the game copies this device's earlier progress over. Sound and difficulty are kept for the whole device.
+
 ## Controls
 
 | Action | Controller | Keyboard | Mouse | Touch |
 |---|---|---|---|---|
 | Move the paddle | Left stick (push further to go faster) or D-pad | ← → or A D | Move the mouse: the paddle follows it | Drag anywhere: the paddle follows your finger |
 | Move faster | Push the stick all the way | Hold Shift | | |
-| Launch the ball | A / ✕ (X, RB or RT too) | Space (or ↑, W, Enter) | Click | Tap |
+| Launch the ball | A / ✕ (X or RB too) | Space (or ↑, W, Enter) | Click | Tap |
 | Fire lasers | Hold A / ✕ | Hold Space | Hold the button | Keep a finger down |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
 On a touch screen the paddle sits above your finger, so your finger doesn't hide it. A faint rail along the bottom shows where your finger is.
 
-All the menus work with any of these: click or tap an option to choose it. The How to Play screen and the hints during play show the controls for whatever you used last. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
+All the menus work with any of these: click or tap an option to choose it. On the Level Cleared and Game Over cards, B / ○, Esc or R2 goes back to the main menu. The How to Play screen and the hints during play show the controls for whatever you used last. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
 
 ## Leaderboard
 
-The leaderboard on the game picker shows each player's **best score** in Classic. A score is saved once when a run ends: when the lives run out, or when you choose Start again or Quit from the pause menu, or Main menu after clearing a level. Relax never adds to the leaderboard.
+The leaderboard on the game picker shows each player's **best score** in Classic. A score is saved once when a run ends: when the lives run out, or when you choose Start again or Quit from the pause menu, or Main menu (or Back) after clearing a level. Relax never adds to the leaderboard.
 
 ## For slower computers
 

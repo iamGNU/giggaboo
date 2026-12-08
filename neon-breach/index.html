@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Breach: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -563,7 +585,7 @@ const Input = {
   mouse: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, dx: 0 },
   locked: false, wasLocked: false,
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones and tablets start on touch
   ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 }, ts: { x: 0, y: 0, m: 0 },
   moveX: 0, moveY: 0, lookX: 0, turnKeys: 0, mouseDX: 0, touchDX: 0,
   fire: false, sprint: false, mapToggle: false,
@@ -576,7 +598,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -669,8 +691,7 @@ const Input = {
       const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(12) ? 1 : 0) - (on(13) ? 1 : 0);
       mx += this.ls.x + dx; my += -this.ls.y + dy;
       lookX = Math.sign(this.rsk.x) * this.rsk.x * this.rsk.x; // squared curve: fine aim near the centre
-      const rt = btns[7] ? btns[7].value > 0.3 || btns[7].pressed : false;
-      if (rt || on(5)) fire = true;
+      if (on(5)) fire = true;
       if (on(4) || on(10)) sprint = true;
       if (tap(3)) mapT = true;
       if (tap(9)) pause = true;
@@ -683,8 +704,7 @@ const Input = {
       if (tap(15)) right = true;
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
-      if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
@@ -734,9 +754,9 @@ const Input = {
 // Touch controls: a floating move stick on the left half, drag to look on the right half,
 // a FIRE button under the right thumb (drag it to aim while firing), and small buttons top right
 // ============================================================
-const MAP_BTN = { x: W - 164, y: 14, w: 44, h: 44 };
-const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
-const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+const MAP_BTN = { x: W - 200, y: 14, w: 56, h: 56 };   // big enough for a thumb on a small phone
+const SOUND_BTN = { x: W - 136, y: 14, w: 56, h: 56 };
+const PAUSE_BTN = { x: W - 72, y: 14, w: 56, h: 56 };
 const FIRE_BTN = { x: W - 98, y: H - 124, r: 56 };
 const STICK_HOME = { x: 130, y: 360 };     // where the resting move stick is drawn
 const TOUCH_BTNS = {
@@ -841,10 +861,22 @@ let state = 'title', stateT = 0, time = 0;
 let shake = 0;
 const toast = { text: '', t: 0 };
 let sens = SENS.includes(load('neonBreach.sens', 'normal')) ? load('neonBreach.sens', 'normal') : 'normal';
+// Levels opened and best times belong to the player picked on the game list (read once, so a switch in another
+// tab can't move a run's save). A player's first visit copies the old device-wide save, which is left alone.
+const PLAYER = zuzuPlayer();
+function loadMine(k, def) {
+  const v = load(k + '.' + PLAYER, null);
+  if (v != null) return v;
+  const old = load(k, null);
+  if (old == null) return def;
+  save(k + '.' + PLAYER, old);
+  return old;
+}
+function saveMine(k, v) { save(k + '.' + PLAYER, v); }
 let bestTimes = [];
-try { bestTimes = JSON.parse(load('neonBreach.best', '[]')) || []; } catch (e) { bestTimes = []; }
+try { bestTimes = JSON.parse(loadMine('neonBreach.best', '[]')) || []; } catch (e) { bestTimes = []; }
 if (!Array.isArray(bestTimes)) bestTimes = [];
-let unlocked = clamp(parseInt(load('neonBreach.unlocked', '0'), 10) || 0, 0, LEVELS.length - 1);
+let unlocked = clamp(parseInt(loadMine('neonBreach.unlocked', '0'), 10) || 0, 0, LEVELS.length - 1);
 // A level with a best time has been beaten, so the one after it is open. This also opens level 6
 // for anyone who beat The Core back when it was the last level (their save stopped at level 5).
 for (let i = 0; i < bestTimes.length; i++) {
@@ -1242,8 +1274,8 @@ function updatePlayer(dt) {
 function levelComplete() {
   const prevBest = bestTimes[level];
   const isBest = prevBest == null || levelTime < prevBest;
-  if (isBest) { bestTimes[level] = levelTime; save('neonBreach.best', JSON.stringify(bestTimes)); }
-  if (level + 1 < LEVELS.length && unlocked < level + 1) { unlocked = level + 1; save('neonBreach.unlocked', unlocked); }
+  if (isBest) { bestTimes[level] = levelTime; saveMine('neonBreach.best', JSON.stringify(bestTimes)); }
+  if (level + 1 < LEVELS.length && unlocked < level + 1) { unlocked = level + 1; saveMine('neonBreach.unlocked', unlocked); }
   clearInfo = { level, time: levelTime, best: bestTimes[level], isBest, kills: P.kills, acc: P.shots ? Math.round((100 * P.hits) / P.shots) : 0, last: level === LEVELS.length - 1 };
   selLevel = Math.min(level + 1, LEVELS.length - 1);
   setState(clearInfo.last ? 'victory' : 'clear');
@@ -1363,6 +1395,7 @@ function update(dt) {
       updateFx(dt);
       break;
     case 'paused': {
+      if (Input.mapToggle) { showMap = !showMap; save('neonBreach.map', showMap ? '1' : '0'); } // as the pause hint offers
       if (stateT > 0.25 && (Input.pause || Input.back)) { resumeGame(); break; }
       const id = menuInput(PAUSE_ITEMS);
       if (id === 'resume') resumeGame();
@@ -1695,7 +1728,7 @@ function buildMinimap() {
 }
 function drawMinimap() {
   const s = Math.min(150 / world.w, 110 / world.h), mw = world.w * s, mh = world.h * s, x0 = W - mw - 16;
-  const y0 = touchButtons().length ? 68 : 16; // below the touch buttons when they are showing
+  const y0 = touchButtons().length ? 80 : 16; // below the touch buttons when they are showing
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = 0.9; ctx.drawImage(miniCanvas, x0, y0, mw, mh); ctx.globalAlpha = 1;
   ctx.imageSmoothingEnabled = true;
@@ -1738,7 +1771,7 @@ function drawHUD() {
     }
     if (sh) text('Destroy the drones to break the shield', W / 2, by + 22, `700 13px ${SANS}`, CFG.color.text);
   }
-  if (banner.t > 0 && (state === 'play' || state === 'paused')) {
+  if (banner.t > 0 && state === 'play') {
     ctx.globalAlpha = clamp(Math.min(banner.t / 0.4, (2.6 - banner.t) / 0.3), 0, 1);
     ctx.textAlign = 'center';
     glowText(banner.text, W / 2, 150, `800 44px ${SANS}`, banner.color);
@@ -1812,7 +1845,7 @@ function drawTouchUI() {
       const w = ctx.measureText(s).width + 32;
       rrPath(724 - w / 2, 196, w, 32, 16); ctx.fillStyle = 'rgba(6,9,24,0.6)'; ctx.fill();
       text(s, 724, 213, `700 15px ${SANS}`, C.text);
-      if (!held) text('push all the way up to sprint', STICK_HOME.x + 14, STICK_HOME.y + R + 22, `600 13px ${SANS}`, C.dim);
+      if (!held) text('push all the way up to sprint', STICK_HOME.x + 14, STICK_HOME.y + R + 22, `600 14px ${SANS}`, C.dim);
     }
     ctx.globalAlpha = 1;
   }
@@ -1825,7 +1858,7 @@ function drawMenu(items, y0, enabled = true, gap = 50) {
   const w = 340, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the whole row pitch is the tap target
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(255,138,61,0.12)'; ctx.fill();
@@ -1855,17 +1888,17 @@ function drawTitle() {
   const side = it.value !== undefined ? '   ·   ← → change' : '';
   text(Input.device === 'touch' ? (it.value !== undefined ? 'Tap to choose   ·   tap again to change' : 'Tap to choose')
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`,
-    W / 2, hy + 26, `500 12px ${SANS}`, CFG.color.faint);
-  const yb = H - 26, pad = Input.pad;
-  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
+    W / 2, hy + 26, `500 ${Input.device === 'touch' ? 14 : 12}px ${SANS}`, CFG.color.faint);
+  const yb = H - 26, pad = Input.pad, touchOnly = Input.device === 'touch' && !pad; // phones: a short status, big enough to read
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad || touchOnly ? CFG.color.good : CFG.color.warn; ctx.fill();
   ctx.textAlign = 'left';
-  text(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button', 42, yb, `600 12px ${SANS}`, CFG.color.dim);
+  text(touchOnly ? 'Touch controls on' : !navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button', 42, yb, `600 ${touchOnly ? 14 : 12}px ${SANS}`, CFG.color.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
   const cleared = bestTimes.filter((t, i) => t != null && i < LEVELS.length).length;
-  text(`CLEARED ${cleared} / ${LEVELS.length}`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
+  text(`CLEARED ${cleared} / ${LEVELS.length}`, W - 24, yb, `600 ${Input.device === 'touch' ? 14 : 12}px ${MONO}`, CFG.color.dim);
   if ((!Sfx.ctx || Sfx.ctx.state !== 'running') && Input.device !== 'touch') text('click for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
 }
 
@@ -1882,11 +1915,11 @@ function drawHowTo() {
     ['Map on/off', N.y, 'Tab or F', 'MAP button, top right'],
     ['Pause', `${N.start} or R2`, 'Esc or P', '‖ button, top right'],
   ];
-  const cx = [146, 160, 352, 640];
+  const cx = [146, 160, 352, 640], hf = `800 ${Input.device === 'touch' ? 14 : 11}px ${SANS}`; // headings readable on phones
   ctx.textAlign = 'left';
-  text('CONTROLLER', cx[1], 90, `800 11px ${SANS}`, CFG.color.faint);
-  text('KEYBOARD + MOUSE', cx[2], 90, `800 11px ${SANS}`, CFG.color.faint);
-  text('TOUCH', cx[3], 90, `800 11px ${SANS}`, CFG.color.faint);
+  text('CONTROLLER', cx[1], 90, hf, CFG.color.faint);
+  text('KEYBOARD + MOUSE', cx[2], 90, hf, CFG.color.faint);
+  text('TOUCH', cx[3], 90, hf, CFG.color.faint);
   rows.forEach((r, i) => {
     const y = 114 + i * 24;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, CFG.color.dim);
@@ -1894,7 +1927,7 @@ function drawHowTo() {
     for (let j = 1; j < 4; j++) text(r[j], cx[j], y, `600 14px ${SANS}`, CFG.color.text);
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 270, W - 180, 1);
-  text('ENEMIES', 90, 296, `800 11px ${SANS}`, CFG.color.faint);
+  text('ENEMIES', 90, 296, hf, CFG.color.faint);
   const guide = [
     ['drone', 'Drone: rushes you and zaps up close'],
     ['sentry', 'Sentry: keeps its distance and fires (glows first)'],
@@ -1908,7 +1941,7 @@ function drawHowTo() {
     ctx.drawImage(SPR[k], 93, y - 13, 26, 26);
     text(s, 132, y, `600 14px ${SANS}`, CFG.color.text);
   });
-  text('TIPS', 560, 296, `800 11px ${SANS}`, CFG.color.faint);
+  text('TIPS', 560, 296, hf, CFG.color.faint);
   [
     'Destroy every enemy to open the exit portal,',
     'then walk into it to clear the level.',
@@ -1917,7 +1950,7 @@ function drawHowTo() {
     'The red arcs show where damage came from.',
   ].forEach((s, i) => text(s, 560, 326 + i * 25, `500 14px ${SANS}`, CFG.color.text));
   ctx.textAlign = 'center';
-  text(usingPad() ? `${N.b}: back` : Input.device === 'touch' ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 26, `600 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : Input.device === 'touch' ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 26, `600 ${Input.device === 'touch' ? 15 : 13}px ${SANS}`, CFG.color.dim);
 }
 
 function drawPause() {
@@ -1926,7 +1959,7 @@ function drawPause() {
   glowText('PAUSED', W / 2, 150, `800 46px ${SANS}`, CFG.color.text);
   drawMenu(PAUSE_ITEMS, 236);
   const N = padNames();
-  if (Input.device === 'touch') text('Tap an option', W / 2, 400, `500 12px ${SANS}`, CFG.color.faint);
+  if (Input.device === 'touch') text('Tap an option', W / 2, 400, `500 14px ${SANS}`, CFG.color.faint);
   else text(`${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}   ·   ${usingPad() ? N.y : 'Tab'}: map ${showMap ? 'on' : 'off'}`, W / 2, 400, `500 12px ${SANS}`, CFG.color.faint);
 }
 
@@ -1955,7 +1988,8 @@ function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, H - 70, `600 14px ${SANS}`, CFG.color.text);
+  const y = state === 'title' ? 28 : state === 'howto' ? 16 : H - 70; // title and How to Play: free space at the top
+  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
   ctx.globalAlpha = 1;
 }
 
@@ -1964,7 +1998,7 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const sx = shake > 0.2 ? rand(-shake, shake) : 0, sy = shake > 0.2 ? rand(-shake, shake) : 0;
+  const sk = REDUCE_MOTION ? 0 : shake, sx = sk > 0.2 ? rand(-sk, sk) : 0, sy = sk > 0.2 ? rand(-sk, sk) : 0;
   ctx.setTransform(rs, 0, 0, rs, sx * rs, sy * rs);
   renderWorld();
   ctx.setTransform(rs, 0, 0, rs, 0, 0);
@@ -1973,7 +2007,8 @@ function render() {
   else {
     if (state === 'play' || state === 'paused') drawGun();
     if (P.hurt > 0 || P.hp < 30) { // red edges when hurt or low on health
-      ctx.globalAlpha = Math.min(1, P.hurt + (P.hp < 30 ? 0.35 + 0.2 * Math.sin(time * 5) : 0));
+      ctx.globalAlpha = REDUCE_MOTION ? Math.min(0.25, P.hurt * 0.25 + (P.hp < 30 ? 0.2 : 0)) // softer, and no pulsing
+        : Math.min(1, P.hurt + (P.hp < 30 ? 0.35 + 0.2 * Math.sin(time * 5) : 0));
       ctx.fillStyle = hurtGrad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
     }
     if (state === 'play') drawCrosshair();

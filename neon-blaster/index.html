@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Blaster: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -578,7 +600,8 @@ const Input = {
   pads: [],
   padState: new Map(),          // per controller index: { id, pad, prev, stickDir, stickHold }
   pad: null, padIndex: null,
-  device: 'kb',                 // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  // What was used last: 'kb', 'mouse', 'touch' or 'pad'. Phones and tablets start on touch.
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   pause: false, mute: false, select: false, back: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
   fireHeld: false, firePress: false, megaPress: false, vx: 0, vy: 0, digital: false,
@@ -589,7 +612,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -710,8 +733,7 @@ const Input = {
       if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
       const tap = i => on(i) && !prev[i];
       if (tap(0)) { select = true; firePress = true; }   // A: choose, and zap
-      if (tap(7)) firePress = true;                      // RT / R2: zap
-      if (on(0) || on(7)) fire = true;                   // ... hold either to keep zapping
+      if (on(0)) fire = true;                            // ... hold to keep zapping
       if (tap(1)) back = true;                           // B: back
       if (tap(9)) { pause = true; select = true; }       // Start: pause (and choose, in menus)
       if (tap(8)) mute = true;                           // Back / Select: sound
@@ -729,8 +751,7 @@ const Input = {
       // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay0) > 0.6 && Math.abs(ay0) >= Math.abs(ax0)) dir = ay0 < 0 ? 1 : 2;
-      else if (Math.abs(ax0) > 0.6) dir = ax0 < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax0, ay0, st.stickDir);
       let step = 0;
       if (fresh) { st.stickDir = dir; st.stickHold = 0; }
       else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
@@ -788,10 +809,22 @@ function rumble(strong, weak, ms) {
 let state = 'title', stateT = 0, time = 0;
 const pick = (v, list, def) => (list.includes(v) ? v : def);
 let diff = pick(load(KEY + 'diff', 'easy'), DIFFS, 'easy');
-let unlocked = clamp(Math.floor(Number(load(KEY + 'unlocked', 0)) || 0), 0, ZONES.length - 1);
-let zoneSel = clamp(Math.floor(Number(load(KEY + 'zone', 0)) || 0), 0, unlocked);
-const bestOf = zi => Math.max(0, Math.floor(Number(load(KEY + 'best.' + zi, 0)) || 0));
-const starsOf = zi => clamp(Math.floor(Number(load(KEY + 'stars.' + zi, 0)) || 0), 0, 3);
+// Zones opened, the last zone, bests and stars belong to the player picked on the game list (read once, so a
+// switch in another tab can't move a run's save). A player's first visit copies the old device-wide values.
+const PLAYER = zuzuPlayer();
+function loadMine(k, def) {
+  const v = load(KEY + k + '.' + PLAYER, null);
+  if (v != null) return v;
+  const old = load(KEY + k, null);
+  if (old == null) return def;
+  save(KEY + k + '.' + PLAYER, old);
+  return old;
+}
+function saveMine(k, v) { save(KEY + k + '.' + PLAYER, v); }
+let unlocked = clamp(Math.floor(Number(loadMine('unlocked', 0)) || 0), 0, ZONES.length - 1);
+let zoneSel = clamp(Math.floor(Number(loadMine('zone', 0)) || 0), 0, unlocked);
+const bestOf = zi => Math.max(0, Math.floor(Number(loadMine('best.' + zi, 0)) || 0));
+const starsOf = zi => clamp(Math.floor(Number(loadMine('stars.' + zi, 0)) || 0), 0, 3);
 const totalStars = () => ZONES.reduce((n, z, i) => n + starsOf(i), 0);
 const toast = { text: '', t: 0 };
 let resultInfo = null;
@@ -1279,7 +1312,7 @@ function startZone(zi, mode = 'play') {
   run.banner = mode === 'play' ? { text: ZONES[zi].name, sub: `Zone ${zi + 1}  ·  ${ZONES[zi].sub}`, t: 0, dur: 3, col: ZONES[zi].edge[0] } : null;
   Input.aim.x = W / 2; Input.aim.y = H / 2 - 20;
   updateCamera(0);
-  if (mode === 'play') { save(KEY + 'zone', zi); zoneSel = zi; setState('play'); }
+  if (mode === 'play') { saveMine('zone', zi); zoneSel = zi; setState('play'); }
 }
 
 // Gold stars, Pals and swoopers along the open stretches between stops
@@ -1983,7 +2016,7 @@ function updateCamera(dt) {
   run.roll += (clamp(-turn * 0.42, -0.13, 0.13) - run.roll) * Math.min(1, dt * 3);
   const bob = Math.sin(time * 2.1) * 0.05 + Math.sin(time * 9) * 0.012 * (run.v / RIDE_V);
   let sh = 0;
-  if (run.shake > 0) sh = run.shake * 0.04;
+  if (run.shake > 0 && !REDUCE_MOTION) sh = run.shake * 0.04;
   setCam(x, y + EYE + bob + rand(-sh, sh), z, look + rand(-sh, sh) * 0.5, (ZONES[run.zi].look === 'sky' ? 0.03 : 0) + rand(-sh, sh) * 0.4, run.roll);
   cam.s = run.s;
   camFr.x = x; camFr.y = y; camFr.z = z; camFr.c = Math.cos(look); camFr.s = Math.sin(look); camFr.yaw = look;
@@ -2045,7 +2078,7 @@ function finishZone() {
   run.bonusPals = run.palsSaved * 200;
   run.score += run.bonusAcc + run.bonusPals;
   run.stars = starsFor(run.zi, run.score);
-  if (run.zi + 1 < ZONES.length && unlocked < run.zi + 1) { unlocked = run.zi + 1; save(KEY + 'unlocked', unlocked); }
+  if (run.zi + 1 < ZONES.length && unlocked < run.zi + 1) { unlocked = run.zi + 1; saveMine('unlocked', unlocked); }
   run.banner = { text: 'ZONE CLEAR!', t: 0, dur: 2, col: CFG.color.title, big: true };
   endRun();
   Sfx.win();
@@ -2064,15 +2097,15 @@ function recordRun() {
   run.counted = true;
   if (run.score > 0) zuzuScore(run.score);
 }
-// Bests and stars are kept on this device, for each zone
+// Bests and stars are kept for each player and each zone
 function saveLocal() {
   if (run.mode !== 'play' || run.saved || !run.over) return;
   run.saved = true;
   const old = bestOf(run.zi);
   run.newBest = run.score > old && run.score > 0;
-  if (run.newBest) save(KEY + 'best.' + run.zi, run.score);
+  if (run.newBest) saveMine('best.' + run.zi, run.score);
   run.best = Math.max(old, run.score);
-  if (run.win && run.stars > starsOf(run.zi)) save(KEY + 'stars.' + run.zi, run.stars);
+  if (run.win && run.stars > starsOf(run.zi)) saveMine('stars.' + run.zi, run.stars);
 }
 function endRun() { recordRun(); saveLocal(); }
 function showResult() {
@@ -2709,12 +2742,12 @@ function drawHint() {
 function drawHurt() { // a soft glow round the edge when an orb gets through (and a white wash for a Mega Blast)
   if (run.flash > 0) {
     const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62);
-    g.addColorStop(0, hexA(CFG.color.hurt, 0)); g.addColorStop(1, hexA(CFG.color.hurt, 0.5 * run.flash));
+    g.addColorStop(0, hexA(CFG.color.hurt, 0)); g.addColorStop(1, hexA(CFG.color.hurt, (REDUCE_MOTION ? 0.25 : 0.5) * run.flash));
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
   if (run.megaFx > 0) {
     const k = 1 - run.megaFx;
-    ctx.globalAlpha = run.megaFx * 0.35; ctx.fillStyle = '#e8fbff'; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = run.megaFx * (REDUCE_MOTION ? 0.2 : 0.35); ctx.fillStyle = '#e8fbff'; ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = run.megaFx; ctx.beginPath(); ctx.arc(W / 2, H / 2, 40 + k * 700, 0, TAU); glowStroke(CFG.color.mega, 6);
     ctx.globalAlpha = 1;
   }
@@ -2793,21 +2826,24 @@ function drawTitle() {
   const items = titleItems(), y0 = 172, gap = 52;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
-  text(it.hint, W / 2, y0 + items.length * gap - 6, `500 15px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 12px ${SANS}`, C.faint);
+  if (toast.t <= 0) { // a toast takes the place of these two hint lines while it shows
+    text(it.hint, W / 2, y0 + items.length * gap - 6, `500 15px ${SANS}`, C.dim);
+    text(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
+  }
 
   const yb = H - 22, n = Input.pads.length;
-  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+  const touchOnly = usingTouch() && !n; // phones: a short status, big enough to read
+  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n || touchOnly ? C.good : C.warn; ctx.fill();
   ctx.textAlign = 'left';
-  shadowText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
-    42, yb, `600 12px ${SANS}`, C.dim);
+  shadowText(touchOnly ? 'Touch controls on' : !navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? shortId(Input.pad.id) : 'Connect a controller, press any button',
+    42, yb, `600 ${touchOnly ? 14 : 12}px ${SANS}`, C.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`★ ${totalStars()} / ${ZONES.length * 3}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`★ ${totalStars()} / ${ZONES.length * 3}`, W - 24, yb, `600 ${usingTouch() ? 14 : 12}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${usingTouch() ? 14 : 11}px ${SANS}`, C.faint);
   }
 }
 function zoneThumb(zi) { // a little picture of each zone for its card
@@ -2842,12 +2878,13 @@ function drawZones() {
   const C = CFG.color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('CHOOSE A ZONE', W / 2, 40, `800 30px ${SANS}`, C.title);
-  text(`Difficulty: ${DIFF[diff].label}`, W / 2, 70, `600 13px ${SANS}`, C.dim);
+  const tf = usingTouch() ? 14 : 13; // text on phones: at least 14
+  text(`Difficulty: ${DIFF[diff].label}`, W / 2, 70, `600 ${tf}px ${SANS}`, C.dim);
   menuRects.length = 0;
   for (let i = 0; i < ZONES.length; i++) {
     const Z = ZONES[i], cx = W / 2 + ((i % 3) - 1) * 300, y = 90 + Math.floor(i / 3) * 176, x = cx - 135, w = 270, h = 164;
     const sel = menuSel === i, open = i <= unlocked;
-    menuRects.push({ x, y, w, h });
+    menuRects.push({ x: cx - 150, y: y - 6, w: 300, h: 176 }); // the card's whole grid cell: no dead strips between cards
     rrPath(x, y, w, h, 16); ctx.fillStyle = 'rgba(7,9,22,0.92)'; ctx.fill();
     if (sel) glowStroke(open ? C.title : C.faint, 2); else { ctx.strokeStyle = 'rgba(160,170,210,0.3)'; ctx.lineWidth = 1; ctx.stroke(); }
     ctx.save(); rrPath(x + 10, y + 10, 250, 72, 10); ctx.clip();
@@ -2858,23 +2895,25 @@ function drawZones() {
     text(Z.name, x + 14, y + 102, `800 18px ${SANS}`, open ? C.text : C.faint);
     if (open) {
       const b = bestOf(i), s = starsOf(i);
-      text(b ? `Best ${fmt(b)}` : 'Not played yet', x + 14, y + 128, `600 13px ${SANS}`, C.dim);
+      text(b ? `Best ${fmt(b)}` : 'Not played yet', x + 14, y + 128, `600 ${tf}px ${SANS}`, C.dim);
       for (let k = 0; k < 3; k++) drawStar(x + w - 72 + k * 24, y + 127, 9, k < s ? C.star : 'rgba(255,210,63,0.45)', k < s);
-      text(Z.sub, x + 14, y + 150, `500 12px ${SANS}`, C.faint);
+      text(Z.sub, x + 14, y + 150, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
     } else {
       ctx.textAlign = 'left';
-      text(`🔒  Clear Zone ${i} to open`, x + 14, y + 130, `600 13px ${SANS}`, C.faint);
+      text(`🔒  Clear Zone ${i} to open`, x + 14, y + 130, `600 ${tf}px ${SANS}`, C.faint);
     }
   }
   const bs = menuSel === 6, br = { x: W / 2 - 90, y: 452, w: 180, h: 46 };
-  menuRects.push(br);
+  menuRects.push({ x: br.x, y: 436, w: br.w, h: 72 }); // reaches up to the cards: no dead strip
   rrPath(br.x, br.y, br.w, br.h, 23); ctx.fillStyle = bs ? hexA(C.title, 0.14) : 'rgba(255,255,255,0.05)'; ctx.fill();
   if (bs) glowStroke(C.title, 1.5); else { ctx.strokeStyle = 'rgba(160,170,210,0.3)'; ctx.lineWidth = 1; ctx.stroke(); }
   ctx.textAlign = 'center';
   text('Back', W / 2, br.y + 24, `700 19px ${SANS}`, bs ? C.text : C.dim);
   const N = padNames();
-  text(usingTouch() ? 'Tap a zone to ride it' : Input.device === 'mouse' ? 'Click a zone to ride it' : usingPad() ? `Stick or D-pad to choose  ·  ${N.a} ride  ·  ${N.b} back` : 'Arrows to choose  ·  Enter ride  ·  Esc back',
-    W / 2, 520, `500 13px ${SANS}`, C.faint);
+  if (toast.t <= 0) { // a toast takes this line's place while it shows
+    text(usingTouch() ? 'Tap a zone to ride it' : Input.device === 'mouse' ? 'Click a zone to ride it' : usingPad() ? `Stick or D-pad to choose  ·  ${N.a} ride  ·  ${N.b} back` : 'Arrows to choose  ·  Enter ride  ·  Esc back',
+      W / 2, 520, `500 ${tf}px ${SANS}`, C.faint);
+  }
 }
 function drawHowTo() {
   overlay(0.92);
@@ -2894,7 +2933,8 @@ function drawHowTo() {
   rrPath(cx[active + 1] - 10, 80, (cx[active + 2] || 900) - cx[active + 1] - 4, 140, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 95, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  const hf = `800 ${usingTouch() ? 14 : 11}px ${SANS}`; // headings readable on phones
+  heads.forEach((h, i) => text(h, cx[i + 1], 95, hf, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 118 + i * 22;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
@@ -2907,7 +2947,7 @@ function drawHowTo() {
     const b = Object.assign({ type, T: BOT[type], sx: x, sy: y, sr: r, knock: 0, flash: 0, ph: 1, open: 1, hp: 3, st: 'idle', ringP: 0 }, extra);
     drawBot(b, 1);
   };
-  const head = (s, x, y) => { ctx.textAlign = 'left'; text(s, x, y, `800 11px ${SANS}`, C.faint); };
+  const head = (s, x, y) => { ctx.textAlign = 'left'; text(s, x, y, hf, C.faint); };
   head('GLITCH BOTS', 60, 252);
   const bots = [['popper', 'Popper'], ['flyer', 'Swooper'], ['tank', 'Big Bot: 3 zaps'], ['clam', 'Clam Bot: zap it open'], ['twin', 'Twin Bot: pops in two']];
   bots.forEach(([t, s], i) => {
@@ -2929,7 +2969,7 @@ function drawHowTo() {
   text('A ring closing round a bot means an orb is coming: zap the orb to pop it before it reaches you.', W / 2, 448, `500 14px ${SANS}`, C.text);
   text('Zaps in a row raise your multiplier to x5. Getting hit or zapping a Pal resets it.', W / 2, 471, `500 14px ${SANS}`, C.dim);
   text(diff === 'calm' ? 'Calm: orbs just bounce off you.' : `${DIFF[diff].label}: ${DIFF[diff].pips} shield pips. Lose them all and you can try again.`, W / 2, 494, `500 14px ${SANS}`, C.dim);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 16, `600 13px ${SANS}`, C.faint);
+  if (toast.t <= 0) text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 16, `600 ${usingTouch() ? 15 : 13}px ${SANS}`, C.faint);
 }
 function drawPause() {
   overlay(0.55);
@@ -2940,7 +2980,7 @@ function drawPause() {
   text(`Zone ${run.zi + 1}: ${ZONES[run.zi].name}   ·   ${fmt(run.score)} points   ·   ${DIFF[run.diff].label}`, W / 2, 162, `600 15px ${SANS}`, C.dim);
   drawMenu(items, 222, true, 54);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 446, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 446, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'resume'); }
 }
 function drawResult() {
@@ -2969,7 +3009,7 @@ function drawResult() {
   cols.forEach(([v, l], i) => {
     const x = W / 2 + (i - 1.5) * 128;
     text(v, x, 272, `800 24px ${MONO}`, l === 'Pals saved' ? C.pal : C.text);
-    text(l, x, 298, `600 13px ${SANS}`, C.faint);
+    text(l, x, 298, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, C.faint);
   });
   if (r.win) {
     text(`Accuracy bonus +${fmt(run.bonusAcc)}   ·   Pals bonus +${fmt(run.bonusPals)}`, W / 2, 336, `600 14px ${SANS}`, C.dim);
@@ -2989,7 +3029,10 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = H - 46, w = ctx.measureText(toast.text).width + 32;
+  // Clear of everything: on the title, zones and How to Play it takes the place of the hint lines (hidden while it
+  // shows), well away from the credits lines; on the result card it sits below the buttons; under the pause card.
+  const y = state === 'title' ? 438 : state === 'zones' ? 520 : state === 'howto' ? H - 16 : state === 'result' ? 491 : H - 46;
+  const w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
   text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);

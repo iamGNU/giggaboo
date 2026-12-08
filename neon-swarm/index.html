@@ -40,7 +40,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Swarm: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -89,6 +89,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -307,7 +329,7 @@ const Input = {
   // Which device was used last: 'kb' (keyboard or mouse), 'pad' or 'touch'. Phones and tablets start on touch.
   device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   move: { x: 0, y: 0 }, ls: { x: 0, y: 0, m: 0 }, rs: { x: 0, y: 0, m: 0 }, arrow: { x: 0, y: 0 },
-  rt: false, dash: false, pause: false, mute: false, select: false, back: false,
+  dash: false, pause: false, mute: false, select: false, back: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
   tMove: newStick(), tAim: newStick(),              // touch sticks (id is the finger's pointerId, null when free)
   tDash: false, tPause: false, tMute: false, tDashAt: -9, // on-screen button taps, read in poll()
@@ -318,7 +340,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code); // repeats allowed for menus
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -424,7 +446,6 @@ const Input = {
     this.back = P.has('Escape') || P.has('Backspace') || P.has('KeyQ');
     let up = N.has('ArrowUp') || N.has('KeyW'), down = N.has('ArrowDown') || N.has('KeyS');
     let left = N.has('ArrowLeft') || N.has('KeyA'), right = N.has('ArrowRight') || N.has('KeyD');
-    this.rt = false;
     this.rs.x = this.rs.y = this.rs.m = 0;
 
     const pad = this.getPad();
@@ -440,7 +461,6 @@ const Input = {
       const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0);
       const dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
       mx += this.ls.x + dx; my += this.ls.y + dy;
-      this.rt = on(7);
       if (tap(0) || tap(5)) this.dash = true;
       if (tap(9)) this.pause = true;
       if (tap(8)) this.mute = true;
@@ -453,8 +473,7 @@ const Input = {
       // Left stick as a menu cursor: one step per push, auto-repeat when held.
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
-      if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
@@ -517,7 +536,11 @@ function shortId(id) {
 // Game state, pools and entities
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
-let best = parseInt(load('neonSwarm.best', '0'), 10) || 0;
+// The best score belongs to the player picked on the game list (read once, so a switch in another tab can't move it mid-game).
+// A player's first visit copies the old device-wide best, so nobody loses a score; the old key is left alone.
+const PLAYER = zuzuPlayer(), BEST_KEY = 'neonSwarm.best.' + PLAYER;
+if (load(BEST_KEY, null) == null) { const old = load('neonSwarm.best', null); if (old != null) save(BEST_KEY, old); }
+let best = parseInt(load(BEST_KEY, '0'), 10) || 0;
 let score = 0, newBest = false;
 let chain = 0, chainT = 0, mult = 1, multPulse = 0;
 let shake = 0;
@@ -800,7 +823,7 @@ function damageEnemy(e, vx, vy) {
   if (e.hp <= 0) killEnemy(e, true);
 }
 
-// Combo chain: kills (and correct answers) close together raise the multiplier.
+// Combo chain: kills close together raise the multiplier.
 function addChain(n) {
   chain += n;
   chainT = CFG.combo.window;
@@ -881,7 +904,7 @@ function readAim(p) {
     if (m > 3) { p.aimX = dx / m; p.aimY = dy / m; }
     if (I.mouse.down) return true;
   }
-  return I.rt; // trigger fires in the last aimed direction
+  return false;
 }
 
 function shoot(p) {
@@ -974,9 +997,12 @@ function die() {
   ring(p.x, p.y, 200, CFG.color.player, 0.8);
   shake = 22;
   Sfx.death(); Input.rumble(1, 1, 700);
-  if (score > best) { best = score; newBest = true; save('neonSwarm.best', score); }
+  recordBest();
   zuzuScore(score); // the family leaderboard keeps this player's best run
 }
+
+// A run is over (lost or quit): keep this player's best.
+function recordBest() { if (score > best) { best = score; newBest = true; save(BEST_KEY, score); } }
 
 // ---------------- Bullets & collisions ----------------
 function updateBullets(dt) {
@@ -1242,7 +1268,7 @@ function update(dt) {
       if (Input.pause || Input.back) { resumeGame(); break; }
       const id = menuInput(PAUSE_ITEMS);
       if (id === 'resume') resumeGame();
-      else if (id === 'quit') { zuzuScore(score); toTitle(); } // a run left early still counts for the leaderboard
+      else if (id === 'quit') { recordBest(); zuzuScore(score); toTitle(); } // a run left early still counts for the best and the leaderboard
       break;
     }
     case 'dying':
@@ -1515,20 +1541,20 @@ function drawHUD() {
     ctx.globalAlpha = lifeAlpha; ctx.strokeStyle = CFG.color.player; ctx.lineWidth = 2; ctx.stroke();
   }
   ctx.textAlign = 'right';
-  text(`BEST ${Math.max(best, score).toLocaleString()}`, R - 18, 50, `600 12px ${MONO}`, CFG.color.dim);
+  text(`BEST ${Math.max(best, score).toLocaleString()}`, R - 18, 50, `600 ${touchUI() ? 14 : 12}px ${MONO}`, CFG.color.dim);
 
   let y = H - 30;
   ctx.textAlign = 'left';
   hudFade(0, H - 90, 200, H);
   const bar = (label, t, color) => {
-    text(label, 20, y, `700 12px ${SANS}`, color);
+    text(label, 20, y, `700 ${touchUI() ? 14 : 12}px ${SANS}`, color);
     ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(84, y + 3, 100, 6);
     ctx.fillStyle = color; ctx.fillRect(84, y + 3, 100 * clamp(t / CFG.powerup.duration, 0, 1), 6);
     y -= 20;
   };
   if (player.rapid > 0) bar('RAPID', player.rapid, PICKUPS.rapid.color);
   if (player.spread > 0) bar('SPREAD', player.spread, PICKUPS.spread.color);
-  if (player.shield) text('SHIELD ON', 20, y, `700 12px ${SANS}`, PICKUPS.shield.color);
+  if (player.shield) text('SHIELD ON', 20, y, `700 ${touchUI() ? 14 : 12}px ${SANS}`, PICKUPS.shield.color);
   ctx.globalAlpha = 1;
 
   if (bossRef && bossRef.active) {
@@ -1562,7 +1588,7 @@ function drawMenu(items, y0, enabled = true) {
   const w = 320, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * 52, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - 26, w, h: 52 }); // the whole row pitch, so a tap between two rows still lands
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(59,232,255,0.10)'; ctx.fill();
@@ -1594,20 +1620,20 @@ function drawTitle() {
   const it = items[menuSel] || items[0], N = padNames(), hintY = menuY + items.length * 52 + 4;
   text(it.hint, W / 2, hintY, `500 14px ${SANS}`, CFG.color.dim);
   text(touchUI() ? 'Tap to choose' : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select` : '↑ ↓ choose   ·   Enter select',
-    W / 2, hintY + 26, `500 12px ${SANS}`, CFG.color.faint);
+    W / 2, hintY + 26, `500 ${touchUI() ? 14 : 12}px ${SANS}`, CFG.color.faint);
 
   // Bottom bar: controller status · credits · best scores
   const yb = H - 32, pad = Input.pad, touchOnly = touchUI() && !pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad || touchOnly ? CFG.color.good : CFG.color.warn; ctx.fill();
   ctx.textAlign = 'left';
   text(touchOnly ? 'Touch controls on' : !navigator.getGamepads ? 'Controllers unavailable here (see README)' : pad ? shortId(pad.id) : 'Connect a controller, press any button',
-    42, yb, `600 12px ${SANS}`, CFG.color.dim);
+    42, yb, `600 ${touchOnly ? 14 : 12}px ${SANS}`, CFG.color.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  text(`BEST ${best.toLocaleString()}`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
-  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text(touchUI() ? 'tap for sound' : 'click for sound', W - 24, 28, `500 11px ${SANS}`, CFG.color.faint);
+  text(`BEST ${best.toLocaleString()}`, W - 24, yb, `600 ${touchUI() ? 14 : 12}px ${MONO}`, CFG.color.dim);
+  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text(touchUI() ? 'tap for sound' : 'click for sound', W - 24, 28, `500 ${touchUI() ? 14 : 11}px ${SANS}`, CFG.color.faint);
 }
 
 function drawHowTo() {
@@ -1622,11 +1648,11 @@ function drawHowTo() {
     ['Pause', `${N.start} or R2`, 'Esc / P', '‖ button (top right)'],
     ['Sound on/off', N.select, 'M', 'Speaker button'],
   ];
-  const COLS = [250, 470, 700];
+  const COLS = [250, 470, 700], hf = `800 ${touchUI() ? 14 : 11}px ${SANS}`;
   ctx.textAlign = 'left';
-  text('CONTROLLER', COLS[0], 94, `800 11px ${SANS}`, CFG.color.faint);
-  text('KEYBOARD + MOUSE', COLS[1], 94, `800 11px ${SANS}`, CFG.color.faint);
-  text('TOUCH', COLS[2], 94, `800 11px ${SANS}`, CFG.color.faint);
+  text('CONTROLLER', COLS[0], 94, hf, CFG.color.faint);
+  text('KEYBOARD + MOUSE', COLS[1], 94, hf, CFG.color.faint);
+  text('TOUCH', COLS[2], 94, hf, CFG.color.faint);
   rows.forEach((r, i) => {
     const y = 118 + i * 23;
     ctx.textAlign = 'right'; text(r[0], COLS[0] - 20, y, `600 14px ${SANS}`, CFG.color.dim);
@@ -1635,7 +1661,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 248, W - 180, 1);
 
-  text('ENEMIES', 330, 274, `800 11px ${SANS}`, CFG.color.faint);
+  text('ENEMIES', 330, 274, hf, CFG.color.faint);
   const guide = [
     ['chaser', 'Chaser: rushes straight at you'],
     ['tank', 'Tank: slow, takes 4 hits'],
@@ -1652,7 +1678,7 @@ function drawHowTo() {
   });
 
   ctx.textAlign = 'center';
-  text(usingPad() ? `${N.b}: back` : touchUI() ? 'Tap anywhere to go back' : 'Esc or click: back', W / 2, H - 34, `600 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : touchUI() ? 'Tap anywhere to go back' : 'Esc or click: back', W / 2, H - 34, `600 ${touchUI() ? 15 : 13}px ${SANS}`, CFG.color.dim);
 }
 
 function drawPause() {
@@ -1662,7 +1688,7 @@ function drawPause() {
   glowText('PAUSED', W / 2, 170, `800 46px ${SANS}`, CFG.color.text);
   drawMenu(PAUSE_ITEMS, 256);
   text(touchUI() ? `Tap an option   ·   sound ${Sfx.muted ? 'off' : 'on'} (button at top right)`
-    : `${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}`, W / 2, 404, `500 12px ${SANS}`, CFG.color.faint);
+    : `${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}`, W / 2, 404, `500 ${touchUI() ? 14 : 12}px ${SANS}`, CFG.color.faint);
 }
 
 function drawGameOver() {
@@ -1681,7 +1707,7 @@ function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, H - 62, `600 14px ${SANS}`, CFG.color.text);
+  text(toast.text, W / 2, state === 'title' ? H - 82 : H - 62, `600 14px ${SANS}`, CFG.color.text); // title: clear of the hint and the "Made with" line
   ctx.globalAlpha = 1;
 }
 
@@ -1764,7 +1790,7 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const sx = shake > 0.2 ? rand(-shake, shake) : 0, sy = shake > 0.2 ? rand(-shake, shake) : 0;
+  const sk = REDUCE_MOTION ? 0 : shake, sx = sk > 0.2 ? rand(-sk, sk) : 0, sy = sk > 0.2 ? rand(-sk, sk) : 0;
   ctx.setTransform(rs, 0, 0, rs, sx * rs, sy * rs);
   ctx.drawImage(bgCanvas, 0, 0, W, H);
 

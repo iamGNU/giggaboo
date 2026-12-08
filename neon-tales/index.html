@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Tales: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -1746,7 +1768,7 @@ const Input = {
   pads: [],                // connected controllers, by index
   padState: new Map(),     // per controller index: { id, pad, prev, stickDir, stickHold }
   pad: null, padIndex: null, padHeld: false,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   select: false, selectHeld: false, back: false, pause: false, book: false, reread: false, mute: false, hop: false,
   navUp: false, navDown: false, navLeft: false, navRight: false, moveX: 0, moveY: 0,
 
@@ -1756,7 +1778,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -1894,8 +1916,7 @@ const Input = {
       // Menus and choices: D-pad or left stick moves one step per push, repeating when held
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, st.stickDir);
       let step = 0;
       if (fresh) { st.stickDir = dir; st.stickHold = 0; }
       else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
@@ -1967,7 +1988,8 @@ const EXTRA_SCENES = {
 const sceneDef = sid => SCENES[sid] || EXTRA_SCENES[sid];
 
 function freshProg() { return { v: 1, leader: 'S', reached: 0, cur: null, choices: {}, pages: {}, endings: {} }; }
-function progKey() { return KEY + 'save.' + zuzuPlayer(); }
+const PLAYER = zuzuPlayer(); // read once: a player picked in another tab never takes over this story's save
+function progKey() { return KEY + 'save.' + PLAYER; }
 function loadProg() {
   const p = freshProg();
   try {
@@ -2016,7 +2038,7 @@ const G = {
   lead: { x: 110, vx: 0, face: 1, walk: 0, moving: false, tx: null, lift: 0, climb: 0, hop: 0, wave: 0 },
   fol: [{ x: 50, vx: 0, face: 1, walk: 0, moving: false }, { x: -10, vx: 0, face: 1, walk: 0, moving: false }],
   pip: { x: 0, y: 0, mode: 'follow', t: 0, warm: 1, spin: 0, hic: 0, wob: 0, sleepy: 0, up: 0, fx: 0, fy: 0 },
-  flags: {}, ev: null, pend: null, near: null,
+  flags: {}, ev: null, pend: null, near: null, replayCh: -1,
   chat: null, chatT: 4, idleT: 0, moved: false,
   fade: null, card: null, banner: null, actCard: null,
   hum: 0, owl: 'sleep', peek: 0.25, comet: 0, famT: 0, notes: [], endKind: null, lastPage: null,
@@ -2101,10 +2123,13 @@ function enterScene(sid, cur) {
 // Save where we are, so Continue comes back here
 function checkpoint(resume) {
   if (!SCENES[G.sid]) return;
+  if (G.replayCh > SCENES[G.sid].ch) return; // replaying an earlier chapter: Continue keeps the furthest place
   prog.cur = { sid: G.sid, x: Math.round(G.lead.x), flags: Object.assign({}, G.flags), resume: resume || null };
   saveProg();
 }
 function startChapter(ch) {
+  const kept = prog.cur && SCENES[prog.cur.sid] ? SCENES[prog.cur.sid].ch : -1;
+  G.replayCh = kept > ch ? kept : -1; // until the replay catches up with it, the saved place stays as it is
   G.flags = {}; G.endKind = null;
   G.card = { ch, t: 0 };
   enterScene(CHAPTERS[ch].first, null);
@@ -2113,6 +2138,7 @@ function startChapter(ch) {
 function continueStory() {
   const c = prog.cur;
   if (!c) { startChapter(0); return; }
+  G.replayCh = -1;
   G.flags = Object.assign({}, c.flags || {}); G.endKind = null;
   G.card = { ch: SCENES[c.sid].ch, t: 1.2 };
   enterScene(c.sid, c);
@@ -3664,7 +3690,7 @@ function update(dt) {
   time += dt; stateT += dt;
   if (toast.t > 0) toast.t -= dt;
   if (Input.mute) toggleSound();
-  Sfx.ambience(state !== 'paused');
+  Sfx.ambience(state === 'play'); // it rests on pause and on menus
   switch (state) {
     case 'title': {
       updateAmb(dt, 'petal');
@@ -3713,6 +3739,7 @@ function update(dt) {
     case 'ending': {
       worldAnims(dt); updateParts(dt); updateAmb(dt, ambKind()); stepFade(dt);
       if (stateT < 0.6) break;
+      if (Input.back || Input.pause) { Sfx.blip(); toTitle(); break; }
       const id = menuInput(endingItems());
       if (id === 'book') { G.lastPage = endingOf(G.endKind) ? endingOf(G.endKind).e.page : G.lastPage; openBook('ending'); }
       else if (id === 'again') { resetPlay(); openLeader(); }
@@ -3808,11 +3835,12 @@ function drawTitle() {
   for (let i = 0; i < 5; i++) { const a = time * 0.8 + i * 1.26; glow(ctx, '#fff3b0', px + Math.cos(a) * 64, py + Math.sin(a) * 40, 8, 0.7); }
   drawPip(ctx, px, py, 1.6, 1, time, { blink: blinkNow('pip', time), spin: Math.sin(time * 0.9) * 0.12 });
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const items = titleItems(), y0 = 150, gap = 38;
+  // on a phone the rows are taller for fingers, and the row's own hint is enough (the "Tap to choose" line is left out)
+  const tch = usingTouch(), items = titleItems(), y0 = tch ? 140 : 150, gap = tch ? 42 : 38;
   drawMenu(items, y0, gap);
   const it = items[menuSel] || items[0];
-  shadowText(it.hint, W / 2, y0 + items.length * gap - 4, `500 14px ${SANS}`, C.dim);
-  shadowText(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 12px ${SANS}`, C.faint);
+  shadowText(it.hint, W / 2, y0 + items.length * gap - (tch ? 8 : 4), `500 14px ${SANS}`, C.dim);
+  if (!tch) shadowText(menuKeysHint(it), W / 2, y0 + items.length * gap + 18, `500 12px ${SANS}`, C.faint);
 
   const yb = H - 22, n = Input.pads.length;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
@@ -3823,9 +3851,9 @@ function drawTitle() {
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`Pages ${pagesFound()}/${PAGES.length}  ·  Endings ${endingsSeen()}/3`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`Pages ${pagesFound()}/${PAGES.length}  ·  Endings ${endingsSeen()}/3`, W - 24, yb, `600 ${usingTouch() ? 14 : 12}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${usingTouch() ? 14 : 11}px ${SANS}`, C.faint);
   }
 }
 
@@ -3861,7 +3889,7 @@ function drawHowTo() {
   rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 900) - cx[active + 1] - 4, 222, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 ${usingTouch() ? 14 : 11}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 98 + i * 23;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
@@ -3875,13 +3903,13 @@ function drawHowTo() {
   text('No choice is wrong. Each one shapes a happy ending.', W / 2, 362, `500 15px ${SANS}`, C.text);
   text('Sparkles and curious choices hide secret storybook pages.', W / 2, 385, `500 15px ${SANS}`, C.dim);
   ctx.fillStyle = 'rgba(205,184,220,0.2)'; ctx.fillRect(60, 406, W - 120, 1);
-  text('IN EACH CHAPTER: A CALM LITTLE GAME. NOBODY CAN LOSE.', W / 2, 424, `800 11px ${SANS}`, C.faint);
+  text('IN EACH CHAPTER: A CALM LITTLE GAME. NOBODY CAN LOSE.', W / 2, 424, `800 ${usingTouch() ? 14 : 11}px ${SANS}`, C.faint);
   ['Glowing petals', 'Firefly trail', 'Leaf boat', 'Cloud hops', 'Star bridge'].forEach((s, i) => {
     const x = W / 2 + (i - 2) * 150;
     actIcon(i, x, 456);
-    text(s, x, 488, `600 13px ${SANS}`, C.dim);
+    text(s, x, 488, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, C.dim);
   });
-  text(backHint(), W / 2, H - 18, `600 13px ${SANS}`, C.dim);
+  if (footHint()) text(backHint(), W / 2, H - 18, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, C.dim);
 }
 
 function drawLeader() {
@@ -3908,10 +3936,10 @@ function drawLeader() {
   rrPath(GO_BTN.x, GO_BTN.y, GO_BTN.w, GO_BTN.h, GO_BTN.h / 2); ctx.fillStyle = hover ? 'rgba(70,36,96,0.97)' : 'rgba(50,26,76,0.95)'; ctx.fill();
   rrPath(GO_BTN.x, GO_BTN.y, GO_BTN.w, GO_BTN.h, GO_BTN.h / 2); rimStroke(ctx, C.title, 1.8, 0.95);
   glowText(`Begin with ${CAST[id].name}`, W / 2, GO_BTN.y + GO_BTN.h / 2 + 1, `800 22px ${SANS}`, C.text);
-  if (prog.cur) text('Starting again forgets your place. Pages you found stay.', W / 2, 486, `500 13px ${SANS}`, C.warn);
+  if (prog.cur) text('Starting again forgets your place. Pages you found stay.', W / 2, 486, `500 ${usingTouch() ? 14 : 13}px ${SANS}`, C.warn);
   const d = dev();
-  text(d === 'pad' ? `← → choose   ·   ${N.a} begin   ·   ${N.b} back` : d === 'kb' ? '← → choose   ·   Enter begin   ·   Esc back' : d === 'mouse' ? 'Click a friend, then Begin' : 'Tap a friend, then Begin',
-    W / 2, H - 18, `500 13px ${SANS}`, C.faint);
+  if (footHint()) text(d === 'pad' ? `← → choose   ·   ${N.a} begin   ·   ${N.b} back` : d === 'kb' ? '← → choose   ·   Enter begin   ·   Esc back' : d === 'mouse' ? 'Click a friend, then Begin' : 'Tap a friend, then Begin',
+    W / 2, H - 18, `500 ${usingTouch() ? 14 : 13}px ${SANS}`, C.faint);
 }
 function drawChapters() {
   overlay(0.86);
@@ -3922,7 +3950,7 @@ function drawChapters() {
   drawMenu(items, 140, 44, 480);
   const it = items[menuSel] || items[0];
   if (it.hint) text(it.hint, W / 2, 140 + items.length * 44 + 2, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, H - 18, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, H - 18, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 }
 function drawSettings() {
   overlay(settingsFrom === 'title' ? 0.86 : 0.6);
@@ -3938,7 +3966,7 @@ function drawSettings() {
   rrPath(W / 2 - 250, y + 14, 500, t.lh + 26, 16); ctx.fillStyle = C.box; ctx.fill();
   rrPath(W / 2 - 250, y + 14, 500, t.lh + 26, 16); rimStroke(ctx, C.title, 1.2, 0.6);
   text('Story words look this big.', W / 2, y + 14 + (t.lh + 26) / 2, `600 ${t.line}px ${SANS}`, C.text);
-  text(menuKeysHint(it), W / 2, 486, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, 486, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 }
 function drawPause() {
   overlay(0.55);
@@ -3947,11 +3975,11 @@ function drawPause() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 96, `800 44px ${SANS}`, C.text);
   text(`Chapter ${S.ch + 1}  ·  ${G.act ? ACTIVITIES[G.act.name].name : S.name}`, W / 2, 136, `600 15px ${SANS}`, C.dim);
-  text(`${pagesFound()} of ${PAGES.length} pages  ·  ${endingsSeen()} of 3 endings`, W / 2, 158, `500 13px ${SANS}`, C.faint);
+  text(`${pagesFound()} of ${PAGES.length} pages  ·  ${endingsSeen()} of 3 endings`, W / 2, 158, `500 ${usingTouch() ? 14 : 13}px ${SANS}`, C.faint);
   drawMenu(items, 200, 44);
   const it = items[menuSel] || items[0];
   text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? (it.value !== undefined ? 'Tap again to change' : 'Tap an option') : Input.device === 'mouse' ? 'Click an option' : 'Esc: resume   ·   M: sound',
-    W / 2, 466, `500 12px ${SANS}`, C.faint);
+    W / 2, 466, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   if (usingTouch() || Input.device === 'mouse') { drawTopButton(SOUND_BTN, 'sound'); drawTopButton(PAUSE_BTN, 'play'); }
 }
 function drawEnding() {
@@ -3973,14 +4001,27 @@ function drawEnding() {
   text(endingsSeen() < 3 ? 'Other choices lead to other happy endings.' : 'You found every ending. Hooray!', W / 2, 232, `500 14px ${SANS}`, C.faint);
   if (stateT > 0.6) {
     drawMenu(endingItems(), 290, 50);
-    text(menuKeysHint(endingItems()[menuSel]), W / 2, 450, `500 12px ${SANS}`, C.faint);
+    text(menuKeysHint(endingItems()[menuSel]), W / 2, 450, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   }
   ctx.restore();
 }
+// Where a toast goes: in free space, never over a title, a menu, a card's hint or border, or the credits
+const FOOT_TOAST = new Set(['howto', 'leader', 'book']); // on these the bottom hint steps aside while a toast shows
+function toastPos() {
+  if (state === 'title') return { x: W - 170, y: 400 };   // beside the menu, under the little star
+  if (state === 'settings') return { x: W / 2, y: 520 };  // below the card
+  if (state === 'paused') return { x: W / 2, y: 516 };
+  if (state === 'ending') return { x: W / 2, y: 508 };
+  if (state === 'chapters') return { x: W / 2, y: 488 };
+  if (FOOT_TOAST.has(state)) return { x: W / 2, y: H - 18 };
+  return { x: W / 2, y: 104 };
+}
+function footHint() { return !(toast.t > 0 && FOOT_TOAST.has(state)); }
 function drawToast() {
   if (toast.t <= 0) return;
+  const p = toastPos();
   ctx.save(); ctx.globalAlpha = Math.min(1, toast.t * 4);
-  pill(toast.text, W / 2, 104, `700 16px ${SANS}`, CFG.color.text, 'rgba(30,16,52,0.94)');
+  pill(toast.text, p.x, p.y, `700 16px ${SANS}`, CFG.color.text, 'rgba(30,16,52,0.94)');
   ctx.restore();
 }
 
@@ -4127,7 +4168,7 @@ function drawBook() {
     wrapText(pageHint(P), hf, rw).forEach((l, i) => text(l, rx, B.y + 112 + i * (t.cap + 14), hf, '#6a5a7a'));
   }
   ctx.textAlign = 'center';
-  text(`Page ${P.n}`, B.x + half + half / 2, B.y + B.h - 18, `600 13px ${SANS}`, '#9a86a6');
+  text(`Page ${P.n}`, B.x + half + half / 2, B.y + B.h - 18, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, '#9a86a6');
   // every page, as dots
   PAGES.forEach((Q, i) => {
     const q = dotPos(i), on = !!prog.pages[Q.id], cur = i === bookI;
@@ -4138,8 +4179,8 @@ function drawBook() {
   drawArrowBtn(NEXT_BTN, 1, bookI < PAGES.length - 1);
   drawTopButton(PAUSE_BTN, 'close');
   const N = padNames(), d = dev();
-  text(d === 'pad' ? `← → turn the page   ·   ↑ ↓ chapters   ·   ${N.b} close` : d === 'kb' ? '← → turn the page   ·   ↑ ↓ chapters   ·   Esc close'
-    : d === 'mouse' ? 'Click the arrows to turn the page' : 'Swipe or tap the arrows to turn the page', W / 2, H - 18, `500 13px ${SANS}`, C.faint);
+  if (footHint()) text(d === 'pad' ? `← → turn the page   ·   ↑ ↓ chapters   ·   ${N.b} close` : d === 'kb' ? '← → turn the page   ·   ↑ ↓ chapters   ·   Esc close'
+    : d === 'mouse' ? 'Click the arrows to turn the page' : 'Swipe or tap the arrows to turn the page', W / 2, H - 18, `500 ${usingTouch() ? 14 : 13}px ${SANS}`, C.faint);
 }
 function fitText(s, maxW, font) {
   ctx.font = font;

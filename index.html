@@ -178,12 +178,12 @@
   }
   .install.show { display: inline-block; }
   .install small { display: block; font-weight: 500; font-size: 12px; color: var(--dim); }
-  .ios-hint { max-width: 420px; margin: -6px auto 18px; padding: 10px 16px; border-radius: 14px; text-align: center; font-size: 14px; line-height: 1.5;
+  .install-hint { max-width: 420px; margin: -6px auto 18px; padding: 10px 16px; border-radius: 14px; text-align: center; font-size: 14px; line-height: 1.5;
     color: var(--text); background: rgba(59, 232, 255, 0.08); border: 1px solid rgba(59, 232, 255, 0.35); }
-  .ios-hint small { display: block; margin-top: 2px; font-size: 12px; color: var(--dim); }
-  .ios-hint .share { display: inline-block; width: 13px; height: 15px; vertical-align: -2px; border: 2px solid currentColor; border-top: 0; border-radius: 0 0 3px 3px; position: relative; margin: 0 2px; }
-  .ios-hint .share::before { content: ""; position: absolute; left: 50%; top: -6px; width: 2px; height: 11px; margin-left: -1px; background: currentColor; }
-  .ios-hint .share::after { content: ""; position: absolute; left: 50%; top: -6px; width: 6px; height: 6px; margin-left: -4px; border: 2px solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); }
+  .install-hint small { display: block; margin-top: 2px; font-size: 12px; color: var(--dim); }
+  .install-hint .share-ico { display: inline-block; width: 13px; height: 15px; vertical-align: -2px; border: 2px solid currentColor; border-top: 0; border-radius: 0 0 3px 3px; position: relative; margin: 0 2px; }
+  .install-hint .share-ico::before { content: ""; position: absolute; left: 50%; top: -6px; width: 2px; height: 11px; margin-left: -1px; background: currentColor; }
+  .install-hint .share-ico::after { content: ""; position: absolute; left: 50%; top: -6px; width: 6px; height: 6px; margin-left: -4px; border: 2px solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); }
   /* Who's playing: the name each game's leaderboard records */
   .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 0 0 28px; max-width: 920px; }
   .who-label { color: var(--dim); font-size: 14px; font-weight: 600; margin-right: 4px; }
@@ -234,7 +234,7 @@
     border: 2px solid #ff7ad9; box-shadow: 0 0 18px -6px #ff7ad9;
   }
   .surprise svg { width: 18px; height: 18px; flex: none; }
-  .tab.sel, .tab:hover, .tab:focus-visible, .surprise.sel, .surprise:hover, .surprise:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .tab.sel, .tab:hover, .tab:focus-visible, .surprise.sel, .surprise:hover, .surprise:focus-visible, .install.sel, .install:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
   /* Card extras: NEW badge, the chosen player's best, Surprise me pick */
   .badge-new {
@@ -313,7 +313,7 @@
   <p class="studio">by <b>AK Games</b></p>
   <p class="sub">Small games to unwind with. Controller, keyboard, mouse or touch.</p>
   <p class="total" id="total" hidden>★ <b id="totalN"></b> visits so far</p>
-  <button class="install" id="install" type="button">Install Giggaboo as an app<small>full screen, on your home screen, works offline</small></button>
+  <button class="nav install" id="install" type="button">Install Giggaboo as an app<small>full screen, on your home screen, works offline</small></button>
   <div class="who">
     <span class="who-label">Who's playing?</span>
     <span id="chips"></span>
@@ -1232,6 +1232,17 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
 // Who's playing: every game records its leaderboard score under this name (kept on this device only).
 // Names are added and removed on the Leaderboard page; Guest is always there.
 const PLAYER_COLORS = ['#8ff3ff', '#ffa6e6', '#ffe08a', '#8dffbf', '#c9a6ff', '#ffb38a', '#9ad0ff', '#f6ff8a'];
@@ -1462,8 +1473,7 @@ function poll(now) {
     if (tap(4)) stepTab(-1);
     if (tap(5)) stepTab(1);
     const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-    const dir = Math.abs(ax) > 0.6 && Math.abs(ax) >= Math.abs(ay) ? (ax > 0 ? 'right' : 'left')
-      : Math.abs(ay) > 0.6 ? (ay > 0 ? 'down' : 'up') : '';
+    const DIRS = ['', 'up', 'down', 'left', 'right'], dir = DIRS[stickMenuDir(ax, ay, DIRS.indexOf(stickDir))];
     if (dir !== stickDir) { stickDir = dir; stickHold = 0; if (dir) move(dir); }
     else if (dir && (stickHold += dt) > 0.4) { stickHold = 0.25; move(dir); }
     const go = tap(0) || tap(9);
@@ -1480,31 +1490,73 @@ requestAnimationFrame(poll);
 // Back from the Leaderboard page with the browser's back button: show the player chosen there
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
-// Install as an app (Android Chrome and desktop Chrome/Edge offer this) and keep the games available offline.
+// Install as an app, in every browser. Where the browser has its own install prompt (Chrome, Edge, Samsung
+// Internet and other Chromium browsers fire beforeinstallprompt), the button opens it. Everywhere else, or
+// after that prompt was dismissed, the button shows the steps for this browser. Hidden once Giggaboo runs as an app.
 let installEvent = null;
 const installBtn = document.getElementById('install');
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; installBtn.classList.add('show'); });
-addEventListener('appinstalled', () => { installEvent = null; installBtn.classList.remove('show'); });
-installBtn.addEventListener('click', () => {
-  if (!installEvent) return;
-  installEvent.prompt();
-  installEvent.userChoice.finally(() => { installEvent = null; installBtn.classList.remove('show'); });
-});
-// iPhone and iPad have no install prompt: the button shows how to add Giggaboo to the Home Screen instead
-(function () {
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const installed = navigator.standalone === true || (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
-  if (!ios || installed) return;
-  const hint = document.createElement('p');
-  hint.className = 'ios-hint';
-  hint.hidden = true;
-  hint.innerHTML = 'Tap the <b>Share</b> button <span class="share" aria-hidden="true"></span> in the browser bar, then <b>Add to Home Screen</b>.' +
-    '<small>Giggaboo then opens without the browser bars, works offline and keeps your scores.</small>';
-  installBtn.firstChild.textContent = 'Add Giggaboo to your Home Screen';
+const installHint = document.createElement('p');
+installHint.className = 'install-hint';
+installHint.id = 'installHint';
+installHint.hidden = true;
+installHint.setAttribute('aria-live', 'polite');
+const isInstalled = () => navigator.standalone === true || (typeof matchMedia === 'function' &&
+  ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia('(display-mode: ' + m + ')').matches));
+function installSteps() {
+  const ua = navigator.userAgent;
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(ua);
+  const inApp = /FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|Line\/|Snapchat|Pinterest|musical_ly|TikTok|Twitter|GSA\/|; wv\)/i.test(ua);
+  const edge = /Edg(A|iOS)?\//.test(ua), samsung = /SamsungBrowser/.test(ua), firefox = /Firefox\/|FxiOS/.test(ua);
+  const opera = /OPR\/|OPT\/|Opera/.test(ua), chrome = /Chrome\/|CriOS/.test(ua) && !edge && !samsung && !opera;
+  const mobile = ios || android;
+  const after = mobile ? 'Giggaboo then opens from its own icon, full screen, and works offline.'
+                       : 'Giggaboo then opens in its own window, from its own icon, and works offline.';
+  if (inApp) return { text: 'This page is open inside another app, which can\'t install it. Tap that app\'s <b>⋯</b> or <b>⋮</b> menu and choose <b>Open in browser</b> (or <b>Open in Safari</b> / <b>Open in Chrome</b>), then tap this button again.', after };
+  if (ios) return { label: 'Add Giggaboo to your Home Screen', text: 'Tap the <b>Share</b> button <span class="share-ico" aria-hidden="true"></span> in the browser bar (in some browsers it\'s in the menu), then <b>Add to Home Screen</b>.', after: 'Giggaboo then opens without the browser bars, works offline and keeps your scores.' };
+  if (android) {
+    if (samsung) return { text: 'Tap the <b>≡</b> menu at the bottom, then <b>Add page to</b> → <b>Home screen</b>.', after };
+    if (firefox) return { text: 'Tap the <b>⋮</b> menu, then <b>Add app to Home screen</b> (or <b>Install</b>).', after };
+    if (edge) return { text: 'Tap the <b>⋯</b> menu at the bottom, then <b>Add to phone</b> (or <b>Add to Home screen</b>).', after };
+    if (opera) return { text: 'Tap the <b>⋮</b> menu, then <b>Add to</b> → <b>Home screen</b>.', after };
+    return { text: 'Tap the browser\'s <b>⋮</b> menu, then <b>Install app</b> (or <b>Add to Home screen</b>).', after };
+  }
+  const mac = /Macintosh/.test(ua);
+  if (edge) return { text: 'Click the <b>App available</b> icon at the right of the address bar, or open the <b>⋯</b> menu → <b>Apps</b> → <b>Install this site as an app</b>.', after };
+  if (chrome) return { text: 'Click the <b>install</b> icon at the right of the address bar, or open the <b>⋮</b> menu → <b>Cast, save and share</b> → <b>Install page as app</b>.', after };
+  if (firefox) return { text: 'Firefox on a computer can\'t install sites as apps yet. Bookmark Giggaboo with <b>' + (mac ? '⌘' : 'Ctrl') + ' + D</b>, or open this page in ' + (mac ? 'Chrome, Edge or Safari' : 'Chrome or Edge') + ' to install it.', after: 'Every game still plays right here in Firefox, and works offline once you\'ve visited.' };
+  if (mac && /Safari\//.test(ua) && !chrome && !opera) return { label: 'Add Giggaboo to your Dock', text: 'In the menu bar, choose <b>File</b> → <b>Add to Dock</b> (Safari 17 or later), or click the <b>Share</b> button <span class="share-ico" aria-hidden="true"></span> → <b>Add to Dock</b>.', after };
+  return { text: 'Look in your browser\'s menu for <b>Install</b> or <b>Add to Home screen</b>. If it has neither, open this page in Chrome, Edge or Safari to install Giggaboo.', after };
+}
+if (!isInstalled()) {
+  const steps = installSteps();
+  if (steps.label) installBtn.firstChild.textContent = steps.label;
+  if (!/Android|iPad|iPhone|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+    installBtn.lastChild.textContent = 'its own window and icon, works offline';
+  installHint.innerHTML = steps.text + '<small>' + steps.after + '</small>';
+  installBtn.setAttribute('aria-controls', 'installHint');
+  installBtn.setAttribute('aria-expanded', 'false');
   installBtn.classList.add('show');
-  installBtn.after(hint);
-  installBtn.addEventListener('click', () => { hint.hidden = !hint.hidden; });
-})();
+  installBtn.after(installHint);
+}
+const showInstallHint = on => { installHint.hidden = !on; installBtn.setAttribute('aria-expanded', String(on)); };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (!isInstalled()) installBtn.classList.add('show'); });
+addEventListener('appinstalled', () => { installEvent = null; installBtn.classList.remove('show'); showInstallHint(false); });
+installBtn.addEventListener('click', () => {
+  // The browser's own prompt needs a real tap or click: a controller press doesn't count, so it gets the steps,
+  // and the prompt stays ready for a tap. Once the prompt is dismissed, the next click shows the steps instead.
+  const ev = installEvent;
+  const gesture = !navigator.userActivation || navigator.userActivation.isActive;
+  if (ev && gesture) {
+    installEvent = null;
+    showInstallHint(false);
+    const back = () => { installEvent = ev; showInstallHint(true); }; // the browser refused: keep it for later
+    try { Promise.resolve(ev.prompt()).catch(back); } catch (e) { back(); return; }
+    Promise.resolve(ev.userChoice).then(c => { if (c && c.outcome === 'accepted') { installBtn.classList.remove('show'); showInstallHint(false); } }).catch(() => {});
+    return;
+  }
+  showInstallHint(installHint.hidden);
+});
 // The logo says hello: a tap, click, Enter or Space on GIGGABOO plays a short, cute "Gig-ga-boo!" (two bright
 // plucks, a round wobbly "boo!" and a little hee-hee giggle, all made with Web Audio, nothing downloaded) while
 // the letters hop along with it. A new tap waits until it has finished.

@@ -15,8 +15,8 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - When the network is complete, a pulse of light runs through it with a soft chord.
 - **Lock** a tile you're sure of so it can't turn by accident. Warm corner marks show your locks.
 - **Hint** turns one wrong tile the right way, starting nearest the source, and locks it with marks in the level's colour.
-- **Undo** is unlimited and covers turns, locks, hints and restarts. **Restart** puts the level back to how it began, and Undo brings it back.
-- Levels go from 4 × 4 up to 8 × 8, and later ones mix 7 × 7, 8 × 8 and 9 × 9. The game is endless, and your level and the board in progress are saved after every move.
+- **Undo** is unlimited and covers turns, locks, hints and restarts. **Restart** puts the level back to how it began, and Undo brings it back. Undo history lasts while the game is open, including a trip to the title menu and back; reloading the page starts it fresh.
+- Levels go from 4 × 4 up to 8 × 8, and later ones mix 7 × 7, 8 × 8 and 9 × 9. The game is endless, and your level, puzzles solved and the board in progress are saved after every move, for each player (the name picked under "Who's playing?" on the game list). A save from before players existed carries over to each player's first visit. Sound and Wrap edges are shared by everyone on the device.
 - The move count is shown softly. Nothing depends on it.
 
 ## Wrap edges
@@ -34,7 +34,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Hint | X / □ | H | Hint button (left) |
 | Undo | LB / L1 | U or Z | Undo button (left) |
 | Restart level | Pause menu | R | Restart button (left) |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 All the menus work with any of these: click or tap an option to choose it. "Restart from level 1" on the title menu asks a second time before it resets anything.

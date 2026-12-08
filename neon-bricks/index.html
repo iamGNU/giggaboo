@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Bricks: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -715,10 +737,10 @@ const Input = {
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false, down: false, ax: W / 2, ay: H / 2 },
   taps: [],                // presses on the screen this frame: { x, y, touch }
   quickTaps: [],           // touch: quick taps this frame (the finger lifted soon, without dragging)
-  fingers: new Map(),      // touch fingers held down: id -> { x, y, x0, y0, t0, btn, n }
+  fingers: new Map(),      // touch fingers held down: id -> { x, y, x0, y0, t0, btn, n, run }
   seq: 0, clock: 0,
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   move: 0, analog: false, fast: false, fire: false, fireHeld: false,
   pause: false, mute: false, select: false, back: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
@@ -736,7 +758,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.setDevice('kb');
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.setDevice('kb'); // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -761,7 +783,8 @@ const Input = {
       const p = { x: 0, y: 0 };
       if (!this.toWorld(e, p)) return;
       if (e.isPrimary && this.fingers.size) this.fingers.clear(); // a lost pointerup
-      this.fingers.set(e.pointerId, { x: p.x, y: p.y, x0: p.x, y0: p.y, t0: this.clock, btn: onHudButton(p), n: ++this.seq });
+      // run: the finger went down during play. A tap that picked a level, Next level or Resume never launches or steers.
+      this.fingers.set(e.pointerId, { x: p.x, y: p.y, x0: p.x, y0: p.y, t0: this.clock, btn: onHudButton(p), n: ++this.seq, run: state === 'play' });
       this.taps.push({ x: p.x, y: p.y, touch: true });
       this.mouse.x = p.x; this.mouse.y = p.y; this.mouse.clicked = true; this.mouse.moved = true;
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture not supported */ }
@@ -781,7 +804,7 @@ const Input = {
     addEventListener('pointerup', e => {
       if (e.pointerType === 'mouse') { this.mouse.down = false; return; }
       const f = this.fingers.get(e.pointerId);
-      if (f && !f.btn && this.clock - f.t0 < 0.4 && Math.hypot(f.x - f.x0, f.y - f.y0) < 24) this.quickTaps.push({ x: f.x, y: f.y });
+      if (f && f.run && !f.btn && this.clock - f.t0 < 0.4 && Math.hypot(f.x - f.x0, f.y - f.y0) < 24) this.quickTaps.push({ x: f.x, y: f.y });
       this.fingers.delete(e.pointerId);
       Sfx.init(); // some browsers only unlock audio when the finger lifts
     });
@@ -809,7 +832,7 @@ const Input = {
   // The finger that steers the paddle: the newest one that isn't on a button
   steerFinger() {
     let best = null;
-    for (const f of this.fingers.values()) if (!f.btn && (!best || f.n > best.n)) best = f;
+    for (const f of this.fingers.values()) if (f.run && !f.btn && (!best || f.n > best.n)) best = f;
     return best;
   },
 
@@ -854,8 +877,8 @@ const Input = {
       const sx = m > dz ? Math.sign(ax) * Math.min(1, (m - dz) / (1 - dz)) : 0;
       const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0);
       if (dx) { move = dx; analog = false; } else if (Math.abs(sx) > Math.abs(move)) { move = sx; analog = true; }
-      if (tap(0) || tap(2) || tap(5) || tap(7)) fire = true;   // A, X, RB or RT: launch and fire
-      if (!fresh && (on(0) || on(2) || on(5) || on(7))) fireHeld = true;
+      if (tap(0) || tap(2) || tap(5)) fire = true;   // A, X or RB: launch and fire (R2 is the menu button)
+      if (!fresh && (on(0) || on(2) || on(5))) fireHeld = true;
       if (tap(0)) select = true;
       if (tap(1)) back = true;
       if (tap(9)) { pause = true; select = true; }
@@ -863,8 +886,7 @@ const Input = {
       // Menus: D-pad or left stick moves one step per push, auto-repeat when held.
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -891,6 +913,7 @@ const Input = {
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingTouch() { return Input.device === 'touch'; }
+const fz = n => (usingTouch() ? Math.max(14, n) : n);   // phones: small text at least 14 px
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -913,10 +936,22 @@ function rumble(strong, weak, ms) {
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
 let diff = DIFFS.includes(load(KEY + 'diff', 'easy')) ? load(KEY + 'diff', 'easy') : 'easy';
-let reached = clamp(Number(load(KEY + 'reached', 1)) | 0, 1, ENDLESS);   // the highest level unlocked
-let deep = Math.max(reached, Number(load(KEY + 'deep', 1)) | 0);          // the deepest level ever played
+// Unlocks and bests are saved per player (the name picked on the game list), read once so a switch in another
+// tab can't move a run to someone else. A player's first visit copies the old device-wide save.
+const PLAYER = zuzuPlayer();
+function loadP(key, def) {
+  const k = key + '.' + PLAYER, v = load(k, null);
+  if (v != null) return v;
+  const old = load(key, null);
+  if (old == null) return def;
+  save(k, old);
+  return old;
+}
+function saveP(key, v) { save(key + '.' + PLAYER, v); }
+let reached = clamp(Number(loadP(KEY + 'reached', 1)) | 0, 1, ENDLESS);   // the highest level unlocked
+let deep = Math.max(reached, Number(loadP(KEY + 'deep', 1)) | 0);          // the deepest level ever played
 const bests = {};
-for (const d of DIFFS) bests[d] = Math.max(0, Number(load(KEY + 'best-' + d, 0)) | 0);
+for (const d of DIFFS) bests[d] = Math.max(0, Number(loadP(KEY + 'best-' + d, 0)) | 0);
 const toast = { text: '', t: 0 };
 function showToast(text) { toast.text = text; toast.t = 2; }
 
@@ -956,7 +991,7 @@ function startRun(mode, level) {
 
 function startLevel(n) {
   run.level = n; run.maxLevel = Math.max(run.maxLevel, n);
-  if (n > deep) { deep = n; save(KEY + 'deep', deep); }
+  if (n > deep) { deep = n; saveP(KEY + 'deep', deep); }
   const def = levelDef(n), B = buildBricks(def);
   G.name = def.name; G.bricks = B.bricks; G.left = B.left; G.total = B.left;
   G.caps.length = 0; G.flashes.length = 0; G.floaters.length = 0; bolts.clear();
@@ -1344,8 +1379,8 @@ function updatePlay(dt) {
   const I = Input;
   let press = I.fire;
   for (const t of I.taps) {
-    if (inRect(t, padRect(PAUSE_BTN, 6))) { pauseGame(); return; }
-    if (inRect(t, padRect(SOUND_BTN, 6))) { toggleSound(); continue; }
+    if (inRect(t, padRect(PAUSE_BTN, 8))) { pauseGame(); return; }
+    if (inRect(t, padRect(SOUND_BTN, 8))) { toggleSound(); continue; }
     if (!t.touch) press = true;                 // a mouse click launches and fires
   }
   if (I.quickTaps.length) press = true;         // touch: a quick tap launches
@@ -1423,7 +1458,7 @@ function levelCleared() {
   G.phase = 'cleared'; G.t = 0;
   G.caps.length = 0; bolts.clear();
   const n = run.level;
-  if (n + 1 > reached) { reached = Math.min(ENDLESS, n + 1); save(KEY + 'reached', reached); }
+  if (n + 1 > reached) { reached = Math.min(ENDLESS, n + 1); saveP(KEY + 'reached', reached); }
   if (run.mode === 'classic') { G.bonus = 250 + 50 * n; run.score += G.bonus; }
   G.nextName = levelDef(n + 1).name;
   G.banner = null; G.comboT = 0;
@@ -1438,7 +1473,7 @@ function nextLevel() { startLevel(run.level + 1); setState('play'); }
 function recordRun() {
   if (run.mode !== 'classic' || run.recorded) return;
   run.recorded = true;
-  if (run.score > bests[diff]) { bests[diff] = run.score; save(KEY + 'best-' + diff, run.score); run.newBest = true; }
+  if (run.score > bests[diff]) { bests[diff] = run.score; saveP(KEY + 'best-' + diff, run.score); run.newBest = true; }
   if (run.score > 0) zuzuScore(run.score);
 }
 function gameOver() {
@@ -1567,10 +1602,11 @@ function levelsInput() {
     if (I.navUp && levelSel >= 8) levelSel -= 8;
     else if (I.navDown) levelSel = levelSel < 8 ? levelSel + 8 : BACK;
   } else if (I.navUp) levelSel = 8 + levelCol;
-  if (m.moved || m.clicked) for (let i = 0; i <= BACK; i++) if (inRect(m, levelRect(i))) levelSel = i;
+  const hitRect = i => (i === BACK ? padRect(levelRect(BACK), 8) : levelRect(i)); // Back: a 56 px tap box
+  if (m.moved || m.clicked) for (let i = 0; i <= BACK; i++) if (inRect(m, hitRect(i))) levelSel = i;
   if (levelSel < BACK) levelCol = levelSel % 8;
   if (levelSel !== before) Sfx.tick();
-  if (!(I.select || (m.clicked && inRect(m, levelRect(levelSel))))) return;
+  if (!(I.select || (m.clicked && inRect(m, hitRect(levelSel))))) return;
   if (levelSel === BACK) back();
   else if (levelSel + 1 <= reached) { Sfx.select(); startRun(levelMode, levelSel + 1); }
   else { Sfx.blip(); showToast(levelSel === ENDLESS - 1 ? 'Clear level 15 to unlock Endless' : `Clear level ${reached} to unlock this one`); }
@@ -1603,8 +1639,8 @@ function update(dt) {
       break;
     case 'paused': {
       for (const t of Input.taps) {
-        if (inRect(t, padRect(PAUSE_BTN, 6))) { resumeGame(); return; }
-        if (inRect(t, padRect(SOUND_BTN, 6))) toggleSound();
+        if (inRect(t, padRect(PAUSE_BTN, 8))) { resumeGame(); return; }
+        if (inRect(t, padRect(SOUND_BTN, 8))) toggleSound();
       }
       if (Input.pause || Input.back) { resumeGame(); break; }
       const id = menuInput(pauseItems());
@@ -1616,6 +1652,7 @@ function update(dt) {
     case 'clear': {
       updateFx(dt);
       if (stateT <= 0.8) break;
+      if (Input.back) { recordRun(); toTitle(); break; }
       const id = menuInput(clearItems());
       if (id === 'next' || (run.mode === 'relax' && stateT > 5)) nextLevel();
       else if (id === 'menu') { recordRun(); toTitle(); }
@@ -1624,6 +1661,7 @@ function update(dt) {
     case 'over': {
       updateFx(dt);
       if (stateT <= 1) break;
+      if (Input.back) { toTitle(); break; }
       const id = menuInput(overItems());
       if (id === 'again') startRun('classic', run.start);
       else if (id === 'levels') openLevels('classic');
@@ -1875,23 +1913,23 @@ function drawHUD() {
   const C = CFG.color;
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   if (run.mode === 'classic') {
-    text('SCORE', 24, 17, `800 10px ${SANS}`, C.faint);
+    text('SCORE', 24, 17, `800 ${fz(10)}px ${SANS}`, C.faint);
     text(fmt(run.score), 24, 40, `800 24px ${MONO}`, C.text);
-    text('LIVES', 176, 17, `800 10px ${SANS}`, C.faint);
+    text('LIVES', 176, 17, `800 ${fz(10)}px ${SANS}`, C.faint);
     ctx.fillStyle = C.heart;
     for (let i = 0; i < Math.max(0, run.lives); i++) { heartPath(184 + i * 21, 40, 17); ctx.fill(); }
   } else {
-    text('RELAX', 24, 17, `800 10px ${SANS}`, C.relax);
+    text('RELAX', 24, 17, `800 ${fz(10)}px ${SANS}`, C.relax);
     text(fmt(run.bricks), 24, 40, `800 24px ${MONO}`, C.text);
     const w = ctx.measureText(fmt(run.bricks)).width;
-    text(run.bricks === 1 ? 'brick' : 'bricks', 32 + w, 43, `600 13px ${SANS}`, C.dim);
+    text(run.bricks === 1 ? 'brick' : 'bricks', 32 + w, 43, `600 ${fz(13)}px ${SANS}`, C.dim);
   }
   ctx.textAlign = 'center';
-  text(`LEVEL ${run.level}`, W / 2, 17, `800 11px ${SANS}`, C.faint);
+  text(`LEVEL ${run.level}`, W / 2, 17, `800 ${fz(11)}px ${SANS}`, C.faint);
   text(G.name, W / 2, 40, `700 17px ${SANS}`, C.text);
   if (G.comboT > 0 && G.comboShow >= 3) {
     ctx.globalAlpha = Math.min(1, G.comboT * 2);
-    text('COMBO', 636, 17, `800 10px ${SANS}`, C.faint);
+    text('COMBO', 636, 17, `800 ${fz(10)}px ${SANS}`, C.faint);
     const m = run.mode === 'classic' ? comboMult(G.comboShow) : 1;
     text(m > 1 ? `${G.comboShow}  ×${m}` : `${G.comboShow}`, 636, 40, `800 20px ${MONO}`, m > 1 ? C.warn : C.text);
     ctx.globalAlpha = 1;
@@ -1937,7 +1975,7 @@ function drawMessages() {
   else if (G.phase === 'live' && G.balls.some(b => b.stuck)) hint = `${launchHint()}   ·   it goes where it sits on the paddle`;
   if (hint) {
     ctx.globalAlpha = 0.9;
-    shadowText(hint, W / 2, run.mode === 'relax' ? 532 : 524, `600 13px ${SANS}`, C.text);
+    shadowText(hint, W / 2, run.mode === 'relax' ? 532 : 524, `600 ${fz(13)}px ${SANS}`, C.text);
     ctx.globalAlpha = 1;
   }
 }
@@ -1954,11 +1992,11 @@ function drawTouchControls() {
   if (f) {
     ctx.beginPath(); ctx.arc(clamp(f.x, FX0, FX1), y, 9, 0, TAU); glowStroke(CFG.color.accent, 1.6);
   } else if (G.phase === 'serve') {
-    shadowText('‹   drag anywhere to move   ›', W / 2, y, `700 12px ${SANS}`, CFG.color.dim);
+    shadowText('‹   drag anywhere to move   ›', W / 2, y, `700 ${fz(12)}px ${SANS}`, CFG.color.dim);
   }
 }
 function renderPlay() {
-  const sh = G.shake > 0 ? G.shake * 16 : 0;
+  const sh = G.shake > 0 && !REDUCE_MOTION ? G.shake * 16 : 0;
   ctx.save();
   if (sh) ctx.translate(rand(-sh, sh), rand(-sh, sh) * 0.7);
   drawField();
@@ -1985,7 +2023,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 360, h = 36;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the whole row pitch, so taps between rows still count
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(CFG.color.title, 0.13); ctx.fill();
@@ -2018,7 +2056,7 @@ function drawTitle() {
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 ${fz(12)}px ${SANS}`, C.faint);
 
   const yb = H - 22, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
@@ -2029,9 +2067,9 @@ function drawTitle() {
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(bests[diff] ? `Best ${fmt(bests[diff])}  ·  ${DIFF_LABEL[diff]}` : `Levels open: ${Math.min(reached, LEVELS.length)} of ${LEVELS.length}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(bests[diff] ? `Best ${fmt(bests[diff])}  ·  ${DIFF_LABEL[diff]}` : `Levels open: ${Math.min(reached, LEVELS.length)} of ${LEVELS.length}`, W - 24, yb, `600 ${fz(12)}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fz(11)}px ${SANS}`, C.faint);
   }
 }
 
@@ -2053,34 +2091,34 @@ function drawHowTo() {
   rrPath(cx[active + 1] - 10, 66, (cx[active + 2] || 860) - cx[active + 1] - 4, 160, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 80, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx[i + 1], 80, `800 ${fz(11)}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 104 + i * 22;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${fz(13)}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
-    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 ${fz(13)}px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 240, W - 120, 1);
-  text('POWER-UPS: CATCH THE FALLING CAPSULES', 60, 260, `800 11px ${SANS}`, C.faint);
+  text('POWER-UPS: CATCH THE FALLING CAPSULES', 60, 260, `800 ${fz(11)}px ${SANS}`, C.faint);
   const caps = [['wide', 'Wide paddle'], ['multi', 'Multi-ball'], ['slow', 'Slow ball'], ['sticky', 'Sticky: catch and aim'],
     ['laser', 'Lasers'], ['life', '+1 life (Classic)'], ['shrink', 'Shrink: dodge it!'], ['rush', 'Rush: dodge it!']];
   caps.forEach(([k, label], i) => {
     const x = 82 + (i % 4) * 214, y = 290 + Math.floor(i / 4) * 34;
     drawCapsule(k, x, y, time, 0.85);
-    ctx.textAlign = 'left'; text(label, x + 28, y + 1, `600 13px ${SANS}`, POWERS[k].good ? C.text : '#ffb0b0');
+    ctx.textAlign = 'left'; text(label, x + 28, y + 1, `600 ${fz(13)}px ${SANS}`, POWERS[k].good ? C.text : '#ffb0b0');
   });
   ctx.textAlign = 'left';
-  text(diff === 'easy' ? 'Striped capsules only fall on Normal and Hard.' : 'Grey striped capsules make things harder: let them fall!', 60, 352, `500 12px ${SANS}`, C.dim);
+  text(diff === 'easy' ? 'Striped capsules only fall on Normal and Hard.' : 'Grey striped capsules make things harder: let them fall!', 60, 352, `500 ${fz(12)}px ${SANS}`, C.dim);
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 372, W - 120, 1);
   const col = (title, color, x, lines) => {
-    text(title, x, 392, `800 11px ${SANS}`, color);
-    lines.forEach((s, i) => text(s, x, 414 + i * 20, `500 13px ${SANS}`, C.text));
+    text(title, x, 392, `800 ${fz(11)}px ${SANS}`, color);
+    lines.forEach((s, i) => text(s, x, 414 + i * 20, `500 ${fz(13)}px ${SANS}`, C.text));
   };
   col('CLASSIC', C.title, 60, ['Three lives. Break bricks one after another', 'without touching the paddle for a combo:', 'every 4 in a row adds to the multiplier.']);
   col('RELAX', C.relax, 500, ['A glowing floor sends every missed ball', 'back up. No lives and no score: just', 'smash bricks, level after level.']);
   ctx.textAlign = 'center';
-  text('Where the ball meets the paddle sets its angle: the ends send it wide.', W / 2, 486, `600 13px ${SANS}`, C.warn);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text('Where the ball meets the paddle sets its angle: the ends send it wide.', W / 2, 486, `600 ${fz(13)}px ${SANS}`, C.warn);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${fz(13)}px ${SANS}`, C.dim);
 }
 
 function drawLevels() {
@@ -2097,9 +2135,17 @@ function drawLevels() {
     ctx.globalAlpha = sel ? 1 : 0.5; glowStroke(done ? C.good : open ? C.title : C.faint, sel ? 2 : 1);
     ctx.globalAlpha = open ? 1 : 0.45;
     ctx.textAlign = 'left';
-    text(i < LEVELS.length ? String(i + 1) : '16+', r.x + 9, r.y + 13, `800 12px ${SANS}`, done ? C.good : C.dim);
+    text(i < LEVELS.length ? String(i + 1) : '16+', r.x + 9, r.y + 13, `800 ${fz(12)}px ${SANS}`, done ? C.good : C.dim);
     ctx.textAlign = 'center';
-    text(i < LEVELS.length ? LEVELS[i].name : 'Endless', r.x + r.w / 2, r.y + r.h - 13, `600 11px ${SANS}`, sel ? C.text : C.dim);
+    const name = i < LEVELS.length ? LEVELS[i].name : 'Endless';
+    ctx.font = `600 14px ${SANS}`;
+    const sp = name.lastIndexOf(' '), fits = ctx.measureText(name).width <= r.w - 8;
+    if (!usingTouch()) text(name, r.x + r.w / 2, r.y + r.h - 13, `600 11px ${SANS}`, sel ? C.text : C.dim);
+    else if (fits || sp < 0) text(name, r.x + r.w / 2, r.y + r.h - 13, `600 14px ${SANS}`, sel ? C.text : C.dim);
+    else { // phones: a long name goes on two lines at 14 px, under the picture
+      text(name.slice(0, sp), r.x + r.w / 2, r.y + r.h - 30, `600 14px ${SANS}`, sel ? C.text : C.dim);
+      text(name.slice(sp + 1), r.x + r.w / 2, r.y + r.h - 14, `600 14px ${SANS}`, sel ? C.text : C.dim);
+    }
     if (i === LEVELS.length) glowText('∞', r.x + r.w / 2, r.y + 56, `800 46px ${SANS}`, open ? C.warn : C.faint);
     if (done) text('✓', r.x + r.w - 14, r.y + 13, `800 14px ${SANS}`, C.good);
     else if (!open) { // a little padlock
@@ -2125,9 +2171,9 @@ function drawLevels() {
   }
   text(info, W / 2, 448, `500 14px ${SANS}`, C.dim);
   text(usingTouch() ? 'Tap a level' : Input.device === 'mouse' ? 'Click a level' : usingPad() || Input.pad ? `Arrows choose   ·   ${N.a} play   ·   ${N.b} back` : 'Arrows choose   ·   Enter play   ·   Esc back',
-    W / 2, 474, `500 12px ${SANS}`, C.faint);
+    W / 2, 474, `500 ${fz(12)}px ${SANS}`, C.faint);
   ctx.textAlign = 'right';
-  text(`Difficulty: ${DIFF_LABEL[diff]}`, W - 24, H - 20, `600 12px ${SANS}`, C.faint);
+  text(`Difficulty: ${DIFF_LABEL[diff]}`, W - 24, H - 20, `600 ${fz(12)}px ${SANS}`, C.faint);
 }
 
 function drawPause() {
@@ -2139,7 +2185,7 @@ function drawPause() {
   text(`${run.mode === 'classic' ? 'Classic' : 'Relax'}   ·   level ${run.level}: ${G.name}   ·   ${DIFF_LABEL[diff]}`, W / 2, 172, `500 14px ${SANS}`, C.dim);
   drawMenu(pauseItems(), 232, true, 50);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 438, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 438, `500 ${fz(12)}px ${SANS}`, C.faint);
   if (usingTouch() || Input.device === 'mouse') { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
 }
 
@@ -2168,7 +2214,7 @@ function drawClear() {
   const nx = run.level + 1;
   text(`Next: level ${nx}, ${G.nextName}${nx === ENDLESS ? ' (Endless begins!)' : ''}`, W / 2, 194 + rows.length * 28 + 10, `600 14px ${SANS}`, C.warn);
   drawMenu(clearItems(), 380, stateT > 0.8, 46);
-  if (!classic) text(`The next level starts in ${Math.max(1, Math.ceil(5 - stateT))}…`, W / 2, 458, `500 12px ${SANS}`, C.faint);
+  if (!classic) text(`The next level starts in ${Math.max(1, Math.ceil(5 - stateT))}…`, W / 2, 458, `500 ${fz(12)}px ${SANS}`, C.faint);
   ctx.globalAlpha = 1;
 }
 
@@ -2195,10 +2241,12 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? H - 70 : H - 60, w = ctx.measureText(toast.text).width + 32;
-  rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
+  const w = ctx.measureText(toast.text).width + 32;
+  const y = { play: FY0 + 13, title: H - 80, levels: H - 34, over: H - 24, howto: H - 22 }[state] || H - 40;
+  const x = state === 'howto' ? W - 24 - w / 2 : W / 2;   // play: the strip above the bricks; How to Play: the corner by the footer
+  rrPath(x - w / 2, y - 13, w, 26, 13);
   ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
-  text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);
+  text(toast.text, x, y, `600 14px ${SANS}`, CFG.color.text);
   ctx.globalAlpha = 1;
 }
 

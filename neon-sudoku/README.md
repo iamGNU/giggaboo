@@ -18,10 +18,12 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
   - Every cell with the same number glows.
   - The number pad shows how many of each number are left.
 - **Show conflicts** (on by default) softly marks numbers that clash in a row, column or box. It never says whether a number is "wrong", only when two are the same.
-- **Undo** has no limit and can even take back a restart. **Erase** clears a cell.
+- **Undo** has no limit and can even take back a restart. **Restart puzzle** (on the pause menu) asks you to press it twice. **Erase** clears a cell.
 - **Hint** fills one correct number with a gentle glow. It picks a cell you could work out next (the nearest one to you), and says why.
 - When the last number goes in, a soft ripple of light washes across the board.
-- Your board saves itself, and **Continue** on the title takes you back to it. The number of puzzles you've solved at each difficulty is saved too.
+- If the last number goes in but some numbers clash, a short note beside the board says so (the board itself stays clear to look at).
+- Your board saves itself, and **Continue** on the title takes you back to it. The number of puzzles you've solved at each difficulty is saved too. Both are kept for each player (the name picked on the game list); the settings are shared on the device.
+- If your device asks for less motion, the finishing ripple is softer.
 
 ## Difficulty
 
@@ -43,7 +45,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 | Erase | B / ○ | 0, Backspace or Delete | Erase button |
 | Undo | LT / L2 | U or Z | Undo button |
 | Hint | Y / △ | H | Hint button |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
 On a controller, the chosen number glows on the pad and every cell holding it lights up. Pressing A on a cell that already shows that number takes it out again.

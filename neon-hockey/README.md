@@ -10,7 +10,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 ## Modes
 
-- **Play vs CPU:** you defend the goal on the left and score in the one on the right. Choose your opponent: **Shubu** (an all-rounder), **Tuktuk** (loves to attack), **Aryan** (loves bank shots) or **Comet** (guards the goal). Your wins and losses are saved.
+- **Play vs CPU:** you defend the goal on the left and score in the one on the right. Choose your opponent: **Shubu** (an all-rounder), **Tuktuk** (loves to attack), **Aryan** (loves bank shots) or **Comet** (guards the goal). Your wins and losses are saved for whoever is picked in "Who's playing?" on the game list.
 - **2 Players:** two people on one device, each mallet in its own half. Any mix of controllers, keyboard, mouse and touch works (see below).
 - **Match length:** first to 5, 7 (the default) or 10 goals, or **Free play** with no score limit. In free play, choose End match from the pause menu when you're done.
 
@@ -36,7 +36,7 @@ In 2 players, **Puck speed** (Calm, Normal or Fast) sets how fast the puck can g
 | Action | Controller | Keyboard | Mouse | Touch |
 |---|---|---|---|---|
 | Move your mallet | Left stick (analog) or D-pad | W A S D or the arrow keys | Move the mouse: the mallet follows it | Drag your finger: the mallet follows it, a little ahead so you can see it |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 | Menus | D-pad or stick, A to choose, B to go back | Arrows, Enter, Esc | Click | Tap |
 

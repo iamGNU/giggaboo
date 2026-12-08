@@ -13,7 +13,9 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Classic**: the game ends when none of your three pieces fits anywhere on the board.
 - **Relax**: friendlier pieces, plus 3 **New pieces** swaps per game. A swap replaces your tray with fresh pieces when you're stuck, so you can keep going.
 
-Your best score for each mode is saved, even if you quit a game early.
+Each player (picked under "Who's playing?" on the game list) has their own best score for each mode. A game counts even if you quit it early.
+
+Your game is saved after every move. If you close or reload the page, **Continue** on the title menu picks it up just as you left it. If you start a new game instead, the saved one's score still counts.
 
 ## How it works
 
@@ -33,9 +35,9 @@ Your best score for each mode is saved, even if you quit a game early.
 | Move it | Left stick / D-pad | Arrows / W A S D | Drag it |
 | Place it | A / ✕ | Space or Enter | Let go over the board |
 | Put it back | B / ○ | Esc | Let go off the board |
-| Switch the held piece | LB / RB | Q / E | — |
+| Switch the held piece | LB / RB | Q / E | Press another piece |
 | New pieces (Relax) | Y / △ | R | **New pieces** button |
-| Pause | Start / Options | P or Esc | **II** button, top right |
+| Pause | Start / Options, or R2 | P or Esc | **II** button, top right |
 | Sound on/off | Back / Create | M | **Sound** in the menus |
 
 On a touch screen, the piece floats a little above your finger so you can see where it's going. You can also tap a piece and then tap the board.

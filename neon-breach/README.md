@@ -12,7 +12,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 Each level is a small neon maze. Destroy every enemy to open the **exit portal**, then walk into it.
 
-There are 10 levels. Clearing one unlocks the next, and you can replay any level you've reached from the menu. Your best time for each level is saved.
+There are 10 levels. Clearing one unlocks the next, and you can replay any level you've reached from the menu. The levels you've unlocked and your best time for each level are saved for each player (the name picked under "Who's playing?" on the game list).
 
 | # | Level | What's there |
 |---|---|---|

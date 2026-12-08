@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Link: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -800,7 +822,8 @@ const Input = {
   taps: [],                // presses this frame: { x, y, touch, id }
   fingers: new Map(),      // touch fingers held down: id -> { x, y, trail }
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  // what was used last: 'kb', 'mouse', 'touch' or 'pad'. Phones and tablets start on touch, so the first screen shows tap hints.
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   ls: { x: 0, y: 0, m: 0 },
   draw: false, drawHeld: false, undo: false, hint: false, restart: false, sizePrev: false, sizeNext: false,
   pause: false, mute: false, select: false, back: false,
@@ -812,7 +835,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -936,8 +959,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       const first = state === 'play' ? 0.24 : 0.35, every = state === 'play' ? 0.085 : 0.13;
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
@@ -965,6 +987,7 @@ const Input = {
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingTouch() { return Input.device === 'touch'; }
+const readPx = n => (usingTouch() ? Math.max(14, n) : n);   // text players need to read is at least 14 px on a phone
 function padRect(r, m) { return { x: r.x - m, y: r.y - m, w: r.w + m * 2, h: r.h + m * 2 }; }
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
@@ -995,15 +1018,22 @@ const toast = { text: '', t: 0 };
 let resultInfo = null;
 function showToast(text) { toast.text = text; toast.t = 2.2; }
 
+// Each player (picked on the game list) keeps their own solved puzzles and boards. The player is read
+// once, so switching player in another tab can't make this tab save into someone else's slot.
+// A player's first visit copies the old shared save (from before saves were per player); it's never deleted.
+const PLAYER = zuzuPlayer();
+const myKey = k => KEY + k + '.' + PLAYER;
+if (load(myKey('progress'), null) === null && load(KEY + 'progress', null) !== null) save(myKey('progress'), load(KEY + 'progress', '[]'));
+
 // Progress: for every size, one mark per puzzle. 0 not solved yet, 1 solved, 2 solved without a hint.
 const progress = SIZES.map(() => new Uint8Array(LEVELS));
 try {
-  const p = JSON.parse(load(KEY + 'progress', '[]'));
+  const p = JSON.parse(load(myKey('progress'), '[]'));
   if (Array.isArray(p)) p.forEach((s, si) => {
     if (si < SIZES.length && typeof s === 'string') for (let i = 0; i < LEVELS && i < s.length; i++) progress[si][i] = clamp(Number(s[i]) | 0, 0, 2);
   });
 } catch (e) { /* ignore a broken save */ }
-function saveProgress() { save(KEY + 'progress', JSON.stringify(progress.map(a => Array.from(a).join('')))); }
+function saveProgress() { save(myKey('progress'), JSON.stringify(progress.map(a => Array.from(a).join('')))); }
 function solvedIn(si) { let k = 0; for (const v of progress[si]) if (v) k++; return k; }
 function perfectIn(si) { let k = 0; for (const v of progress[si]) if (v === 2) k++; return k; }
 function totalSolved() { let k = 0; for (let si = 0; si < SIZES.length; si++) k += solvedIn(si); return k; }
@@ -1331,24 +1361,46 @@ function showResult() {
 }
 
 // ------------------------------------------------------------
-// Saving the board in progress, so Play takes you back to it
+// Saving boards in progress: the last few puzzles you worked on each keep their board, so you can
+// hop to another puzzle and come back. The newest one is what Continue on the title opens.
 // ------------------------------------------------------------
-let saved = null;   // { si, lv, any (a path is drawn), data }
+const KEEP_BOARDS = 10;
+let boards = [];    // newest first: { si, lv, any (a path is drawn), data }
+let saved = null;   // the board Continue opens (the puzzle you were on), or null after it's solved
+function checkBoard(d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.p)) return null;
+  const si = d.si | 0, lv = d.lv | 0;
+  if (si !== d.si || lv !== d.lv || si < 0 || si >= SIZES.length || lv < 0 || lv >= LEVELS) return null;
+  return { si, lv, any: d.p.some(p => Array.isArray(p) && p.length), data: d };
+}
+function writeBoards() {
+  save(myKey('boards'), JSON.stringify({ cur: saved ? saved.si * 100 + saved.lv : -1, list: boards.map(b => b.data) }));
+}
+function boardFor(si, lv) { return boards.find(b => b.si === si && b.lv === lv) || null; }
 function saveBoard() {
   if (!B.pz || B.won) return;
   const data = { si: B.si, lv: B.lv, p: B.paths.map(p => (p.length >= 2 ? p : [])), l: B.locked.map(v => (v ? 1 : 0)), h: B.hints };
-  save(KEY + 'board', JSON.stringify(data));
   saved = { si: B.si, lv: B.lv, any: data.p.some(p => p.length), data };
+  // Older boards are only kept if something is drawn on them, so just looking at puzzles doesn't push real work out
+  boards = [saved].concat(boards.filter(b => (b.si !== B.si || b.lv !== B.lv) && (b.any || b.data.h))).slice(0, KEEP_BOARDS);
+  writeBoards();
 }
-function clearSave() { drop(KEY + 'board'); saved = null; }
+// The puzzle on the board is solved: its saved board goes, and Play moves on to the next puzzle
+function clearSave() {
+  boards = boards.filter(b => b.si !== B.si || b.lv !== B.lv);
+  saved = null;
+  writeBoards();
+}
 function readSave() {
-  try {
-    const d = JSON.parse(load(KEY + 'board', 'null'));
-    if (!d || typeof d !== 'object' || !Array.isArray(d.p)) return null;
-    const si = d.si | 0, lv = d.lv | 0;
-    if (si !== d.si || lv !== d.lv || si < 0 || si >= SIZES.length || lv < 0 || lv >= LEVELS) return null;
-    return { si, lv, any: d.p.some(p => Array.isArray(p) && p.length), data: d };
-  } catch (e) { return null; }
+  let d = null;
+  try { d = JSON.parse(load(myKey('boards'), 'null')); } catch (e) { d = null; }
+  if (!d || !Array.isArray(d.list)) {   // nothing saved for this player yet: carry over the old single board, if any
+    let old = null;
+    try { old = checkBoard(JSON.parse(load(KEY + 'board', 'null'))); } catch (e) { old = null; }
+    d = old ? { cur: old.si * 100 + old.lv, list: [old.data] } : { cur: -1, list: [] };
+  }
+  boards = d.list.map(checkBoard).filter(Boolean).slice(0, KEEP_BOARDS);
+  saved = boards.find(b => b.si * 100 + b.lv === d.cur) || null;
 }
 // Puts back a saved board. Every path is checked; anything odd is simply left out.
 function restoreBoard(s) {
@@ -1477,7 +1529,7 @@ function setSize(si) {
 function tryOpen(lv) {
   if (isOpen(sizeIdx, lv)) {
     Sfx.select();
-    openPuzzle(sizeIdx, lv, saved && saved.si === sizeIdx && saved.lv === lv ? saved : null);
+    openPuzzle(sizeIdx, lv, boardFor(sizeIdx, lv));
     return;
   }
   Sfx.nope();
@@ -1534,7 +1586,7 @@ function update(dt) {
       const t = playTarget();
       Gen.want(t.si, t.lv);
       const id = menuInput(titleItems());
-      if (id === 'play') { const s = playTarget(); openPuzzle(s.si, s.lv, saved); }
+      if (id === 'play') { const s = playTarget(); openPuzzle(s.si, s.lv, boardFor(s.si, s.lv)); }
       else if (id === 'levels') enterLevels();
       else if (id === 'howto') setState('howto');
       else if (id === 'games') location.href = '../index.html';
@@ -1561,7 +1613,7 @@ function update(dt) {
     case 'result':
       if (stateT > 0.6) {
         const id = menuInput(resultItems());
-        if (id === 'next') { const nx = nextPuzzle(B.si, B.lv); openPuzzle(nx.si, nx.lv); }
+        if (id === 'next') { const nx = nextPuzzle(B.si, B.lv); openPuzzle(nx.si, nx.lv, boardFor(nx.si, nx.lv)); }
         else if (id === 'levels') enterLevels();
         else if (id === 'menu' || Input.back) toTitle();
       }
@@ -1809,7 +1861,7 @@ function drawWave() {
     ctx.beginPath(); tilePath(c, m, r);
     ctx.fillStyle = TINT_WAVE[B.pz.col[B.owner[c]]]; ctx.fill();
     const fl = 1 - k * 2.4;
-    if (fl > 0) { ctx.globalAlpha = fl * 0.5; ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
+    if (fl > 0) { ctx.globalAlpha = fl * (REDUCE_MOTION ? 0.2 : 0.5); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
   }
 }
 // The keyboard / controller cursor: a soft square (in the colour being drawn)
@@ -1978,7 +2030,7 @@ function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
   const h = 36, x = W / 2 - w / 2, C = CFG.color;
   items.forEach((it, i) => {
     const y = y0 + i * gap, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap });   // the whole row pitch, so a tap between rows still lands
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
@@ -2029,7 +2081,7 @@ function drawTitle() {
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 ${readPx(12)}px ${SANS}`, C.faint);
 
   const yb = H - 22, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
@@ -2103,9 +2155,9 @@ function drawHowTo() {
   heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 97 + i * 21;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${readPx(13)}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
-    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 ${j - 1 === active ? readPx(13) : 13}px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
   });
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 270, W - 120, 1);
   if (!howArt || howArt.rs !== rs) { howArt = buildHowArt(); howArt.rs = rs; }
@@ -2120,7 +2172,7 @@ function drawHowTo() {
   col('STUCK?', 420, 392, ['Draw over a path to cut it back.', 'Undo and Restart are always', 'there. Hint lays one path.']);
   col('NO RUSH', 690, 392, ['No timer and no move limit.', 'Solve one without a hint', 'for a gold star.']);
   ctx.textAlign = 'center';
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${readPx(13)}px ${SANS}`, C.dim);
 }
 
 // The puzzle list
@@ -2196,12 +2248,12 @@ function drawLevels() {
   ctx.textAlign = 'center';
   const lv = lvSel, mark = progress[sizeIdx][lv], S = SIZES[sizeIdx];
   const status = !isOpen(sizeIdx, lv) ? 'Locked: solve the open puzzles to unlock more'
-    : mark === 2 ? '★ Solved without a hint' : mark === 1 ? '✓ Solved' : saved && saved.si === sizeIdx && saved.lv === lv && saved.any ? 'In progress' : 'Not solved yet';
-  text(lvTabs ? `${S.name}: ${S.blurb}` : `Puzzle ${lv + 1}  ·  ${pairsFor(sizeIdx, lv)} pairs  ·  ${status}`, W / 2, 470, `600 15px ${SANS}`, C.text);
+    : mark === 2 ? '★ Solved without a hint' : mark === 1 ? '✓ Solved' : (boardFor(sizeIdx, lv) || {}).any ? 'In progress' : 'Not solved yet';
+  if (toast.t <= 0) text(lvTabs ? `${S.name}: ${S.blurb}` : `Puzzle ${lv + 1}  ·  ${pairsFor(sizeIdx, lv)} pairs  ·  ${status}`, W / 2, 470, `600 15px ${SANS}`, C.text);
   const keys = usingPad() ? `D-pad choose   ·   ${N.a} play   ·   ${N.lb} ${N.rb} board size   ·   ${N.b} back`
     : Input.device === 'kb' ? 'Arrows choose   ·   Enter play   ·   Q E board size   ·   Esc back'
     : usingTouch() ? 'Tap a puzzle to play it   ·   tap a size above to switch' : 'Click a puzzle to play it   ·   click a size above to switch';
-  text(keys, W / 2, 498, `500 12px ${SANS}`, C.faint);
+  text(keys, W / 2, 498, `500 ${readPx(12)}px ${SANS}`, C.faint);
   ctx.textAlign = 'right';
   shadowText(`★ ${perfectIn(sizeIdx)}   ✓ ${solvedIn(sizeIdx)} of ${LEVELS}`, W - 24, H - 18, `600 12px ${MONO}`, C.dim);
 }
@@ -2216,9 +2268,9 @@ function drawPause() {
   const y0 = 180, gap = 44;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
-  if (it.hint) text(it.hint, W / 2, y0 + items.length * gap - 2, `500 13px ${SANS}`, C.dim);
+  if (it.hint) text(it.hint, W / 2, y0 + items.length * gap - 2, `500 ${readPx(13)}px ${SANS}`, C.dim);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, 474, `500 ${readPx(12)}px ${SANS}`, C.faint);
   if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
 }
 
@@ -2237,7 +2289,7 @@ function drawResult() {
     ctx.textAlign = 'right'; text(row[1], W / 2 + 170, y, `800 16px ${MONO}`, C.text);
   });
   ctx.textAlign = 'center';
-  text(r.note, W / 2, 288, `500 13px ${SANS}`, B.perfect ? C.gold : C.dim);
+  text(r.note, W / 2, 288, `500 ${readPx(13)}px ${SANS}`, B.perfect ? C.gold : C.dim);
   drawMenu(items, 334, stateT > 0.6, 46);
   ctx.globalAlpha = 1;
 }
@@ -2247,7 +2299,10 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = H - 60, w = ctx.measureText(toast.text).width + 32;
+  // Kept clear of what's on screen: between the keys line and the credits on the title, below the card on
+  // pause and result, and in place of the status line on the puzzle list
+  const y = state === 'title' ? 473 : state === 'paused' || state === 'result' ? 516 : state === 'levels' ? 470 : H - 60;
+  const w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
   ctx.globalAlpha *= 0.5; glowStroke(CFG.color.title, 1); ctx.globalAlpha = Math.min(1, toast.t * 3);
@@ -2299,7 +2354,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('blur', () => { if (state === 'play') pauseGame(); });
 addEventListener('resize', resize);
 Input.init();
-saved = readSave();
+readSave();
 resize();
 requestAnimationFrame(t => { last = t; frame(t); });
 

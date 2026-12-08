@@ -120,8 +120,8 @@ The full guide is in [CONTRIBUTING.md](CONTRIBUTING.md). Can't code? [Suggest a 
 
 Every game plays by touch. For the best experience, install Giggaboo as an app:
 
-1. Open https://iamgnu.github.io/giggaboo/ in **Chrome**.
-2. Tap **Install Giggaboo as an app** at the top of the page. If the button isn't there, use Chrome's **⋮** menu → **Install app** (or **Add to Home screen**).
+1. Open https://iamgnu.github.io/giggaboo/ in your browser: Chrome, Samsung Internet, Edge, Firefox or Opera.
+2. Tap **Install Giggaboo as an app** at the top of the page. Where the browser has its own install prompt, the button opens it. Otherwise it shows the steps for your browser (in Chrome, for example, the **⋮** menu → **Install app**).
 
 The app gets its own icon (the Giggaboo cub) on the home screen, opens full screen and sideways, and keeps working offline, because every game is saved on the phone. You can also just play in the browser; turn the phone sideways for a bigger view. Bluetooth controllers work too: pair the controller with the phone, then press any button in a game.
 
@@ -129,7 +129,7 @@ The app gets its own icon (the Giggaboo cub) on the home screen, opens full scre
 
 Every game plays by touch on iPhone and iPad too. For the best experience, add Giggaboo to your Home Screen:
 
-1. Open https://iamgnu.github.io/giggaboo/ in **Safari**.
+1. Open https://iamgnu.github.io/giggaboo/ in **Safari** (or Chrome, Edge or Firefox).
 2. Tap the **Share** button (the square with an arrow), then **Add to Home Screen**. The **Add Giggaboo to your Home Screen** button at the top of the game list shows you how.
 
 From the Home Screen, Giggaboo opens without the browser bars and keeps working offline. A few things work differently from Android:
@@ -138,6 +138,10 @@ From the Home Screen, Giggaboo opens without the browser bars and keeps working 
 - **Sound** follows the ring/silent switch. If the phone is on silent, the games play quietly.
 - **Scores** saved in Safari and in the Home Screen app are kept separately. Safari can clear a site's saved data after a few days without a visit, so the Home Screen app is the safer place for the family leaderboard.
 - **Controllers:** pair an Xbox, PlayStation or other Bluetooth game controller in **Settings → Bluetooth**, then press any button in a game.
+
+## On a computer
+
+The **Install Giggaboo as an app** button is there on computers too. In Chrome and Edge it opens the browser's install prompt, and on a Mac, Safari adds Giggaboo to the Dock. The app opens in its own window and works offline. Firefox on a computer can't install sites as apps, so the button suggests a bookmark there; every game still plays in the browser.
 
 ## Controllers
 

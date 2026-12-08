@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Sort: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -397,7 +419,8 @@ const Input = {
   // One pointer (mouse, pen or finger) in world coordinates
   mouse: { x: W / 2, y: H / 2, clicked: false, released: false, moved: false, down: false, id: null, type: 'mouse' },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',     // 'kb', 'pad', 'mouse' or 'touch': whatever was used last
+  // 'kb', 'pad', 'mouse' or 'touch': whatever was used last. Phones and tablets start on 'touch', so the first screen shows tap hints.
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   ls: { x: 0, y: 0, m: 0 },
   act: false, pause: false, mute: false, select: false, back: false,
   hint: false, undo: false, extra: false, restart: false, pick: -1,
@@ -409,7 +432,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -513,8 +536,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -556,9 +578,21 @@ function shortId(id) {
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
 let pausedFrom = 'play';
-let level = Math.max(1, parseInt(load('neonSort.level', '1'), 10) || 1);          // the level Continue starts
-let bestLevel = Math.max(level, parseInt(load('neonSort.best', '1'), 10) || 1);   // highest level reached
-let solvedCount = Math.max(0, parseInt(load('neonSort.solved', '0'), 10) || 0);  // levels solved, all time
+// Progress belongs to the player picked on the game list (read once, so a switch in another tab can't move
+// a game into someone else's slot). Settings (symbols, sound) stay with the device.
+// A player's first visit copies the old device-wide progress once, so nobody loses a level.
+const PLAYER = zuzuPlayer();
+function loadP(key, def) {
+  const mine = load(key + '.' + PLAYER, null);
+  if (mine !== null) return mine;
+  const old = load(key, null);
+  if (old !== null) save(key + '.' + PLAYER, old);
+  return old !== null ? old : def;
+}
+function saveP(key, v) { save(key + '.' + PLAYER, v); }
+let level = Math.max(1, parseInt(loadP('neonSort.level', '1'), 10) || 1);          // the level Continue starts
+let bestLevel = Math.max(level, parseInt(loadP('neonSort.best', '1'), 10) || 1);   // highest level reached
+let solvedCount = Math.max(0, parseInt(loadP('neonSort.solved', '0'), 10) || 0);  // levels solved, all time
 let symbolsOn = load('neonSort.symbols', '1') !== '0';
 Sfx.muted = load('neonSort.muted', '0') === '1';
 let confirmRestart = false;
@@ -571,7 +605,7 @@ const menuRects = [];
 function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
 function pauseGame() { pausedFrom = state; setState('paused'); G.drag = null; Sfx.blip(); }
 function resumeGame() { state = pausedFrom; Sfx.blip(); }
-function toTitle() { clearFx(); G.job = null; setState('title'); }
+function toTitle() { clearFx(); G.job = null; G.check = null; setState('title'); }
 function toggleSound() {
   Sfx.toggle();
   save('neonSort.muted', Sfx.muted ? 1 : 0);
@@ -828,12 +862,18 @@ const HINT_BTN = { x: W - 116, y: 196, w: 102, h: 64 };
 const EXTRA_BTN = { x: W - 116, y: 274, w: 102, h: 64 };
 const SOUND_BTN = { x: W - 112, y: 14, w: 44, h: 44 };
 const PAUSE_BTN = { x: W - 60, y: 14, w: 44, h: 44 };
+// Their tap areas: 56 world px each, side by side and clear of every tube column, so a near miss still
+// lands on the button. On touch the buttons are drawn bigger to fill them.
+const SOUND_HIT = { x: W - 120, y: 8, w: 56, h: 56 };
+const PAUSE_HIT = { x: W - 64, y: 8, w: 56, h: 56 };
+const hudRect = (r, hit) => (Input.device === 'touch' ? { x: hit.x + 2, y: hit.y + 2, w: hit.w - 4, h: hit.h - 4 } : r);
 
 const G = {
   level: 1, colours: 3, tubes: [], start: [], extra: false, history: [], moves: 0, hints: 0, undos: 0,
   sel: -1, cursor: 0, holdX: 0, holdY: 0, drag: null, tapAgain: false,
   flights: [], pending: [], shake: [], glow: [], squash: [],
   hint: null, hintExtra: false, job: null, plan: null, planKey: '',
+  check: null, stuck: false, stuckShown: false,
   won: false, winT: 0, solvedPending: false, winInfo: null, introT: 0,
   banner: '', bannerSub: '', bannerColor: '#fff', bannerT: 0, bannerMax: 1,
 };
@@ -855,12 +895,44 @@ function startLevel(n) {
     history: [], moves: 0, hints: 0, undos: 0,
     sel: -1, cursor: 0, drag: null, tapAgain: false, flights: [],
     hint: null, hintExtra: false, job: null, plan: L.path ? L.path.map(m => m.slice()) : null, planKey: '',
+    check: null, stuck: false, stuckShown: false,
     won: false, winT: 0, solvedPending: false, winInfo: null, introT: 0, bannerT: 0,
   });
   G.planKey = tubesKey(G.tubes);
+  const kept = loadBoard(n, L.tubes);   // this player's board from last time, just as they left it
+  if (kept) {
+    Object.assign(G, { tubes: kept.tubes, extra: kept.extra, moves: kept.moves, hints: kept.hints, undos: kept.undos, history: kept.history });
+    showToast('Picked up where you left off');
+  }
   relayout(false);
   resetTubeFx();
   setState('play');
+  if (kept) startCheck();
+}
+
+// ---------- The board in progress is kept for each player, so Continue picks up exactly where they left off ----------
+// It is written '' when there's nothing to keep (a level solved, or Restart from level 1), never removed.
+const BOARD_KEY = 'neonSort.board';
+const tubesOut = ts => ts.map(tubeStr);
+const tubesIn = a => a.map(t => Array.from(t, ch => ch.charCodeAt(0) - 97));
+function saveBoard() {
+  if (G.won || isSolved(G.tubes)) return;
+  const hist = G.history.slice(-300).map(h => [h.moves, tubesOut(h.tubes)]);
+  saveP(BOARD_KEY, JSON.stringify({ level: G.level, extra: G.extra, moves: G.moves, hints: G.hints, undos: G.undos, tubes: tubesOut(G.tubes), hist }));
+}
+function clearBoard() { saveP(BOARD_KEY, ''); }
+// The saved board for level n, only if it is a sound one: the same balls as the level's deal, in tubes that fit
+function loadBoard(n, start) {
+  let b = null;
+  try { b = JSON.parse(load(BOARD_KEY + '.' + PLAYER, '') || 'null'); } catch (e) { b = null; }
+  if (!b || b.level !== n || !Array.isArray(b.tubes)) return null;
+  const count = start.length + (b.extra ? 1 : 0), balls = tubesOut(start).join('').split('').sort().join('');
+  const fits = ts => Array.isArray(ts) && ts.length <= count && ts.every(t => typeof t === 'string' && t.length <= CAP && /^[a-l]*$/.test(t))
+    && ts.join('').split('').sort().join('') === balls;
+  if (b.tubes.length !== count || !fits(b.tubes) || isSolved(tubesIn(b.tubes))) return null;
+  const hist = Array.isArray(b.hist) && b.hist.every(h => Array.isArray(h) && fits(h[1])) ? b.hist : [];
+  return { extra: !!b.extra, moves: Math.max(0, +b.moves || 0), hints: Math.max(0, +b.hints || 0), undos: Math.max(0, +b.undos || 0),
+    tubes: tubesIn(b.tubes), history: hist.map(h => ({ moves: Math.max(0, +h[0] || 0), tubes: tubesIn(h[1]) })) };
 }
 
 function banner(title, sub, color, t = 2.6) {
@@ -955,15 +1027,20 @@ function doMove(a, b, fx, fy) {
   if (isComplete(T[b]) && last) { last.after = 'complete'; last.sortedBefore = sortedBefore; }
   G.moves++;
   dropHeld();
-  G.hint = null; G.hintExtra = false;
+  G.hint = null; G.hintExtra = false; G.stuck = false;
   // Keep the hint plan if the player followed it
   if (G.plan && G.plan.length && G.planKey === keyBefore && G.plan[0][0] === a && G.plan[0][1] === b) {
     G.plan.shift(); G.planKey = tubesKey(T);
   } else G.plan = null;
   Sfx.glide();
   if (isSolved(T)) G.solvedPending = true;
-  else if (!legalMoves(T).length) {
-    banner('No moves left', G.extra ? 'Undo a few moves, or restart the level' : 'Add the extra tube, or Undo a few moves', CFG.color.warn, 3.2);
+  else {
+    if (!legalMoves(T).length) {
+      banner('No moves left', G.extra ? 'Undo a few moves, or restart the level' : 'Add the extra tube, or Undo a few moves', CFG.color.warn, 3.2);
+      G.stuckShown = true;
+    }
+    startCheck();
+    saveBoard();
   }
   return k;
 }
@@ -975,7 +1052,9 @@ function undo() {
   const s = G.history.pop(), ts = cloneTubes(s.tubes);
   while (ts.length < G.tubes.length) ts.push([]);   // the extra tube stays (empty) once added
   G.tubes = ts; G.moves = s.moves; G.undos++;
-  G.hint = null; G.hintExtra = false; G.plan = null; G.job = null; G.bannerT = 0;
+  G.hint = null; G.hintExtra = false; G.plan = null; G.job = null; G.bannerT = 0; G.stuck = false;
+  startCheck();
+  saveBoard();
   Sfx.undo();
   return true;
 }
@@ -989,6 +1068,8 @@ function restartLevel() {
   if (G.extra) ts.push([]);
   G.tubes = ts; G.moves = 0;
   G.hint = null; G.hintExtra = false; G.plan = null; G.job = null; G.bannerT = 0;
+  G.check = null; G.stuck = false; G.stuckShown = false;   // every deal can be solved
+  saveBoard();
   for (let i = 0; i < G.glow.length; i++) G.glow[i] = 0.6;
   showToast('Level restarted · Undo brings your moves back');
   Sfx.restart();
@@ -1004,7 +1085,9 @@ function addExtraTube() {
   for (const k of ['pending', 'shake', 'squash']) G[k].push(0);
   G.glow.push(1);
   relayout(true);
-  G.hint = null; G.hintExtra = false; G.plan = null; G.job = null; G.bannerT = 0;
+  G.hint = null; G.hintExtra = false; G.plan = null; G.job = null; G.bannerT = 0; G.stuck = false;
+  startCheck();
+  saveBoard();
   showToast('Extra tube added');
   Sfx.extra();
   return true;
@@ -1031,14 +1114,40 @@ function runHintJob() {
   G.job = null;
   if (r.path && r.path.length) {
     if (!J.extra) { G.plan = r.path; G.planKey = J.key; showHint(r.path[0]); }
-    else { G.hintExtra = true; G.hints++; Sfx.hint(); banner('Try the extra tube', 'With one more tube there is a way through', CFG.color.accent); }
+    else { G.hintExtra = true; G.stuck = G.stuckShown = true; G.hints++; Sfx.hint(); banner('Try the extra tube', 'With one more tube there is a way through', CFG.color.accent); }
   } else if (!J.extra && !G.extra) {
     const ts = cloneTubes(G.tubes); ts.push([]);
     G.job = { solver: new Solver(ts, CFG.budget.hint), key: J.key, extra: true };
   } else {
     Sfx.nope();
+    G.stuck = G.stuckShown = true;
     banner('A little tangled', 'Undo a few moves, or restart the level', CFG.color.warn, 3.2);
   }
+}
+
+// ---------- After every change, a quiet check: can the board still be finished? ----------
+// A dead end is pointed out without the player having to ask (it never counts as a hint). The banner shows once
+// per dead end; Undo (or + Tube, when the extra tube would get through) keeps pulsing until the board is fine again.
+function startCheck() { G.check = { solver: new Solver(G.tubes, CFG.budget.hint), key: tubesKey(G.tubes), extra: false }; }
+function runCheckJob() {
+  const J = G.check;
+  if (!J || G.job || G.won) return;   // a hint search goes first
+  if (J.key !== tubesKey(G.tubes)) { G.check = null; return; }   // the board changed: a new check is on its way
+  if (!stepTimed(J.solver)) return;
+  const r = J.solver.result;
+  G.check = null;
+  if (!J.extra) {
+    if (r.path) { G.stuck = G.stuckShown = false; G.plan = r.path; G.planKey = J.key; return; }   // fine: and a Hint is ready at once
+    if (r.fail !== 'exhausted') return;   // the search ran out of budget: not sure, so say nothing
+    if (!G.extra) { const ts = cloneTubes(G.tubes); ts.push([]); G.check = { solver: new Solver(ts, CFG.budget.hint), key: J.key, extra: true }; return; }
+  }
+  const extraHelps = J.extra && !!r.path;
+  G.stuck = true; G.hintExtra = extraHelps;
+  if (G.stuckShown) return;
+  G.stuckShown = true;
+  Sfx.hint();
+  if (extraHelps) banner('Try the extra tube', 'With one more tube there is a way through', CFG.color.accent);
+  else banner('A little tangled', 'Undo a few moves, or restart the level', CFG.color.warn, 3.2);
 }
 function showHint(mv) {
   G.hint = [mv[0], mv[1]];
@@ -1048,11 +1157,12 @@ function showHint(mv) {
 }
 
 function startWin() {
-  G.won = true; G.winT = 0; dropHeld(); G.hint = null; G.job = null;
+  G.won = true; G.winT = 0; dropHeld(); G.hint = null; G.job = null; G.check = null; G.stuck = false;
   level = G.level + 1;
   bestLevel = Math.max(bestLevel, level);
   solvedCount++;
-  save('neonSort.level', level); save('neonSort.best', bestLevel); save('neonSort.solved', solvedCount);
+  saveP('neonSort.level', level); saveP('neonSort.best', bestLevel); saveP('neonSort.solved', solvedCount);
+  clearBoard();
   zuzuScore(1);   // family leaderboard: one more puzzle solved
   G.winInfo = { level: G.level, moves: G.moves, hints: G.hints, word: WIN_WORDS[(G.level - 1) % WIN_WORDS.length] };
   nextJob = new LevelJob(level);
@@ -1074,8 +1184,8 @@ function actOn(i) {
 
 function playInput() {
   const I = Input, m = I.mouse;
-  if (m.clicked && inRect(m, PAUSE_BTN)) { pauseGame(); return; }
-  if (m.clicked && inRect(m, SOUND_BTN)) { toggleSound(); return; }
+  if (m.clicked && inRect(m, PAUSE_HIT)) { pauseGame(); return; }
+  if (m.clicked && inRect(m, SOUND_HIT)) { toggleSound(); return; }
   if (G.won) return;
   if (I.undo || (m.clicked && inRect(m, UNDO_BTN))) { undo(); return; }
   if (I.restart || (m.clicked && inRect(m, RESTART_BTN))) { restartLevel(); return; }
@@ -1148,6 +1258,7 @@ function updatePlay(dt) {
   }
   stepFlights(dt);
   runHintJob();
+  runCheckJob();
   for (let i = 0; i < G.tubes.length; i++) {
     if (G.shake[i] > 0) G.shake[i] = Math.max(0, G.shake[i] - dt * 3);
     if (G.glow[i] > 0) G.glow[i] = Math.max(0, G.glow[i] - dt * 0.8);
@@ -1289,7 +1400,7 @@ function update(dt) {
       if (id === 'continue') startLevel(level);
       else if (id === 'restart1') {
         if (level <= 1 || confirmRestart) {
-          confirmRestart = false; level = 1; save('neonSort.level', 1); startLevel(1);
+          confirmRestart = false; level = 1; saveP('neonSort.level', 1); clearBoard(); startLevel(1);
         } else confirmRestart = true;
       } else if (id === 'howto') setState('howto');
       else if (id === 'games') location.href = '../index.html';
@@ -1333,6 +1444,7 @@ function glowStroke(color, w) {
   ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
 }
 function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+const tpx = px => (Input.device === 'touch' ? Math.max(14, px) : px);   // small labels grow to 14 px on phones and tablets
 function glowText(s, x, y, font, color) {
   const a = ctx.globalAlpha;
   ctx.font = font; ctx.lineJoin = 'round';
@@ -1375,7 +1487,7 @@ function renderTubes() {
   for (let i = 0; i < n; i++) {
     const vt = V.tubes[i], T = G.tubes[i];
     const intro = clamp((G.introT - i * 0.035) / 0.45, 0, 1), dy = (1 - ease(intro)) * 26;
-    const x = vt.x + (G.shake[i] > 0 ? Math.sin(time * 42) * 5 * G.shake[i] : 0), top = vt.top + dy;
+    const x = vt.x + (G.shake[i] > 0 && !REDUCE_MOTION ? Math.sin(time * 42) * 5 * G.shake[i] : 0), top = vt.top + dy;
     ctx.globalAlpha = vt.a * (0.25 + 0.75 * intro);
     // glass
     tubeShape(x, top, V.tubeW, V.tubeH, 0); ctx.closePath();
@@ -1394,6 +1506,7 @@ function renderTubes() {
     if (holding && canMove(G.tubes, G.sel, i)) { col = C.good; a = 0.7 + 0.2 * Math.sin(time * 5); w = 2.4; }
     if (hintOn && (G.hint[0] === i || G.hint[1] === i)) { col = C.warn; a = 0.75 + 0.25 * Math.sin(time * 4); w = 2.6; }
     if (i === hover) { a = Math.max(a, 0.9); w = Math.max(w, 2.4); }
+    if (REDUCE_MOTION && G.shake[i] > 0) { col = C.title; a = Math.max(a, 0.5 + 0.5 * G.shake[i]); w = 2.6; }   // "not there" without the wobble
     ctx.globalAlpha *= clamp(a, 0, 1);
     tubeShape(x, top, V.tubeW, V.tubeH, 5);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -1481,8 +1594,9 @@ function drawFx() {
   ctx.globalCompositeOperation = 'source-over';
 }
 
-function drawButton(r, icon) {
-  const hover = Input.device === 'mouse' && inRect(Input.mouse, r);
+function drawButton(r, icon, hit) {
+  const hover = Input.device === 'mouse' && inRect(Input.mouse, hit);
+  r = hudRect(r, hit);
   rrPath(r.x, r.y, r.w, r.h, 12);
   ctx.fillStyle = hover ? 'rgba(143,216,255,0.16)' : 'rgba(20,26,52,0.6)'; ctx.fill();
   ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.accent, 1.2); ctx.globalAlpha = 1;
@@ -1563,22 +1677,22 @@ function drawHUD() {
   const C = CFG.color, LX = 65, RX = W - 65, NN = padNames(), dev = Input.device;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   // Left: level, then Undo and Restart
-  text('LEVEL', LX, 40, `800 12px ${SANS}`, C.faint);
+  text('LEVEL', LX, 40, `800 ${tpx(12)}px ${SANS}`, C.faint);
   glowText(String(G.level), LX, 78, `800 40px ${SANS}`, C.title);
   text(`${G.colours} colours`, LX, 114, `600 14px ${SANS}`, C.dim);
-  text('MOVES', LX, 146, `800 12px ${SANS}`, C.faint);
+  text('MOVES', LX, 146, `800 ${tpx(12)}px ${SANS}`, C.faint);
   text(String(G.moves), LX, 170, `700 20px ${MONO}`, C.text);
   const badge = (pad, kb) => (dev === 'pad' ? pad : dev === 'kb' ? kb : '');
-  drawPanelButton(UNDO_BTN, 'undo', 'Undo', badge(NN.lb, 'U'), { dim: !G.history.length });
+  drawPanelButton(UNDO_BTN, 'undo', 'Undo', badge(NN.lb, 'U'), { dim: !G.history.length, pulse: G.stuck && !G.hintExtra && G.history.length > 0 });
   drawPanelButton(RESTART_BTN, 'restart', 'Restart', badge('', 'R'), { dim: !G.history.length });
   // Right: sound and pause, then Hint and Extra tube
-  drawButton(SOUND_BTN, 'sound');
-  drawButton(PAUSE_BTN, 'pause');
-  text('SORTED', RX, 146, `800 12px ${SANS}`, C.faint);
+  drawButton(SOUND_BTN, 'sound', SOUND_HIT);
+  drawButton(PAUSE_BTN, 'pause', PAUSE_HIT);
+  text('SORTED', RX, 146, `800 ${tpx(12)}px ${SANS}`, C.faint);
   text(`${countComplete(G.tubes)} / ${G.colours}`, RX, 170, `700 20px ${MONO}`, C.text);
   drawPanelButton(HINT_BTN, 'hint', G.job ? 'Thinking…' : 'Hint', badge(NN.y, 'H'), { pulse: !!G.job });
   drawPanelButton(EXTRA_BTN, 'tube', G.extra ? 'Used' : '+ Tube', badge(NN.x, 'X'), { dim: G.extra, pulse: G.hintExtra && !G.extra });
-  text(G.extra ? 'extra tube used' : '1 extra tube', RX, EXTRA_BTN.y + EXTRA_BTN.h + 16, `500 13px ${SANS}`, C.faint);
+  text(G.extra ? 'extra tube used' : '1 extra tube', RX, EXTRA_BTN.y + EXTRA_BTN.h + 16, `500 ${tpx(13)}px ${SANS}`, C.faint);
   // Top centre: what to do next
   if (!G.won) { // (it fades out while a toast is shown in the same spot)
     ctx.globalAlpha = toast.t > 0 ? 1 - Math.min(1, toast.t * 3) : 1;
@@ -1618,7 +1732,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 330, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap });   // the tap area covers the whole row pitch
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(255,159,176,0.10)'; ctx.fill();
@@ -1663,20 +1777,22 @@ function drawTitle() {
   const keys = Input.device === 'touch' ? 'Tap to choose'
     : Input.device === 'mouse' ? 'Click to choose'
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${NN.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
-  text(keys, W / 2, y0 + items.length * gap + 28, `500 13px ${SANS}`, CFG.color.faint);
+  text(keys, W / 2, y0 + items.length * gap + 28, `500 ${tpx(13)}px ${SANS}`, CFG.color.faint);
 
-  const yb = H - 26, pad = Input.pad;
-  ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
+  // On touch the controller line and the record move up beside "Made with ♥", at 14 px, so the bottom line
+  // keeps only the credits and nothing overlaps.
+  const yb = H - 26, pad = Input.pad, yr = Input.device === 'touch' ? yb - 19 : yb;
+  ctx.beginPath(); ctx.arc(30, yr, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
   ctx.textAlign = 'left';
   text(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : 'Connect a controller, press any button',
-    42, yb, `600 12px ${SANS}`, CFG.color.dim);
+    42, yr, `600 ${tpx(12)}px ${SANS}`, CFG.color.dim);
   ctx.textAlign = 'center';
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
-  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
+  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 ${tpx(12)}px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  text(`Highest level ${bestLevel}  ·  ${solvedCount} solved`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
+  text(`Highest level ${bestLevel}  ·  ${solvedCount} solved`, W - 24, yr, `600 ${tpx(12)}px ${MONO}`, CFG.color.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 12px ${SANS}`, CFG.color.faint);
+    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${tpx(12)}px ${SANS}`, CFG.color.faint);
   }
 }
 
@@ -1700,9 +1816,9 @@ function drawHowTo() {
   ];
   const cx = [222, 244, 436, 626];
   ctx.textAlign = 'left';
-  text('CONTROLLER', cx[1], 72, `800 12px ${SANS}`, C.faint);
-  text('KEYBOARD', cx[2], 72, `800 12px ${SANS}`, C.faint);
-  text('MOUSE / TOUCH', cx[3], 72, `800 12px ${SANS}`, C.faint);
+  text('CONTROLLER', cx[1], 72, `800 ${tpx(12)}px ${SANS}`, C.faint);
+  text('KEYBOARD', cx[2], 72, `800 ${tpx(12)}px ${SANS}`, C.faint);
+  text('MOUSE / TOUCH', cx[3], 72, `800 ${tpx(12)}px ${SANS}`, C.faint);
   rows.forEach((r, i) => {
     const y = 96 + i * 22;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 15px ${SANS}`, C.dim);
@@ -1711,7 +1827,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 300, W - 120, 1);
   const col = (title, x, lines) => {
-    text(title, x, 322, `800 12px ${SANS}`, C.faint);
+    text(title, x, 322, `800 ${tpx(12)}px ${SANS}`, C.faint);
     lines.forEach((s, i) => text(s, x, 348 + i * 22, `500 15px ${SANS}`, C.text));
   };
   col('SORTING', 60, [
@@ -1730,7 +1846,7 @@ function drawHowTo() {
     'Restart goes back to the start',
     '(Undo brings your moves back).',
   ]);
-  text('SYMBOLS', 690, 322, `800 12px ${SANS}`, C.faint);
+  text('SYMBOLS', 690, 322, `800 ${tpx(12)}px ${SANS}`, C.faint);
   for (let i = 0; i < 6; i++) drawBall(i, 704 + i * 36, 356, 15);
   for (let i = 6; i < 12; i++) drawBall(i, 704 + (i - 6) * 36, 394, 15);
   ['Each colour has its own', 'symbol. Turn them off with', 'Symbols on the menu.']
@@ -1756,7 +1872,7 @@ function drawPause() {
   drawMenu(pauseItems(), 212, true, 48);
   const NN = padNames();
   text(usingPad() ? `${NN.start}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : 'Esc: resume   ·   M: sound',
-    W / 2, 446, `500 13px ${SANS}`, CFG.color.faint);
+    W / 2, 446, `500 ${tpx(13)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawWin() {
@@ -1772,20 +1888,32 @@ function drawWin() {
   text(`Sorted in ${r.moves} moves  ·  ${hints}`, W / 2, 228, `500 15px ${SANS}`, C.dim);
   drawMenu(winItems(), 296, stateT > 0.6);
   const NN = padNames();
-  text(usingPad() ? `${NN.a}: choose` : Input.device === 'touch' ? 'Tap an option' : 'Enter or click: choose', W / 2, 404, `500 13px ${SANS}`, C.faint);
+  text(usingPad() ? `${NN.a}: choose` : Input.device === 'touch' ? 'Tap an option' : 'Enter or click: choose', W / 2, 404, `500 ${tpx(13)}px ${SANS}`, C.faint);
   ctx.globalAlpha = 1;
 }
 
+// Where the page's own message (top centre, outside the canvas) ends, in world px; 0 when it isn't showing
+function pageToastBottom() {
+  const el = document.getElementById('zuzu-toast');
+  if (!el || el.style.opacity !== '1') return 0;
+  const r = el.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+  return c.height ? (r.bottom - c.top) * H / c.height : 0;
+}
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 15px ${SANS}`;
-  const y = state === 'play' ? 24 : H - 52, w = ctx.measureText(toast.text).width + 32;  // in play it covers the top hint line
-  rrPath(W / 2 - w / 2, y - 15, w, 30, 15);
+  // Always in free space: at the top in play (over the hint line), top left on the title (clear of the logo,
+  // the menu and the credits), under the card when paused, low on How to Play and the win card.
+  // The page's own message at the top ("Playing as …", a new best) keeps its spot: then this one goes just below it.
+  const w = ctx.measureText(toast.text).width + 32, x = state === 'title' ? 24 + w / 2 : W / 2;
+  let y = state === 'howto' || state === 'win' ? H - 52 : state === 'paused' ? H - 30 : 24;
+  if (y === 24) y = Math.max(y, pageToastBottom() + 21);
+  rrPath(x - w / 2, y - 15, w, 30, 15);
   ctx.fillStyle = 'rgba(10,14,32,0.96)'; ctx.fill();
   ctx.globalAlpha *= 0.5; glowStroke(CFG.color.accent, 1); ctx.globalAlpha = Math.min(1, toast.t * 3);
-  text(toast.text, W / 2, y, `600 15px ${SANS}`, CFG.color.text);
+  text(toast.text, x, y, `600 15px ${SANS}`, CFG.color.text);
   ctx.globalAlpha = 1;
 }
 

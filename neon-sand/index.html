@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Sand: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -939,7 +961,7 @@ const Input = {
   taps: [],                // presses on the screen this frame (menus and the pause screen's buttons)
   ptrs: new Map(),         // the mouse ('m') and every finger: { x, y, lx, ly, isNew, up, mode, erase }
   pad: null, padIndex: null, prev: [], guard: [], stickDir: 0, stickHold: 0, wheel: 0,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   ls: { x: 0, y: 0, m: 0 }, rsk: { x: 0, y: 0, m: 0 },
   moveX: 0, moveY: 0, fineX: 0, fineY: 0, slow: false, pourHeld: false, pourPress: false, eraseHeld: false,
   pause: false, mute: false, select: false, back: false,
@@ -952,7 +974,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -1100,8 +1122,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -1128,6 +1149,8 @@ const Input = {
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingTouch() { return Input.device === 'touch'; }
+// Text a player needs to read is at least 14 px on a phone
+const tpx = n => (usingTouch() ? Math.max(14, n) : n);
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -1149,7 +1172,20 @@ let howtoFrom = 'title', scenesFrom = 'title';
 const ask = { kind: 'clear', scene: 0, from: 'play' };
 let elem = clamp(Number(load(KEY + 'elem', 0)) | 0, 0, ELEMS.length - 1);
 let size = clamp(Number(load(KEY + 'brush', 1)) | 0, 0, BRUSH.length - 1);
-let grown = Math.max(0, Number(load(KEY + 'flowers', 0)) | 0);   // flowers grown on this device, already on the leaderboard
+// What a player earns (flowers grown) is kept per player, picked on the game list; settings stay shared.
+// The player is read once, so switching in another tab never saves into someone else's slot.
+const PLAYER = zuzuPlayer();
+// A player's first visit copies the old shared save, so nobody loses progress (the old key stays)
+function loadMine(key, def) {
+  const v = load(key + '.' + PLAYER, null);
+  if (v !== null) return v;
+  const old = load(key, null);
+  if (old === null) return def;
+  save(key + '.' + PLAYER, old);
+  return old;
+}
+function saveMine(key, v) { save(key + '.' + PLAYER, v); }
+let grown = Math.max(0, Number(loadMine(KEY + 'flowers', 0)) | 0);   // flowers this player has grown, already on the leaderboard
 let boardFlowers = 0;     // flowers grown since then, not yet added to the leaderboard
 let holdGuard = false;    // a pour button still held from a menu doesn't pour until it's let go
 const toast = { text: '', t: 0 };
@@ -1167,7 +1203,7 @@ function saveTotal() {
   if (boardFlowers <= 0) return;
   const n = boardFlowers;
   boardFlowers = 0;
-  grown += n; save(KEY + 'flowers', grown);
+  grown += n; saveMine(KEY + 'flowers', grown);
   zuzuScore(n);
 }
 function bloomed(S, x, y, css) {
@@ -1319,12 +1355,12 @@ function pauseItems() {
     { id: 'resume', label: 'Keep playing' },
     { id: 'clear', label: 'Clear the jar' },
     { id: 'scenes', label: 'Scenes' },
-    { id: 'brush', label: 'Brush', value: BRUSH_LABEL[size], cycle: d => setSize(size + d, true) },
-    { id: 'grav', label: 'Gravity', value: sim.grav > 0 ? 'Down' : 'Up', cycle: () => flipGravity() },
+    usingTouch() ? null : { id: 'brush', label: 'Brush', value: BRUSH_LABEL[size], cycle: d => setSize(size + d, true) },   // on a phone these two
+    usingTouch() ? null : { id: 'grav', label: 'Gravity', value: sim.grav > 0 ? 'Down' : 'Up', cycle: () => flipGravity() }, // stay on the bar
     { id: 'howto', label: 'How to Play' },
     soundItem(),
     { id: 'quit', label: 'Quit to menu' },
-  ];
+  ].filter(Boolean);
 }
 function confirmItems() {
   return ask.kind === 'clear'
@@ -1816,7 +1852,7 @@ function drawMenu(items, y0, enabled = true, gap = 50, w = 360) {
   const h = 36, x = W / 2 - w / 2, C = CFG.color;
   items.forEach((it, i) => {
     const y = y0 + i * gap, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - Math.max(gap, h) / 2, w, h: Math.max(gap, h) }); // the tap area covers the full row, no gaps
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = hexA(C.title, 0.13); ctx.fill();
@@ -1864,7 +1900,7 @@ function drawTitle() {
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 ${tpx(12)}px ${SANS}`, C.faint);
 
   const yb = H - 22, n = navigator.getGamepads ? (Input.pad ? 1 : 0) : 0;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
@@ -1875,9 +1911,9 @@ function drawTitle() {
   drawCreditsLink(shadowText, yb, `500 12px ${SANS}`, C.dim);
   shadowText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  shadowText(`Flowers grown: ${grown + boardFlowers}`, W - 24, yb, `600 12px ${MONO}`, C.dim);
+  shadowText(`Flowers grown: ${grown + boardFlowers}`, W - 24, yb, `600 ${tpx(12)}px ${MONO}`, C.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 11px ${SANS}`, C.faint);
+    shadowText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${tpx(11)}px ${SANS}`, C.faint);
   }
 }
 
@@ -1901,7 +1937,7 @@ function drawHowTo() {
   rrPath(cx[active + 1] - 10, 58, (cx[active + 2] || 890) - cx[active + 1] - 4, 202, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
-  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 11px ${SANS}`, i === active ? C.title : C.faint));
+  heads.forEach((h, i) => text(h, cx[i + 1], 74, `800 ${tpx(11)}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
     const y = 98 + i * 21;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 14px ${SANS}`, C.dim);
@@ -1910,7 +1946,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 272, W - 120, 1);
   ctx.textAlign = 'center';
-  text('THE ELEMENTS', W / 2, 290, `800 11px ${SANS}`, C.faint);
+  text('THE ELEMENTS', W / 2, 290, `800 ${tpx(11)}px ${SANS}`, C.faint);
   const list = ELEMS.map((e, i) => [i, e.name, e.about, e.color]);
   list.forEach(([i, name, about, col], k) => {
     const x = k < 4 ? 62 : 500, y = 318 + (k % 4) * 32;
@@ -1925,8 +1961,8 @@ function drawHowTo() {
   text('Flip it: everything falls the other way.', 600, 318 + 3 * 32, `500 14px ${SANS}`, C.text);
   ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 456, W - 120, 1);
   ctx.textAlign = 'center';
-  text('Nothing to win or lose: just pour, build and grow. Every flower that opens counts on the leaderboard.', W / 2, 476, `500 13px ${SANS}`, C.dim);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 13px ${SANS}`, C.dim);
+  text('Nothing to win or lose: just pour, build and grow. Every flower that opens counts on the leaderboard.', W / 2, 476, `500 ${tpx(13)}px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${tpx(13)}px ${SANS}`, C.dim);
 }
 
 function drawScenes() {
@@ -1945,7 +1981,7 @@ function drawScenes() {
   });
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 ${tpx(12)}px ${SANS}`, C.faint);
 }
 
 function drawConfirm() {
@@ -1955,9 +1991,9 @@ function drawConfirm() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText(clear ? 'Clear the jar?' : `Start ${SCENES[ask.scene].name}?`, W / 2, 174, `800 32px ${SANS}`, clear ? C.title : SCENES[ask.scene].color);
   text(clear ? 'Everything in the jar will drift away.' : 'Your jar will be emptied to make room for it.', W / 2, 214, `500 15px ${SANS}`, C.text);
-  text('Flowers you grew stay on the leaderboard.', W / 2, 238, `500 13px ${SANS}`, C.dim);
+  text('Flowers you grew stay on the leaderboard.', W / 2, 238, `500 ${tpx(13)}px ${SANS}`, C.dim);
   drawMenu(items, 290, true, 50, 340);
-  text(menuKeysHint(items[menuSel]), W / 2, 386, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(items[menuSel]), W / 2, 386, `500 ${tpx(12)}px ${SANS}`, C.faint);
 }
 
 function drawPause() {
@@ -1967,9 +2003,9 @@ function drawPause() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 84, `800 44px ${SANS}`, C.text);
   text(`${plural(sim.blooms, 'flower')} in this jar   ·   ${ELEMS[elem].name}   ·   gravity ${sim.grav > 0 ? 'down' : 'up'}`, W / 2, 122, `600 14px ${SANS}`, C.dim);
-  drawMenu(items, 166, true, 38);
+  if (usingTouch()) drawMenu(items, 168, true, 52); else drawMenu(items, 166, true, 38);
   const N = padNames();
-  text(usingPad() ? `${N.start}: keep playing   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: keep playing   ·   M: sound', W / 2, 474, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: keep playing   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: keep playing   ·   M: sound', W / 2, 474, `500 ${tpx(12)}px ${SANS}`, C.faint);
   if (usingTouch()) { drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause'); }
 }
 
@@ -1978,7 +2014,10 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? BAR_Y - 54 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  // the title and pause card keep the bottom for their hints and credits: there the toast sits in the free strip at the top;
+  // How to Play keeps it below its last line
+  const y = state === 'play' ? BAR_Y - 54 : state === 'title' || state === 'paused' ? 18 : state === 'howto' ? H - 43 : H - 60;
+  const w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
   ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
   text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);

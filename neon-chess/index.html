@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Chess: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Chess: the rules and the computer player.
@@ -1185,6 +1207,15 @@ function load(key, def) { try { const v = localStorage.getItem(key); return v ==
 function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
 function forget(key) { try { localStorage.removeItem(key); } catch (e) { /* storage blocked: ignore */ } }
 function loadJSON(key) { try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; } }
+// Each player (picked on the game list) keeps their own saved game, Kids progress and rating. The player is
+// read once, so switching player in another tab can't make this tab save into someone else's slot.
+const PLAYER = zuzuPlayer();
+const GAME_KEY = KEY + 'game.' + PLAYER;
+if (load(KEY + 'copied.' + PLAYER, null) === null) {   // this player's first visit: copy the old shared saved game (it stays)
+  const old = load(KEY + 'game', null);
+  if (old !== null && load(GAME_KEY, null) === null) save(GAME_KEY, old);
+  save(KEY + 'copied.' + PLAYER, '1');
+}
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 const cycle = (list, v, d) => list[(list.indexOf(v) + d + list.length) % list.length];
 const fileOf = s => s & 7, rankOf = s => s >> 4;
@@ -1538,7 +1569,8 @@ const Input = {
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false, down: false },
   ptr: [],                 // pointer events this frame, in order: { type: 'down' | 'move' | 'up' | 'cancel', x, y, touch, right }
   pads: [], padState: new Map(), pad: null, padIndex: null,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  // what was used last: 'kb', 'mouse', 'touch' or 'pad'. Phones and tablets start on touch, so the first screen shows tap hints.
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',
   pause: false, menu: false, mute: false, select: false, back: false, cancelKey: false, hint: false, undo: false, flip: false, prev: false, next: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
   escMenu: false,          // Esc came from R2 (always the menu), not from a keyboard
@@ -1661,8 +1693,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, st.dir);
       let step = 0;
       if (fresh) { st.dir = dir; st.hold = 0; }
       else if (dir !== st.dir) { st.dir = dir; st.hold = 0; step = dir; }
@@ -1689,6 +1720,7 @@ const Input = {
 };
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingTouch() { return Input.device === 'touch'; }
+const readPx = n => (usingTouch() ? Math.max(14, n) : n);   // text players need to read is at least 14 px on a phone
 function usingKeys() { return Input.device === 'kb' || usingPad(); }
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
@@ -1764,10 +1796,20 @@ const COACH_P = Object.assign(Core.levelParams(Core.ELO_MIN), { depth: 1, nodes:
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
 let menuSel = 0, pausedFrom = 'play', optionsFrom = 'paused', confirmResign = false;
+let confirmStart = false;   // Start pressed once while a saved game exists: the next press replaces it
 const menuRects = [];
 const toast = { text: '', t: 0 };
 function showToast(text, t = 2.2) { toast.text = text; toast.t = t; }
-function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; confirmResign = false; slideDrag = null; }
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; confirmResign = false; confirmStart = false; slideDrag = null; }
+// Start in either setup: with a saved game waiting, the first press asks, the second replaces it
+function startItem(hint) {
+  if (confirmStart) return { id: 'start', label: 'Start: sure?', warn: true, hint: 'Press again to start. Your saved game (Continue) will be replaced.' };
+  return { id: 'start', label: 'Start the game', hint: readSave() ? `${hint}  Your saved game will be replaced.` : hint };
+}
+function tryStart(start) {
+  if (readSave() && !confirmStart) { confirmStart = true; Sfx.oops(); return; }
+  start();
+}
 function toggleSound() {
   Sfx.init(); Sfx.toggle();
   showToast(Sfx.muted ? 'Sound off' : 'Sound on');
@@ -1897,10 +1939,11 @@ function playMove(m) {
   deselect(); M.hint = null; M.warn = null; M.promo = null; M.view = -1; M.viewPos = null;
   refreshLegal();
   const check = Core.inCheck(p);
-  if (capPc) { Sfx.capture(); burst(capSq, capPc < BLACK ? CFG.color.whiteGlow : CFG.color.blackGlow, 16); }
-  else if (fl & Core.F_CASTLE) Sfx.castle(); else Sfx.move();
-  if (pr && M.kind !== 'pawns') Sfx.promote();
-  if (check) Sfx.check();
+  const quiet = M.kind === 'demo';   // the game behind the menus plays without a sound
+  if (capPc) { if (!quiet) Sfx.capture(); burst(capSq, capPc < BLACK ? CFG.color.whiteGlow : CFG.color.blackGlow, 16); }
+  else if (!quiet) { if (fl & Core.F_CASTLE) Sfx.castle(); else Sfx.move(); }
+  if (pr && M.kind !== 'pawns' && !quiet) Sfx.promote();
+  if (check && !quiet) Sfx.check();
   M.status = isChess(M.kind) ? Core.status(p) : null;
   saveGame();
 }
@@ -2057,8 +2100,8 @@ function finish(res) {
     const score = res.winner === M.you ? 1 : res.winner === -1 ? 0.5 : 0;
     if (score === 1 && !M.recorded) { M.recorded = true; zuzuScore(M.elo); }   // the leaderboard: once per finished game
     if (!M.rated) { M.rated = true; M.rating = rateMe(score, M.elo); }
-    forget(KEY + 'game');
-  } else if (M.kind === 'two') forget(KEY + 'game');
+    forget(GAME_KEY);
+  } else if (M.kind === 'two') forget(GAME_KEY);
   if (M.kind === 'first') { firstDone(res); return; }
   if (M.kind === 'demo') return;
   const youWin = (M.kind === 'two' && res.winner >= 0) || res.winner === M.you;
@@ -2075,7 +2118,7 @@ function offerDraw() {
 }
 
 // ---- Your rating against the computer (an estimate, saved per player) ----
-function meKey() { return KEY + 'me.' + zuzuPlayer(); }
+function meKey() { return KEY + 'me.' + PLAYER; }
 function myRating() { const o = loadJSON(meKey()); return o && o.r > 0 ? { r: Math.round(o.r), n: o.n | 0 } : { r: 800, n: 0 }; }
 function rateMe(score, cpu) {
   const me = myRating(), K = me.n < 10 ? 48 : me.n < 30 ? 32 : 20;
@@ -2089,11 +2132,11 @@ const suggestElo = () => clamp(Math.round(myRating().r / 50) * 50, Core.ELO_MIN,
 // ---- Saving the game in progress, so Continue can bring it back ----
 function saveGame() {
   if (!M || (M.kind !== 'cpu' && M.kind !== 'two') || M.over) return;
-  save(KEY + 'game', JSON.stringify({ v: 1, kind: M.kind, fen: M.startFen, moves: M.moves.map(Core.uci), you: M.you, elo: M.elo,
+  save(GAME_KEY, JSON.stringify({ v: 1, kind: M.kind, fen: M.startFen, moves: M.moves.map(Core.uci), you: M.you, elo: M.elo,
     seed: M.seed, tb: M.takebacks, flip: M.flip, recorded: M.recorded }));
 }
 function readSave() {
-  const o = loadJSON(KEY + 'game');
+  const o = loadJSON(GAME_KEY);
   if (!o || o.v !== 1 || (o.kind !== 'cpu' && o.kind !== 'two') || !Array.isArray(o.moves) || typeof o.fen !== 'string') return null;
   return o;
 }
@@ -2126,13 +2169,13 @@ function saveInfo() {
 // ---- Starting games ----
 function startCpu() {
   const you = opt.color === 'random' ? (Math.random() < 0.5 ? 0 : 1) : opt.color === 'black' ? 1 : 0;
-  forget(KEY + 'game');
+  forget(GAME_KEY);
   startMatch('cpu', { you, elo: chosenElo(), flip: you === 1 });
   setState('play');
   saveGame();
 }
 function startTwo() {
-  forget(KEY + 'game');
+  forget(GAME_KEY);
   startMatch('two', {});
   setState('play');
   saveGame();
@@ -2213,7 +2256,7 @@ const LESSONS = [
 const PB_FEN = '8/pppppppp/8/8/8/8/PPPPPPPP/8 w - - 0 1';
 const CHEERS = ['Super!', 'Well done!', 'Brilliant!', 'Yay!', 'Great job!', 'Wonderful!'];
 let kids = { s: {} };
-function kidsKey() { return KEY + 'kids.' + zuzuPlayer(); }
+function kidsKey() { return KEY + 'kids.' + PLAYER; }
 function kidsLoad() { const o = loadJSON(kidsKey()); kids = o && o.s && typeof o.s === 'object' ? o : { s: {} }; return kids; }
 function kidsSave() { save(kidsKey(), JSON.stringify(kids)); }
 function lessonStars(L) {
@@ -2523,7 +2566,7 @@ function setupItems() {
   const e = chosenElo(), names = PRESETS.map(p => p.name).concat(['Custom']);
   const me = myRating();
   return [
-    { id: 'start', label: 'Start the game', hint: `Computer ≈${e}: ${eloLine(e)}.` },
+    startItem(`Computer ≈${e}: ${eloLine(e)}.`),
     { id: 'color', label: 'You play', value: cap1(opt.color), cycle: d => setOpt('color', cycle(['white', 'black', 'random'], opt.color, d)), hint: 'White moves first. Random picks for you.' },
     { id: 'level', label: 'Computer', value: opt.preset === 'Custom' ? 'Custom' : `${opt.preset} ≈${e}`, hint: `≈${e}: ${eloLine(e)}.`,
       cycle: d => { const n = cycle(names, opt.preset, d); if (n === 'Custom') setOpt('elo', e); setOpt('preset', n); } },
@@ -2539,7 +2582,7 @@ function setupItems() {
 }
 function twoItems() {
   return [
-    { id: 'start', label: 'Start the game', hint: 'White moves first. Pass the device after each move.' },
+    startItem('White moves first. Pass the device after each move.'),
     { id: 'turn', label: 'Turn the board each move', value: onOff(opt.turnBoard), cycle: () => setOpt('turnBoard', !opt.turnBoard), hint: 'Handy on a phone or tablet lying flat between you.' },
     { id: 'legal', label: 'Show legal moves', value: onOff(opt.legal), cycle: () => setOpt('legal', !opt.legal), hint: 'Dots show where a picked-up piece can go.' },
     { id: 'takeback', label: 'Take back', value: onOff(opt.takeback), cycle: () => setOpt('takeback', !opt.takeback), hint: 'Undo the last move.' },
@@ -2696,14 +2739,16 @@ function update(dt) {
     case 'setup': {
       stepMatch(dt);
       const id = menuInput(setupItems());
-      if (id === 'start') startCpu();
+      if (menuSel !== 0) confirmStart = false;   // moving off Start calls off the "sure?"
+      if (id === 'start') tryStart(startCpu);
       else if (id === 'back' || Input.back || Input.menu) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'cpu'); Sfx.blip(); }
       break;
     }
     case 'twosetup': {
       stepMatch(dt);
       const id = menuInput(twoItems());
-      if (id === 'start') startTwo();
+      if (menuSel !== 0) confirmStart = false;
+      if (id === 'start') tryStart(startTwo);
       else if (id === 'back' || Input.back || Input.menu) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'two'); Sfx.blip(); }
       break;
     }
@@ -3134,7 +3179,7 @@ function drawBoard(dim) {
     if (A && (s === A.to || (A.rook && s === A.rook.to))) continue;
     const c = sqXY(s);
     let dx = 0;
-    if (M.shake && M.shake.sq === s) dx = Math.sin(M.shake.t * 50) * 4 * (1 - M.shake.t / 0.4);
+    if (M.shake && M.shake.sq === s && !REDUCE_MOTION) dx = Math.sin(M.shake.t * 50) * 4 * (1 - M.shake.t / 0.4);
     if (M.drag && M.drag.sq === s && live) { drawPiece(pc, c.x + SQ / 2, c.y + SQ / 2 + 2, size, fc, 0.3); continue; }
     drawPiece(pc, c.x + SQ / 2 + dx, c.y + SQ / 2 + 2, size, fc);
   }
@@ -3195,7 +3240,7 @@ function drawPromo() {
     drawPiece(Core.mPromo(b.m) | (side ? BLACK : 0), b.x + b.w / 2, b.y + b.h / 2 + 1, b.w * 0.82, faces());
   });
   const N = padNames();
-  text(usingPad() ? `◀ ▶ choose · ${N.a} pick · ${N.b} cancel` : usingTouch() ? 'Tap a piece' : Input.device === 'mouse' ? 'Click a piece · right click to cancel' : '← → and Enter, or Q R B N', x0 + w / 2, boxes[0].y + boxes[0].h + 15, `500 12px ${SANS}`, C.dim);
+  text(usingPad() ? `◀ ▶ choose · ${N.a} pick · ${N.b} cancel` : usingTouch() ? 'Tap a piece' : Input.device === 'mouse' ? 'Click a piece · right click to cancel' : '← → and Enter, or Q R B N', x0 + w / 2, boxes[0].y + boxes[0].h + 15, `500 ${readPx(12)}px ${SANS}`, C.dim);
 }
 function choiceButtons(boxes, sel, labels, accent) {
   boxes.forEach((b, i) => {
@@ -3240,10 +3285,10 @@ function drawPlayerCard(side, y) {
   drawPiece(KING | (side ? BLACK : 0), x + 28, y + 30, 40, faces());
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   text(name, x + 54, y + 23, fitFont(name, w - 62, 18, 800), C.text);
-  if (sub) text(sub, x + 54, y + 45, fitFont(sub, w - 62, 13, 600), C.dim);
+  if (sub) text(sub, x + 54, y + 45, fitFont(sub, w - 62, readPx(13), 600), C.dim);
   if (turn && ctrl(side) !== 'human' && M.kind !== 'two') {
     const dots = '•'.repeat(1 + Math.floor(time * 3) % 3);
-    text('thinking ' + dots, x + 54, y + 45, `600 13px ${SANS}`, C.cursor);
+    text('thinking ' + dots, x + 54, y + 45, `600 ${readPx(13)}px ${SANS}`, C.cursor);
   }
   const caps = captured(p)[side];
   let cx = x + 18;
@@ -3293,7 +3338,7 @@ function drawLeftPanel() {
   glowText(a, cx, 200, fitFont(a, LP.w - 10, 26, 800), col);
   if (b) wrap(b, LP.w - 16, `500 13px ${SANS}`).slice(0, 3).forEach((l, i) => text(l, cx, 232 + i * 18, `500 13px ${SANS}`, C.dim));
   if (opt.evalBar && (M.kind === 'cpu' || M.kind === 'two')) drawEvalBar(LP.x + 14, 300, LP.w - 28);
-  if (!M.over && M.view < 0 && humanTurn()) text(controlLine(), cx, 392, fitFont(controlLine(), LP.w - 6, 12, 500), C.faint);
+  if (!M.over && M.view < 0 && humanTurn()) text(controlLine(), cx, 392, fitFont(controlLine(), LP.w - 6, readPx(12), 500), C.faint);
 }
 function drawCoachPanel() {
   const C = CFG.color, les = M.lesson, ci = les ? les.L.coach : M.msg ? M.msg.coach : 0;
@@ -3303,7 +3348,7 @@ function drawCoachPanel() {
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   text(COACH[ci].name, LP.x + 108, 62, `800 20px ${SANS}`, COACH[ci].color);
   const role = les ? 'your coach' : M.kind === 'pawns' ? 'black pawns' : 'plays Black';
-  text(role, LP.x + 108, 86, fitFont(role, LP.w - 112, 13, 500), C.dim);
+  text(role, LP.x + 108, 86, fitFont(role, LP.w - 112, readPx(13), 500), C.dim);
   // the speech bubble
   const bx = LP.x, by = 128, bw = LP.w, bh = 270;
   rrPath(bx, by, bw, bh, 18); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill(); ctx.globalAlpha = 0.7; glowStroke(COACH[ci].color, 1.2); ctx.globalAlpha = 1;
@@ -3323,7 +3368,7 @@ function drawCoachPanel() {
   else if (!M.over) line = humanTurn() ? (Core.inCheck(M.pos) ? 'Check! Keep your King safe' : 'Your move') : `${COACH[ci].name}'s turn`;
   if (line && (M.kind === 'lesson' || line.length > 20)) text(line, LP.x + LP.w / 2, 440, fitFont(line, LP.w - 6, 15, 700), C.dim);
   else if (line) glowText(line, LP.x + LP.w / 2, 440, fitFont(line, LP.w - 6, 18, 800), Core.inCheck(M.pos) ? C.check : C.text);
-  if (M.kind !== 'lesson' && !M.over && humanTurn()) text(controlLine(), LP.x + LP.w / 2, 470, fitFont(controlLine(), LP.w - 6, 12, 500), C.faint);
+  if (M.kind !== 'lesson' && !M.over && humanTurn()) text(controlLine(), LP.x + LP.w / 2, 470, fitFont(controlLine(), LP.w - 6, readPx(12), 500), C.faint);
 }
 function moveListArrows() { return [{ x: RP.x + RP.w - 92, y: 70, w: 44, h: 34 }, { x: RP.x + RP.w - 44, y: 70, w: 44, h: 34 }]; }
 function drawMoveList(y0, y1) {
@@ -3351,7 +3396,7 @@ function drawMoveList(y0, y1) {
     }
   }
   ctx.restore();
-  if (!M.sans.length) text(M.kind === 'pawns' ? 'Race to the far side!' : 'White moves first', x + 6, y0 + 12, `500 13px ${SANS}`, C.faint);
+  if (!M.sans.length) text(M.kind === 'pawns' ? 'Race to the far side!' : 'White moves first', x + 6, y0 + 12, `500 ${readPx(13)}px ${SANS}`, C.faint);
 }
 function drawButtonIcon(id, x, y, col) {
   ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -3393,7 +3438,7 @@ function drawLessonInfo() {
     ctx.beginPath(); ctx.arc(dx, 194, i === les.i ? 9 : 7, 0, TAU);
     ctx.fillStyle = i === les.i ? C.cursor : got ? C.star : 'rgba(255,255,255,0.15)'; ctx.fill();
   }
-  text(`Challenge ${les.i + 1} of ${n}`, cx, 218, `600 13px ${SANS}`, C.dim);
+  text(`Challenge ${les.i + 1} of ${n}`, cx, 218, `600 ${readPx(13)}px ${SANS}`, C.dim);
   const st = les.step;
   let goal = '', count = '';
   if (st.type === 'stars' || st.type === 'take' || st.type === 'race') { goal = `★★★ in ${les.par} move${les.par === 1 ? '' : 's'}`; count = `Moves: ${les.moves}`; }
@@ -3401,15 +3446,15 @@ function drawLessonInfo() {
   else { goal = '★★★ first time'; count = les.tries ? `Tries: ${les.tries + 1}` : ''; }
   text(goal, cx, 256, `700 16px ${SANS}`, C.star);
   if (count) text(count, cx, 282, `700 16px ${MONO}`, C.text);
-  if (st.type === 'stars') text(`${sqs(st.stars).length - les.stars.length} of ${sqs(st.stars).length} stars`, cx, 306, `600 13px ${SANS}`, C.dim);
-  if (st.type === 'take') text(`${(les.targets || []).length} left to take`, cx, 306, `600 13px ${SANS}`, C.dim);
+  if (st.type === 'stars') text(`${sqs(st.stars).length - les.stars.length} of ${sqs(st.stars).length} stars`, cx, 306, `600 ${readPx(13)}px ${SANS}`, C.dim);
+  if (st.type === 'take') text(`${(les.targets || []).length} left to take`, cx, 306, `600 ${readPx(13)}px ${SANS}`, C.dim);
 }
 function drawPawnsInfo() {
   const C = CFG.color, cx = RP.x + RP.w / 2, c = M.pos.cnt;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   drawLessonIcon('pawns', cx, 108, 74);
   glowText('Pawn Battle', cx, 162, `800 22px ${SANS}`, C.title);
-  text('First to the far side wins', cx, 192, `600 13px ${SANS}`, C.dim);
+  text('First to the far side wins', cx, 192, `600 ${readPx(13)}px ${SANS}`, C.dim);
   drawPiece(PAWN, cx - 50, 246, 40, opt.kidFaces); text('× ' + c[PAWN], cx - 18, 248, `800 18px ${MONO}`, C.text);
   drawPiece(PAWN | BLACK, cx + 30, 246, 40, opt.kidFaces); text('× ' + c[PAWN | BLACK], cx + 62, 248, `800 18px ${MONO}`, C.text);
 }
@@ -3447,11 +3492,11 @@ function drawMenu(items, y0, gap = 46, w = 400, xc = W / 2) {
   const h = Math.min(38, gap - 5), x = xc - w / 2, C = CFG.color;
   items.forEach((it, i) => {
     const y = y0 + i * gap, sel = i === menuSel;
-    const r = { x, y: y - h / 2, w, h };
+    const r = { x, y: y - gap / 2, w, h: gap };   // the whole row pitch, so a tap between rows still lands
     menuRects.push(r);
     if (sel) { rrPath(x, y - h / 2, w, h, h / 2); ctx.fillStyle = hexA(C.title, 0.14); ctx.fill(); glowStroke(C.title, 1.5); }
     ctx.globalAlpha = it.off ? 0.38 : 1;
-    const col = sel ? C.text : C.dim;
+    const col = it.warn ? C.warn : sel ? C.text : C.dim;
     if (it.slider) {
       ctx.textAlign = 'left'; text(it.label, x + 22, y, `700 17px ${SANS}`, col);
       const bar = { x: x + w * 0.42, y: y - 7, w: w * 0.5, h: 14 }, k = (it.val - it.min) / (it.max - it.min);
@@ -3469,11 +3514,11 @@ function drawMenu(items, y0, gap = 46, w = 400, xc = W / 2) {
   });
   ctx.textAlign = 'center';
 }
-function menuKeysHint(it) {
+function menuKeysHint(it, back = true) {   // back: false on the title, where there's nothing to go back to
   const N = padNames(), side = it && (it.value !== undefined || it.slider) ? '   ·   ← → change' : '';
   if (usingTouch()) return it && it.slider ? 'Drag the slider' : it && it.value !== undefined ? 'Tap to change' : 'Tap to choose';
   if (Input.device === 'mouse') return it && it.slider ? 'Drag the slider, or use ← →' : 'Click to choose';
-  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}   ·   ${N.b} back` : `↑ ↓ choose   ·   Enter select${side}   ·   Esc back`;
+  return usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${side}${back ? `   ·   ${N.b} back` : ''}` : `↑ ↓ choose   ·   Enter select${side}${back ? '   ·   Esc back' : ''}`;
 }
 function buildTitle() {
   const L = layer(W, H), g = L.g, C = CFG.color;
@@ -3495,8 +3540,8 @@ function drawTitle() {
   const items = titleItems(), gap = 42, y0 = items.length > 6 ? 150 : 166;
   drawMenu(items, y0, gap, 380);
   const it = items[menuSel] || items[0];
-  text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 80, 14, 500), C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  if (toast.t <= 0) text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 80, 14, 500), C.dim);
+  text(menuKeysHint(it, false), W / 2, y0 + items.length * gap + 26, `500 ${readPx(12)}px ${SANS}`, C.faint);
   const yb = H - 22, n = Input.pads.length;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
   ctx.textAlign = 'left';
@@ -3548,9 +3593,9 @@ function drawHowTo() {
   col('DRAWS', 370, 322, ['Stalemate, the same position', 'three times, 50 moves with no', 'capture or pawn move, or too', 'few pieces to checkmate.']);
   col('THE COMPUTER', 668, 322, ['Pick its rating, from ≈400', `to ≈${Core.ELO_MAX}. The ratings are`, 'approximate (≈): measured by', 'its own levels playing each other.']);
   ctx.textAlign = 'center';
-  text('Special moves work too: castling, en passant and promotion (you choose the new piece).', W / 2, 440, `500 13px ${SANS}`, C.dim);
-  text('New to chess? Kids: Learn Chess teaches every piece, one small step at a time.', W / 2, 462, `500 13px ${SANS}`, C.dim);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 24, `600 13px ${SANS}`, C.dim);
+  text('Special moves work too: castling, en passant and promotion (you choose the new piece).', W / 2, 440, `500 ${readPx(13)}px ${SANS}`, C.dim);
+  text('New to chess? Kids: Learn Chess teaches every piece, one small step at a time.', W / 2, 462, `500 ${readPx(13)}px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 24, `600 ${readPx(13)}px ${SANS}`, C.dim);
 }
 function drawSetup() {
   overlay(0.92);
@@ -3561,10 +3606,10 @@ function drawSetup() {
   const y0 = 104, gap = 37;
   drawMenu(items, y0, gap, 520);
   const it = items[menuSel] || items[0];
-  text(it.hint, W / 2, y0 + items.length * gap - 4, fitFont(it.hint, W - 80, 14, 500), C.dim);
+  if (toast.t <= 0) text(it.hint, W / 2, y0 + items.length * gap - 4, fitFont(it.hint, W - 80, 14, 500), it.warn ? C.warn : C.dim);
   const me = myRating();
-  text(`Your rating ≈${me.r}${me.n ? '' : ' (a starting guess)'}  ·  try the computer at ≈${suggestElo()}  ·  all ratings are approximate`, W / 2, y0 + items.length * gap + 18, `500 12px ${SANS}`, C.faint);
-  text(menuKeysHint(it), W / 2, H - 14, `500 12px ${SANS}`, C.faint);
+  text(`Your rating ≈${me.r}${me.n ? '' : ' (a starting guess)'}  ·  try the computer at ≈${suggestElo()}  ·  all ratings are approximate`, W / 2, y0 + items.length * gap + 18, `500 ${readPx(12)}px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, H - 14, `500 ${readPx(12)}px ${SANS}`, C.faint);
 }
 function drawTwoSetup() {
   overlay(0.92);
@@ -3575,8 +3620,8 @@ function drawTwoSetup() {
   const y0 = 150, gap = 46;
   drawMenu(items, y0, gap, 480);
   const it = items[menuSel] || items[0];
-  text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 80, 14, 500), C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 12px ${SANS}`, C.faint);
+  text(it.hint, W / 2, y0 + items.length * gap + 2, fitFont(it.hint, W - 80, 14, 500), it.warn ? C.warn : C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 26, `500 ${readPx(12)}px ${SANS}`, C.faint);
 }
 function drawPause() {
   overlay(0.6);
@@ -3591,9 +3636,10 @@ function drawPause() {
   text(sub, W / 2, H / 2 - h / 2 + 74, `600 14px ${SANS}`, C.dim);
   drawMenu(items, H / 2 - h / 2 + 108, gap, 380);
   const N = padNames();
-  text(usingPad() ? `${N.start} or R2: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, H / 2 + h / 2 - 16, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start} or R2: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, H / 2 + h / 2 - 16, `500 ${readPx(12)}px ${SANS}`, C.faint);
   if (usingTouch() && state === 'paused') { drawTopButton(SOUND_BTN, 'sound'); drawTopButton(PAUSE_BTN, 'pause'); }
 }
+function movesText() { const n = Math.ceil(M.moves.length / 2); return `${n} ${n === 1 ? 'move' : 'moves'}`; }
 function drawResult() {
   const r = M.result, C = CFG.color, items = resultItems();
   overlay(Math.min(0.6, stateT * 1.5));
@@ -3606,14 +3652,14 @@ function drawResult() {
   glowText(title, W / 2, 110, `800 40px ${SANS}`, color);
   text(REASON[r.reason] || '', W / 2, 150, `600 15px ${SANS}`, C.dim);
   if (M.kind === 'cpu') {
-    text(`Computer ≈${M.elo} (${levelName(M.elo)})  ·  ${Math.ceil(M.moves.length / 2)} moves`, W / 2, 190, `600 15px ${SANS}`, C.text);
+    text(`Computer ≈${M.elo} (${levelName(M.elo)})  ·  ${movesText()}`, W / 2, 190, `600 15px ${SANS}`, C.text);
     if (M.rating) {
       const d = M.rating.d;
       glowText(`Your rating ≈${M.rating.r}`, W / 2, 232, `800 24px ${MONO}`, C.title);
-      text(d ? `${d > 0 ? '+' : ''}${d} from this game` : 'no change', W / 2, 262, `600 13px ${SANS}`, d > 0 ? C.good : C.dim);
+      text(d ? `${d > 0 ? '+' : ''}${d} from this game` : 'no change', W / 2, 262, `600 ${readPx(13)}px ${SANS}`, d > 0 ? C.good : C.dim);
     }
-    if (youWin) text(M.recorded ? '★ On the leaderboard: your best win by the computer\'s rating' : '', W / 2, 290, `600 13px ${SANS}`, C.gold);
-  } else text(`${Math.ceil(M.moves.length / 2)} moves`, W / 2, 200, `600 15px ${SANS}`, C.text);
+    if (youWin) text(M.recorded ? '★ On the leaderboard: your best win by the computer\'s rating' : '', W / 2, 290, `600 ${readPx(13)}px ${SANS}`, C.gold);
+  } else text(movesText(), W / 2, 200, `600 15px ${SANS}`, C.text);
   drawMenu(items, 330, 38, 340);
   ctx.globalAlpha = 1;
 }
@@ -3672,7 +3718,7 @@ function drawKids() {
     text(it.value !== undefined ? `${it.label}: ${it.value}` : it.label, x + bw / 2, y + 23, fitFont(it.value !== undefined ? `${it.label}: ${it.value}` : it.label, bw - 16, 14, 700), sel ? C.text : C.dim);
   });
   const N = padNames();
-  text(usingPad() ? `D-pad move  ·  ${N.a} start  ·  ${N.b} back` : usingTouch() ? 'Tap a lesson' : Input.device === 'mouse' ? 'Click a lesson' : 'Arrows move  ·  Enter start  ·  Esc back', W / 2, H - 12, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `D-pad move  ·  ${N.a} start  ·  ${N.b} back` : usingTouch() ? 'Tap a lesson' : Input.device === 'mouse' ? 'Click a lesson' : 'Arrows move  ·  Enter start  ·  Esc back', W / 2, H - 12, `500 ${readPx(12)}px ${SANS}`, C.faint);
 }
 function drawLessonDone() {
   ctx.drawImage(bgArt().c, 0, 0, W, H);
@@ -3685,12 +3731,24 @@ function drawLessonDone() {
   drawMenu(lessonDoneItems(), 370, 50, 380);
   drawFx();
 }
+// Toasts stay clear of what's on screen: on the title and the computer setup they take the hint line's
+// place (above the keys line and credits), and on the pause and result cards they sit below the card
+function toastY() {
+  if (state === 'title') { const n = titleItems().length; return (n > 6 ? 150 : 166) + n * 42 + 2; }
+  if (state === 'setup') return 104 + setupItems().length * 37 - 4;
+  if (state === 'paused' || state === 'options') {
+    const n = (state === 'options' ? helperItems() : pauseItems()).length, h = 120 + n * (n > 8 ? 38 : 42);
+    return Math.min(H - 16, H / 2 + h / 2 + 20);
+  }
+  if (state === 'result') return 500;
+  return H - 46;
+}
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = H - 46, w = ctx.measureText(toast.text).width + 32, x = state === 'play' || state === 'lesson' ? BX + BS / 2 : W / 2;
+  const y = toastY(), w = ctx.measureText(toast.text).width + 32, x = state === 'play' || state === 'lesson' ? BX + BS / 2 : W / 2;
   rrPath(x - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(14,11,30,0.94)'; ctx.fill(); ctx.globalAlpha *= 0.6; glowStroke(CFG.color.title, 1); ctx.globalAlpha = Math.min(1, toast.t * 3);
   text(toast.text, x, y, `600 14px ${SANS}`, CFG.color.text);

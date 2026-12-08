@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Star Catch: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -75,6 +75,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 // Starter template for Giggaboo: a tiny working game (Star Catch) with everything a Giggaboo game needs.
 // To make your own:
 //   1. copy this folder and give it your game's name,
@@ -198,7 +220,7 @@ const Input = {
   held: new Set(), pressed: new Set(),   // keyboard: keys held now, and keys pressed this frame (e.code values)
   ptr: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, id: null, x0: 0, y0: 0, dragged: false },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start with tap hints
   move: { x: 0, y: 0 }, action: false, actionHeld: false,
   up: false, down: false, left: false, right: false,     // one menu step this frame
   select: false, back: false, pause: false, mute: false,
@@ -208,7 +230,7 @@ const Input = {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.held.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.held.delete(e.code));
@@ -313,8 +335,7 @@ const Input = {
       // The stick steps through menus too: one step per push, repeating while it is held
       const sx = pad.axes[0] || 0, sy = pad.axes[1] || 0;
       let dir = 0;
-      if (Math.abs(sy) > 0.6 && Math.abs(sy) >= Math.abs(sx)) dir = sy < 0 ? 1 : 2;
-      else if (Math.abs(sx) > 0.6) dir = sx < 0 ? 3 : 4;
+      dir = stickMenuDir(sx, sy, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir && (this.stickHold += dt) > 0.35) { this.stickHold = 0.22; step = dir; }
@@ -361,8 +382,8 @@ let state = 'title', stateT = 0, time = 0;   // state: 'title', 'howto', 'play' 
 let menuSel = 0;
 const menuRects = [];
 const toast = { text: '', t: 0 };
-const HUD_PAUSE = { x: W - 58, y: 8, w: 48, h: 48 };
-const HUD_SOUND = { x: W - 112, y: 8, w: 48, h: 48 };
+const HUD_PAUSE = { x: W - 64, y: 6, w: 56, h: 56 }; // 56 px: about 40 CSS px on a small phone
+const HUD_SOUND = { x: W - 128, y: 6, w: 56, h: 56 };
 
 function showToast(s) { toast.text = s; toast.t = 2; }
 function toggleSound() { Sfx.toggle(); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
@@ -450,7 +471,10 @@ function update(dt) {
 const BASKET_Y = H - 64, BASKET_W = 120;
 const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // catches in a row climb this scale
 const STAR_HUES = [48, 330, 195, 145, 275];
-const game = { x: W / 2, stars: [], sparks: [], caught: 0, streak: 0, spawn: 0, best: parseInt(load('best', '0'), 10) || 0 };
+// What a player earns (here the best) is kept per player, picked on the game list. Settings stay shared.
+// The player is read once, so switching in another tab never saves into someone else's slot.
+const PLAYER = zuzuPlayer();
+const game = { x: W / 2, stars: [], sparks: [], caught: 0, streak: 0, spawn: 0, best: parseInt(load('best.' + PLAYER, load('best', '0')), 10) || 0 };
 
 function start() {
   game.x = W / 2; game.stars.length = 0; game.sparks.length = 0;
@@ -491,7 +515,7 @@ function updatePlay(dt) {
     if (y0 < rim && s.y >= rim && Math.abs(s.x - game.x) < BASKET_W / 2 + 6) { // caught!
       game.stars.splice(i, 1);
       game.caught++; game.streak++;
-      if (game.caught > game.best) { game.best = game.caught; save('best', game.best); }
+      if (game.caught > game.best) { game.best = game.caught; save('best.' + PLAYER, game.best); }
       burst(s.x, rim, s.hue);
       if (Sfx.ok('catch', 0.03)) Sfx.bell(SCALE[Math.min(game.streak - 1, SCALE.length - 1)], 0.14);
       Input.rumble(0.1, 0.25, 60);
@@ -628,7 +652,7 @@ function drawMenu(items, y0, gap = 50) {
   const w = 330, h = 42;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - Math.max(h, gap) / 2, w, h: Math.max(h, gap) }); // taps between rows still land on one
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill();
@@ -727,7 +751,7 @@ function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, H - 50, `600 14px ${SANS}`, COL.text);
+  text(toast.text, W / 2, state === 'title' ? 28 : H - 50, `600 14px ${SANS}`, COL.text); // never over the title's credits line
   ctx.globalAlpha = 1;
 }
 

@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Kick: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -243,7 +265,7 @@ function drawPitch(g) {
 // Sound: tiny WebAudio synth, no audio files
 // ============================================================
 const Sfx = {
-  ctx: null, master: null, noiseBuf: null, muted: false, last: {},
+  ctx: null, master: null, noiseBuf: null, muted: load('neonKick.muted', '0') === '1', last: {},
   init() {
     try {
       if (!this.ctx) {
@@ -331,6 +353,7 @@ const Sfx = {
   toggle() {
     this.muted = !this.muted;
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.35;
+    save('neonKick.muted', this.muted ? '1' : '0'); // remembered, like every other game
   },
 };
 
@@ -353,7 +376,7 @@ const Input = {
   keys: new Set(), pressed: new Set(), navKeys: new Set(),
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',     // 'kb' (keyboard or mouse), 'pad' or 'touch': whatever was used last
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // 'kb' (keyboard or mouse), 'pad' or 'touch': whatever was used last (phones start on touch)
   move: { x: 0, y: 0 }, ls: { x: 0, y: 0, m: 0 },
   sprint: false, pass: false, passHeld: false, switchP: false,
   shootHeld: false, shootTap: false, shootRelease: false, prevShoot: false,
@@ -371,7 +394,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -542,7 +565,7 @@ const Input = {
       const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0);
       const dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
       mx += this.ls.x + dx; my += this.ls.y + dy;
-      if (on(5) || on(7)) sprint = true;
+      if (on(5)) sprint = true;
       if (tap(0)) pass = true;
       if (on(0)) passHeld = true;
       if (tap(4) || tap(6)) sw = true;
@@ -558,8 +581,7 @@ const Input = {
       // Left stick as a menu cursor: one step per push, auto-repeat when held.
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
-      if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
@@ -633,8 +655,8 @@ function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
   return ps
-    ? { a: '✕', b: '○', x: '□', lb: 'L1', rb: 'R1', rt: 'R2', start: 'Options', select: 'Create' }
-    : { a: 'A', b: 'B', x: 'X', lb: 'LB', rb: 'RB', rt: 'RT', start: 'Start', select: 'Back' };
+    ? { a: '✕', b: '○', x: '□', lb: 'L1', rb: 'R1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', lb: 'LB', rb: 'RB', start: 'Start', select: 'Back' };
 }
 function shortId(id) {
   const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
@@ -647,10 +669,19 @@ function shortId(id) {
 let state = 'title', stateT = 0, time = 0;
 let scene = 'match';      // which scene sits behind the pause / result screens
 let pausedFrom = 'match';
-let difficulty = DIFFS.includes(load('neonKick.diff', 'normal')) ? load('neonKick.diff', 'normal') : 'normal';
+let difficulty = DIFFS.includes(load('neonKick.diff', 'easy')) ? load('neonKick.diff', 'easy') : 'easy';
 let D = DIFF[difficulty];
+// The win/draw/loss record belongs to whoever is playing (the name picked on the game list), read once at load
+const PLAYER = zuzuPlayer();
+function loadMine(key, def) { // a player's first visit copies the old shared record, so nobody loses it
+  const mine = load(key + '.' + PLAYER, null);
+  if (mine != null) return mine;
+  const old = load(key, null);
+  if (old != null) save(key + '.' + PLAYER, old);
+  return old != null ? old : def;
+}
 let record = { w: 0, d: 0, l: 0 };
-try { record = Object.assign(record, JSON.parse(load('neonKick.record', '{}'))); } catch (e) { /* ignore */ }
+try { record = Object.assign(record, JSON.parse(loadMine('neonKick.record', '{}'))); } catch (e) { /* ignore */ }
 let shake = 0;
 const toast = { text: '', t: 0 };
 let resultInfo = null;
@@ -1210,7 +1241,7 @@ function goalScored(team) {
   M.score[team]++;
   M.phase = 'goal'; M.t = 0; M.scorer = team; M.charging = false;
   ball.owner = null; ball.shot = false; ball.passTarget = null;
-  shake = 10;
+  shake = REDUCE_MOTION ? 0 : 10;
   Sfx.goal(team === 0);
   Input.rumble(team === 0 ? 0.6 : 0.3, 0.6, team === 0 ? 400 : 200);
   const gx = team === 0 ? PITCH.r + GOAL.depth / 2 : PITCH.l - GOAL.depth / 2;
@@ -1279,7 +1310,7 @@ function updateMatch(dt) {
 function finishMatch() {
   const [a, b] = M.score, outcome = a > b ? 'win' : a < b ? 'lose' : 'draw';
   record[outcome === 'win' ? 'w' : outcome === 'lose' ? 'l' : 'd']++;
-  save('neonKick.record', JSON.stringify(record));
+  save('neonKick.record.' + PLAYER, JSON.stringify(record));
   const total = M.poss[0] + M.poss[1] || 1;
   resultInfo = { kind: 'match', outcome, score: [a, b], shots: M.shots.slice(), poss: Math.round((100 * M.poss[0]) / total) };
   setState('result');
@@ -1508,10 +1539,15 @@ function titleItems() {
     { id: 'pens', label: 'Penalty Shootout', hint: 'Five kicks each, then sudden death.' },
     { id: 'diff', label: 'Difficulty', value: DIFF_LABEL[difficulty], hint: 'How sharp the CPU players and keeper are.' },
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
+    soundItem(),
     { id: 'games', label: 'All Games', hint: 'Back to the game picker.' },
   ];
 }
-const PAUSE_ITEMS = [{ id: 'resume', label: 'Resume' }, { id: 'quit', label: 'Quit to menu' }];
+function toggleSound() { Sfx.init(); Sfx.toggle(); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: toggleSound, hint: 'Kicks, whistles and the crowd on or off.' }; }
+function pauseItems() {
+  return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: pausedFrom === 'pens' ? 'Restart shootout' : 'Restart match' }, soundItem(), { id: 'quit', label: 'Quit to menu' }];
+}
 function resultItems() {
   if (resultInfo && resultInfo.kind === 'match' && resultInfo.outcome === 'draw') {
     return [{ id: 'pens', label: 'Decide on penalties' }, { id: 'again', label: 'Rematch' }, { id: 'menu', label: 'Main menu' }];
@@ -1540,7 +1576,7 @@ function menuInput(items) {
   const clickedItem = I.mouse.clicked && r && inRect(I.mouse, r);
   if (it.value !== undefined) {
     const d = (I.navRight ? 1 : 0) - (I.navLeft ? 1 : 0) || (I.select || clickedItem ? 1 : 0);
-    if (d) { cycleDifficulty(d); Sfx.tick(); return null; }
+    if (d) { if (it.cycle) it.cycle(d); else cycleDifficulty(d); Sfx.tick(); return null; }
   }
   if (I.select || clickedItem) { Sfx.select(); return it.id; }
   return null;
@@ -1553,7 +1589,7 @@ function update(dt) {
   time += dt; stateT += dt;
   if (toast.t > 0) toast.t -= dt;
   shake = Math.max(0, shake - dt * 30);
-  if (Input.mute) { Sfx.toggle(); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
+  if (Input.mute) toggleSound();
   updateFx(dt);
 
   switch (state) {
@@ -1566,7 +1602,7 @@ function update(dt) {
       break;
     }
     case 'howto':
-      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 3; Sfx.blip(); }
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = titleItems().findIndex(i => i.id === 'howto'); Sfx.blip(); }
       break;
     case 'match':
       if (Input.pause) { pauseGame(); break; }
@@ -1578,8 +1614,9 @@ function update(dt) {
       break;
     case 'paused': {
       if (Input.pause || Input.back) { resumeGame(); break; }
-      const id = menuInput(PAUSE_ITEMS);
+      const id = menuInput(pauseItems());
       if (id === 'resume') resumeGame();
+      else if (id === 'restart') { if (pausedFrom === 'pens') startShootout(); else startMatch(); }
       else if (id === 'quit') toTitle();
       break;
     }
@@ -1730,7 +1767,7 @@ function renderMatchHUD() {
     ctx.globalAlpha = 1;
   } else if (M.phase === 'half') drawBanner('HALF TIME', CFG.color.text, `${M.score[0]} – ${M.score[1]}`);
   else if (M.phase === 'full') drawBanner('FULL TIME', CFG.color.text, `${M.score[0]} – ${M.score[1]}`);
-  if (M.flashT > 0 && M.phase === 'play') {
+  if (M.flashT > 0 && M.phase === 'play' && state !== 'paused') {
     ctx.globalAlpha = Math.min(1, M.flashT * 2);
     ctx.textAlign = 'center';
     glowText(M.flash, W / 2, 96, `800 26px ${SANS}`, M.flashColor);
@@ -1739,7 +1776,7 @@ function renderMatchHUD() {
 }
 
 // Penalty view: the camera zooms in on the right-hand goal.
-const PEN_ZOOM = 2.3, PEN_CAM_X = PITCH.r - 60;
+const PEN_ZOOM = 2.3, PEN_CAM_X = PITCH.r - 110;
 function renderPens() {
   const sx = shake > 0.2 ? rand(-shake, shake) : 0, sy = shake > 0.2 ? rand(-shake, shake) : 0;
   ctx.setTransform(rs * PEN_ZOOM, 0, 0, rs * PEN_ZOOM, rs * (W / 2 - PEN_CAM_X * PEN_ZOOM + sx), rs * (H / 2 - CY * PEN_ZOOM + sy));
@@ -1789,10 +1826,10 @@ function renderPensHUD() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (P.phase === 'ready') glowText(P.turn === 0 ? 'YOUR KICK' : 'YOU\'RE IN GOAL', W / 2, H / 2 + 150, `800 30px ${SANS}`, CFG.color.text);
   if (P.turn === 0 && P.phase === 'aim') {
-    text(usingPad() ? `Aim with ↑ ↓   ·   hold ${N.b} for power, release to shoot`
+    pillText(usingPad() ? `Aim with ↑ ↓   ·   hold ${N.b} for power, release to shoot`
       : usingTouch() ? 'Aim with the stick   ·   hold SHOOT for power, let go to shoot'
       : 'Aim with W / S   ·   hold K or Space for power, release to shoot',
-    W / 2, H - 22, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, CFG.color.dim);
+    H - 22, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, CFG.color.dim);
     // Power bar: green sweet spot, red = over-hit
     const bw = 320, bx = W / 2 - bw / 2, by = H - 58, max = 1.2;
     ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(bx, by, bw, 10);
@@ -1805,10 +1842,10 @@ function renderPensHUD() {
     ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, 10);
   }
   if (P.turn === 1 && (P.phase === 'runup' || P.phase === 'ready')) {
-    text(usingPad() ? `Pick a side with ↑ ↓ and press ${N.a} to dive (neutral = stay in the middle)`
+    pillText(usingPad() ? `Pick a side with ↑ ↓ and press ${N.a} to dive (neutral = stay in the middle)`
       : usingTouch() ? 'Watch the run-up, then tap DIVE ▲, STAY or DIVE ▼'
       : 'Pick a side with W / S and press K to dive (no direction = stay in the middle)',
-    W / 2, H - 22, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, CFG.color.dim);
+    H - 22, `600 ${usingTouch() ? 14 : 13}px ${SANS}`, CFG.color.dim);
   }
   if (P.phase === 'result') {
     ctx.globalAlpha = Math.min(1, P.t * 4);
@@ -1822,8 +1859,8 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const w = 330, h = 40;
   items.forEach((it, i) => {
-    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel, hh = Math.max(h, gap);
+    menuRects.push({ x, y: y - hh / 2, w, h: hh }); // taps between rows still land on one
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(125,255,138,0.10)'; ctx.fill();
@@ -1850,14 +1887,14 @@ function drawTitle() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('NEON KICK', W / 2, 96, `800 64px ${SANS}`, CFG.color.title);
   text('arcade 5-a-side football', W / 2, 142, `500 15px ${SANS}`, CFG.color.dim);
-  const items = titleItems();
-  drawMenu(items, 200, true, 48);
+  const items = titleItems(), y0 = 184, gap = 44;
+  drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0], N = padNames();
-  text(it.hint, W / 2, 200 + items.length * 48 + 2, `500 14px ${SANS}`, CFG.color.dim);
+  text(it.hint, W / 2, y0 + items.length * gap - 2, `500 14px ${SANS}`, CFG.color.dim);
   const sideHint = it.value !== undefined ? '   ·   ← → change' : '';
   text(usingTouch() ? (it.value !== undefined ? 'Tap again to change' : 'Tap to choose')
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${N.a} select${sideHint}` : `↑ ↓ choose   ·   Enter select${sideHint}`,
-  W / 2, 200 + items.length * 48 + 28, `500 12px ${SANS}`, CFG.color.faint);
+  W / 2, y0 + items.length * gap + 22, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 26, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1924,17 +1961,28 @@ function drawHowTo() {
     'or stay in the middle.',
   ]);
   ctx.textAlign = 'center';
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 28, `600 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 28, `600 ${usingTouch() ? 15 : 13}px ${SANS}`, CFG.color.dim);
 }
 
+function card(x, y, w, h, color) {
+  rrPath(x, y, w, h, 22); ctx.fillStyle = 'rgba(6,10,22,0.94)'; ctx.fill(); glowStroke(color, 1.4);
+}
+// A hint on a dark pill, so it reads over the pitch lines
+function pillText(s, y, font, color) {
+  ctx.font = font;
+  const w = ctx.measureText(s).width + 28;
+  rrPath(W / 2 - w / 2, y - 14, w, 28, 14); ctx.fillStyle = 'rgba(4,8,18,0.82)'; ctx.fill();
+  text(s, W / 2, y + 1, font, color);
+}
 function drawPause() {
   overlay(0.62);
+  card(W / 2 - 220, 104, 440, 336, CFG.color.title);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  glowText('PAUSED', W / 2, 180, `800 46px ${SANS}`, CFG.color.text);
-  drawMenu(PAUSE_ITEMS, 262);
+  glowText('PAUSED', W / 2, 150, `800 46px ${SANS}`, CFG.color.text);
+  drawMenu(pauseItems(), 218, true, 48);
   const N = padNames();
-  text(usingTouch() ? `Tap an option   ·   sound ${Sfx.muted ? 'off' : 'on'} (button at the top right)`
-    : `${usingPad() ? N.select : 'M'}: sound ${Sfx.muted ? 'off' : 'on'}`, W / 2, 380, `500 12px ${SANS}`, CFG.color.faint);
+  text(usingTouch() ? 'Tap an option' : usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : 'Esc: resume   ·   M: sound',
+    W / 2, 412, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, CFG.color.faint);
 }
 
 function drawResult() {
@@ -1943,6 +1991,9 @@ function drawResult() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const title = r.outcome === 'win' ? 'YOU WIN!' : r.outcome === 'lose' ? 'YOU LOSE' : 'DRAW';
   const color = r.outcome === 'win' ? CFG.color.good : r.outcome === 'lose' ? CFG.color.bad : CFG.color.warn;
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  card(W / 2 - 270, 62, 540, resultItems().length > 2 ? 420 : 370, color);
+  ctx.globalAlpha = 1;
   glowText(title, W / 2, 120, `800 56px ${SANS}`, color);
   text(`${TEAM_NAME[0]}  ${r.score[0]}  –  ${r.score[1]}  ${TEAM_NAME[1]}`, W / 2, 186, `800 30px ${MONO}`, CFG.color.text);
   if (r.kind === 'match') {
@@ -1957,7 +2008,7 @@ function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, H - 46, `600 14px ${SANS}`, CFG.color.text);
+  text(toast.text, W / 2, state === 'title' ? 28 : H - 46, `600 14px ${SANS}`, CFG.color.text); // never over the title's credits line
   ctx.globalAlpha = 1;
 }
 
@@ -2093,6 +2144,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+addEventListener('blur', () => { if (state === 'match' || state === 'pens') pauseGame(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && (state === 'match' || state === 'pens')) pauseGame();
 });

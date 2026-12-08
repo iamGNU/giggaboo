@@ -19,15 +19,15 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
   - A short end card shows your length and your best, with Play again ready to go.
 - **Speed** (Slow / Normal / Fast) sets how fast the snake glides in both modes. Slow is very relaxed.
 
-The best length for each mode, the total orbs eaten and your speed choice are saved in the browser.
+The best length for each mode and the total orbs eaten are saved in the browser for each player (the name picked on the game list). The first time a player opens the game, they start from this device's earlier saves. The speed choice and sound on/off are saved for the device.
 
 ## Controls
 
 | Action | Controller | Keyboard | Touch / mouse |
 |---|---|---|---|
-| Steer | D-pad / left stick | Arrows / W A S D | Swipe anywhere, or tap/click beside the head |
+| Steer | D-pad / left stick | Arrows / W A S D | Swipe anywhere (the dark bars beside the board too), or tap/click beside the head |
 | Start moving | Any direction or A / ✕ | Any direction, Enter or Space | Swipe or tap |
-| Pause | Start / Options | Esc or P | Pause button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | Pause button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 | Menus | D-pad / stick, A / ✕ select, B / ○ back | Arrows, Enter, Esc | Tap or click a choice |
 

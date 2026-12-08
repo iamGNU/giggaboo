@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Golf: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -786,7 +808,7 @@ const Input = {
   // The mouse or one finger: where it is (game pixels), held down, and pressed or let go this frame
   ptr: { x: W / 2, y: H / 2, down: false, pressed: false, released: false, moved: false, id: null },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0, turnHold: 0,
-  device: 'kb',            // what was used last: 'kb', 'mouse', 'touch' or 'pad'
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // what was used last: 'kb', 'mouse', 'touch' or 'pad' (phones start on touch)
   stick: { x: 0, y: 0, m: 0 },
   turn: 0,                 // aim turning speed this frame (radians per second)
   charge: false, chargeHeld: false, cancel: false,
@@ -799,7 +821,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -908,8 +930,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -957,18 +978,27 @@ function rumble(strong, weak, ms) {
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
 let diff = DIFFS.includes(load(KEY + 'diff', 'easy')) ? load(KEY + 'diff', 'easy') : 'easy';
-// Saved for each course: best round, which holes you've aced, how many holes in one, how far you've got, best per hole
+// Saved for each course, for whoever is playing (the name picked on the game list, read once at load):
+// best round, which holes you've aced, how many holes in one, how far you've got, best per hole
+const PLAYER = zuzuPlayer(), MINE = '.' + PLAYER;
+function loadMine(key, def) { // a player's first visit copies the old shared save, so nobody loses it
+  const mine = load(key + MINE, null);
+  if (mine != null) return mine;
+  const old = load(key, null);
+  if (old != null) save(key + MINE, old);
+  return old != null ? old : def;
+}
 const saves = [0, 1].map(c => ({
-  best: Number(load(KEY + 'best-' + c, 0)) || 0,
-  aced: (load(KEY + 'aced-' + c, '') + '000000000').slice(0, HOLES).split('').map(v => v === '1'),
-  aces: Math.max(0, Number(load(KEY + 'aces-' + c, 0)) | 0),
-  reach: clamp(Number(load(KEY + 'reach-' + c, 0)) | 0, 0, HOLES - 1),
-  hole: (load(KEY + 'holes-' + c, '') || '').split(',').concat(Array(HOLES).fill('')).slice(0, HOLES).map(v => clamp(Number(v) | 0, 0, MAX_STROKES)),
+  best: Number(loadMine(KEY + 'best-' + c, 0)) || 0,
+  aced: (loadMine(KEY + 'aced-' + c, '') + '000000000').slice(0, HOLES).split('').map(v => v === '1'),
+  aces: Math.max(0, Number(loadMine(KEY + 'aces-' + c, 0)) | 0),
+  reach: clamp(Number(loadMine(KEY + 'reach-' + c, 0)) | 0, 0, HOLES - 1),
+  hole: (loadMine(KEY + 'holes-' + c, '') || '').split(',').concat(Array(HOLES).fill('')).slice(0, HOLES).map(v => clamp(Number(v) | 0, 0, MAX_STROKES)),
 }));
 function saveCourse(c) {
   const s = saves[c];
-  save(KEY + 'best-' + c, s.best); save(KEY + 'aced-' + c, s.aced.map(v => (v ? '1' : '0')).join(''));
-  save(KEY + 'aces-' + c, s.aces); save(KEY + 'reach-' + c, s.reach); save(KEY + 'holes-' + c, s.hole.join(','));
+  save(KEY + 'best-' + c + MINE, s.best); save(KEY + 'aced-' + c + MINE, s.aced.map(v => (v ? '1' : '0')).join(''));
+  save(KEY + 'aces-' + c + MINE, s.aces); save(KEY + 'reach-' + c + MINE, s.reach); save(KEY + 'holes-' + c + MINE, s.hole.join(','));
 }
 const totalAces = () => saves[0].aces + saves[1].aces;
 const coursePar = c => COURSES[c].holes.reduce((a, h) => a + h.par, 0);
@@ -1789,7 +1819,10 @@ function drawHUD() {
   if (state === 'play' && G.phase === 'aim' && !G.charging && !G.drag) {
     ctx.globalAlpha = G.idleT < 4 && G.strokes > 0 ? 0.55 : 0.9;
     ctx.textAlign = 'center';
-    shadowText(controlHint(), W / 2, H - 13, `600 13px ${SANS}`, C.text);
+    const font = `600 ${usingTouch() ? 14 : 13}px ${SANS}`; ctx.font = font;
+    const hw = ctx.measureText(controlHint()).width + 28;
+    rrPath(W / 2 - hw / 2, H - 27, hw, 26, 13); ctx.fillStyle = 'rgba(4,5,14,0.82)'; ctx.fill();
+    text(controlHint(), W / 2, H - 13, font, C.text);
     ctx.globalAlpha = 1;
   }
 }
@@ -1849,7 +1882,7 @@ function drawHoled() {
   drawMenu(items, y0 + 166, t > 0.7, 46);
   if (items.length === 1) {
     const N = padNames();
-    text(usingPad() ? `${N.a} to continue` : usingTouch() ? 'Tap to continue' : Input.device === 'mouse' ? 'Click to continue' : 'Space to continue', W / 2, y0 + h - 18, `500 12px ${SANS}`, C.faint);
+    text(usingPad() ? `${N.a} to continue` : usingTouch() ? 'Tap to continue' : Input.device === 'mouse' ? 'Click to continue' : 'Space to continue', W / 2, y0 + h - 18, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   }
   ctx.globalAlpha = 1;
 }
@@ -1880,8 +1913,8 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const w = 360, h = 36;
   items.forEach((it, i) => {
-    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel, hh = Math.max(h, gap);
+    menuRects.push({ x, y: y - hh / 2, w, h: hh }); // taps between rows still land on one
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(96,96,255,0.2)'; ctx.fill();
@@ -1921,11 +1954,11 @@ function drawTitle() {
   glowText('NEON GOLF', W / 2, 62, `800 62px ${SANS}`, C.title);
   ctx.globalAlpha = 0.35; text('NEON GOLF', W / 2, 62, `800 62px ${SANS}`, '#ffffff'); ctx.globalAlpha = 1;
   text('mini golf under the stars', W / 2, 104, `500 15px ${SANS}`, C.dim);
-  const items = titleItems(), y0 = 156, gap = 40;
+  const items = titleItems(), y0 = 156, gap = 44;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 4, `500 14px ${SANS}`, C.dim);
-  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 12px ${SANS}`, C.faint);
+  text(menuKeysHint(it), W / 2, y0 + items.length * gap + 28, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
 
   const yb = H - 22, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
@@ -1945,7 +1978,7 @@ function drawTitle() {
 
 function drawHowTo() {
   drawBackdrop(0.92);
-  const N = padNames(), C = CFG.color;
+  const N = padNames(), C = CFG.color, fs = usingTouch() ? 14 : 13;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('HOW TO PLAY', W / 2, 38, `800 30px ${SANS}`, C.title);
   const rows = [
@@ -1966,22 +1999,22 @@ function drawHowTo() {
   heads.forEach((h, i) => text(h, cx[i + 1], 80, `800 11px ${SANS}`, i === active ? C.hi : C.faint));
   rows.forEach((r, i) => {
     const y = 104 + i * 22;
-    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 13px ${SANS}`, C.dim);
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${fs}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
-    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 13px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
+    for (let j = 1; j < 5; j++) text(r[j], cx[j], y, `600 ${fs}px ${SANS}`, j - 1 === active ? C.text : 'rgba(232,240,255,0.62)');
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 294, W - 120, 1);
   const col = (title, x, lines) => {
     text(title, x, 316, `800 11px ${SANS}`, C.faint);
-    lines.forEach((s, i) => text(s, x, 340 + i * 21, `500 13px ${SANS}`, C.text));
+    lines.forEach((s, i) => text(s, x, 340 + i * 21, `500 ${fs}px ${SANS}`, C.text));
   };
   col('THE HOLE', 60, ['Roll the ball into the cup in as', 'few putts as you can. Par is a', 'good score. No hurry, no fails:', 'after 10 putts it hops in for you.']);
   col('THE TOYS', 362, ['Walls bounce and bumpers kick.', 'Arrows are slopes; sand is slow.', 'Water: splash, back you go (+1).', 'Portals, spinners and sliders too!']);
   col('HOLES IN ONE', 664, ['In with your very first putt:', 'fireworks! Each one counts on the', 'leaderboard, in a course or', 'in Practice.']);
   ctx.textAlign = 'center';
   text(DIFF[diff].guide ? 'On Easy, dots show where the ball will roll, up to its first bounce.' : 'Tip: on Easy, dots show where the ball will roll, up to its first bounce.',
-    W / 2, 448, `600 13px ${SANS}`, C.warn);
-  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 26, `600 13px ${SANS}`, C.dim);
+    W / 2, 448, `600 ${fs}px ${SANS}`, C.warn);
+  text(usingPad() ? `${N.b}: back` : usingTouch() ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 26, `600 ${usingTouch() ? 15 : 13}px ${SANS}`, C.dim);
 }
 
 function drawCourses() {
@@ -2014,7 +2047,7 @@ function drawCourses() {
   if (sel) { ctx.fillStyle = 'rgba(96,96,255,0.18)'; ctx.fill(); glowStroke(C.hi, 1.5); }
   text('Back', W / 2, b.y + b.h / 2, `700 19px ${SANS}`, sel ? C.text : C.dim);
   text(usingTouch() ? 'Tap a course' : Input.device === 'mouse' ? 'Click a course' : usingPad() || Input.pad ? `← → choose   ·   ${N.a} play   ·   ${N.b} back` : '← → choose   ·   Enter play   ·   Esc back',
-    W / 2, 482, `500 12px ${SANS}`, C.faint);
+    W / 2, 482, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   ctx.textAlign = 'right';
   text(`Difficulty: ${DIFF[diff].label}`, W - 24, H - 20, `600 12px ${SANS}`, C.faint);
 }
@@ -2058,7 +2091,7 @@ function drawPractice() {
   }
   text(info, W / 2, 392, `500 14px ${SANS}`, C.dim);
   text(usingTouch() ? 'Tap a hole' : Input.device === 'mouse' ? 'Click a hole' : usingPad() || Input.pad ? `Arrows choose   ·   ${N.a} play   ·   ${N.b} back` : 'Arrows choose   ·   Enter play   ·   Esc back',
-    W / 2, 482, `500 12px ${SANS}`, C.faint);
+    W / 2, 482, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   ctx.textAlign = 'right';
   text(`Difficulty: ${DIFF[diff].label}`, W - 24, H - 20, `600 12px ${SANS}`, C.faint);
 }
@@ -2073,7 +2106,7 @@ function drawPause() {
   text(`${COURSES[L.ci].name}  ·  hole ${L.hi + 1}  ·  ${DIFF[diff].label}`, W / 2, top + 96, `500 14px ${SANS}`, C.dim);
   drawMenu(items, top + 140, true, 50);
   const N = padNames();
-  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, top + h - 22, `500 12px ${SANS}`, C.faint);
+  text(usingPad() ? `${N.start}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : 'Esc: resume   ·   M: sound', W / 2, top + h - 22, `500 ${usingTouch() ? 14 : 12}px ${SANS}`, C.faint);
   drawButton(SOUND_BTN, 'sound'); drawButton(PAUSE_BTN, 'pause');
 }
 
@@ -2099,7 +2132,7 @@ function drawResult() {
     text(String(h + 1), x, rowY[0], `700 13px ${SANS}`, C.faint);
     text(String(p), x, rowY[1], `600 14px ${MONO}`, C.dim);
     text(String(s), x, rowY[2], `800 18px ${MONO}`, r.aced[h] ? C.ace : s < p ? C.good : s === p ? C.text : C.warn);
-    if (r.aced[h]) text('★', x, rowY[2] - 24, `800 12px ${SANS}`, C.ace);
+    if (r.aced[h]) text('★', x + 13, rowY[2] - 9, `800 11px ${SANS}`, C.ace); // an ace is always a 1, so there's room beside it
   }
   text('Total', xt, rowY[0], `700 13px ${SANS}`, C.faint);
   text(String(r.par), xt, rowY[1], `600 14px ${MONO}`, C.dim);
@@ -2112,12 +2145,18 @@ function drawResult() {
   ctx.globalAlpha = 1;
 }
 
+function toastY() {
+  if (state === 'title') return 24;   // above the logo: clear of the credits line and the menu hints
+  if (state === 'play') return H - 46;
+  if (state === 'howto') return H - 60;
+  return H - 22;                      // pause, result and the course and hole pickers: below the card and its hints
+}
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? H - 46 : H - 60, w = ctx.measureText(toast.text).width + 32;
+  const y = toastY(), w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 13, w, 26, 13);
   ctx.fillStyle = 'rgba(10,14,32,0.9)'; ctx.fill();
   text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);

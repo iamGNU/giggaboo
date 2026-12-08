@@ -60,10 +60,10 @@ Two strikes in a row is a **Double**, three a **Turkey**. Strikes and spares set
 | All in one go | | | Drag back from the ball and let go | Swipe the ball up the lane |
 | Curve (while it rolls) | Hold LB / RB (L1 / R1), or the stick | Hold ← or → | Hold the ◀ ▶ curve buttons | Hold the ◀ ▶ curve buttons |
 | Back a step | B / ○ | Backspace | Right click | |
-| Pause | Start / Options | Esc or P | ‖ button (top right) | ‖ button (top right) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button | Speaker button |
 
-All the menus work with any of these: on a choice like a name or a level, ← → (or a tap on its left or right side) changes it. The How to Play screen and the hints during play show the controls for whatever you used last. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
+All the menus work with any of these: on a choice like a name or a level, ← → (or a tap on its left or right side) changes it. The How to Play screen and the hints during play show the controls for whatever you used last (on a touch screen, How to Play lists just the touch controls, in bigger text). The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
 
 ## Saved on this device
 

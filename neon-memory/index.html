@@ -38,7 +38,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Memory: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -87,6 +87,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -595,7 +617,7 @@ const Input = {
   // One pointer (mouse, pen or finger) in world coordinates
   mouse: { x: W / 2, y: H / 2, clicked: false, released: false, moved: false, down: false, id: null, type: 'mouse' },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0,
-  device: 'kb',     // 'kb', 'pad', 'mouse' or 'touch': whatever was used last
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // 'kb', 'pad', 'mouse' or 'touch': whatever was used last (phones start on touch)
   ls: { x: 0, y: 0, m: 0 },
   act: false, pause: false, mute: false, select: false, back: false,
   navUp: false, navDown: false, navLeft: false, navRight: false,
@@ -606,7 +628,7 @@ const Input = {
       if (!e.repeat) this.pressed.add(e.code);
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -701,8 +723,7 @@ const Input = {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       let dir = 0;
       if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
-      else if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      else dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (fresh) { this.stickDir = dir; this.stickHold = 0; }
       else if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
@@ -725,6 +746,8 @@ const Input = {
 };
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+// Text a player needs to read is at least 14 px on a phone
+const tpx = n => (Input.device === 'touch' ? Math.max(14, n) : n);
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -742,6 +765,19 @@ function shortId(id) {
 // ============================================================
 let state = 'title', stateT = 0, time = 0;
 let pausedFrom = 'play';
+// What a player earns (bests, boards cleared) is kept per player, picked on the game list; settings stay shared.
+// The player is read once, so switching in another tab never saves into someone else's slot.
+const PLAYER = zuzuPlayer();
+// A player's first visit copies the old shared save, so nobody loses progress (the old key stays)
+function loadMine(key, def) {
+  const v = load(key + '.' + PLAYER, null);
+  if (v !== null) return v;
+  const old = load(key, null);
+  if (old === null) return def;
+  save(key + '.' + PLAYER, old);
+  return old;
+}
+function saveMine(key, v) { save(key + '.' + PLAYER, v); }
 let sizeIdx = SIZES.findIndex(s => s.id === load('neonMemory.size', 'small'));
 if (sizeIdx < 0) sizeIdx = 1;
 let players = load('neonMemory.players', '1') === '2' ? 2 : 1;
@@ -749,10 +785,10 @@ let peekOn = load('neonMemory.peek', '0') === '1';
 let timerOn = load('neonMemory.timer', '0') === '1';
 const bestMoves = {}, bestTime = {};          // per size, 1 player only (0 = none yet)
 for (const s of SIZES) {
-  bestMoves[s.id] = Number(load('neonMemory.best.' + s.id, 0)) || 0;
-  bestTime[s.id] = Number(load('neonMemory.time.' + s.id, 0)) || 0;
+  bestMoves[s.id] = Number(loadMine('neonMemory.best.' + s.id, 0)) || 0;
+  bestTime[s.id] = Number(loadMine('neonMemory.time.' + s.id, 0)) || 0;
 }
-let cleared = Number(load('neonMemory.cleared', 0)) || 0;   // boards finished, all time
+let cleared = Number(loadMine('neonMemory.cleared', 0)) || 0;   // boards finished, all time
 Sfx.muted = load('neonMemory.muted', '0') === '1';
 const toast = { text: '', t: 0 };
 let resultInfo = null;
@@ -906,14 +942,14 @@ function finishGame() {
   let isBest = false, isBestTime = false;
   if (G.players === 1) {
     isBest = !bestMoves[id] || G.moves < bestMoves[id];
-    if (isBest) { bestMoves[id] = G.moves; save('neonMemory.best.' + id, G.moves); }
+    if (isBest) { bestMoves[id] = G.moves; saveMine('neonMemory.best.' + id, G.moves); }
     if (G.timer) {
       const t = Math.round(G.time * 10) / 10;
       isBestTime = !bestTime[id] || t < bestTime[id];
-      if (isBestTime) { bestTime[id] = t; save('neonMemory.time.' + id, t); }
+      if (isBestTime) { bestTime[id] = t; saveMine('neonMemory.time.' + id, t); }
     }
   }
-  cleared++; save('neonMemory.cleared', cleared);
+  cleared++; saveMine('neonMemory.cleared', cleared);
   if (G.players === 1) zuzuScore(1);   // family leaderboard: boards cleared (a 2-player board is shared, so it isn't anyone's)
   const s = G.scores;
   resultInfo = {
@@ -971,12 +1007,14 @@ function stepBoard(dt) {
 
 const SOUND_BTN = { x: W - 124, y: 12, w: 50, h: 50 };
 const PAUSE_BTN = { x: W - 64, y: 12, w: 50, h: 50 };
+// The tap area reaches 4 px past each button (58 px, a comfortable size on a phone)
+const hudHit = (p, r) => p.x >= r.x - 4 && p.x <= r.x + r.w + 4 && p.y >= r.y - 4 && p.y <= r.y + r.h + 4;
 
 // Cursor (keyboard / controller) and taps / clicks
 function boardInput() {
   const I = Input, m = I.mouse;
-  if (m.clicked && inRect(m, PAUSE_BTN)) { pauseGame(); return; }
-  if (m.clicked && inRect(m, SOUND_BTN)) { toggleSound(); return; }
+  if (m.clicked && hudHit(m, PAUSE_BTN)) { pauseGame(); return; }
+  if (m.clicked && hudHit(m, SOUND_BTN)) { toggleSound(); return; }
   const dr = I.navUp ? -1 : I.navDown ? 1 : 0, dc = dr ? 0 : I.navLeft ? -1 : I.navRight ? 1 : 0;
   if (dr || dc) {
     const r = clamp(((G.cursor / G.cols) | 0) + dr, 0, G.rows - 1), c = clamp((G.cursor % G.cols) + dc, 0, G.cols - 1);
@@ -1367,26 +1405,26 @@ function drawHUD() {
   glowText(G.size.label.toUpperCase(), LX, 52, `800 28px ${SANS}`, C.title);
   text(`${G.total} pairs  ·  ${G.size.name}`, LX, 82, `500 14px ${SANS}`, C.dim);
   if (G.players === 1) {
-    text('MOVES', LX, 136, `800 12px ${SANS}`, C.faint);
+    text('MOVES', LX, 136, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(String(G.moves), LX, 172, `800 42px ${MONO}`, C.text);
-    text('PAIRS FOUND', LX, 226, `800 12px ${SANS}`, C.faint);
+    text('PAIRS FOUND', LX, 226, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(`${G.pairs} / ${G.total}`, LX, 258, `800 26px ${SANS}`, C.text);
     bar(LX - 72, 282, 144, G.pairs / G.total, C.title);
-    text('BEST', LX, 330, `800 12px ${SANS}`, C.faint);
+    text('BEST', LX, 330, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(bestMoves[id] ? `${bestMoves[id]} moves` : 'not yet', LX, 356, `700 18px ${SANS}`, C.dim);
     if (G.timer) {
-      text('TIME', LX, 408, `800 12px ${SANS}`, C.faint);
+      text('TIME', LX, 408, `800 ${tpx(12)}px ${SANS}`, C.faint);
       text(fmtTime(G.time), LX, 440, `800 28px ${MONO}`, C.text);
       if (bestTime[id]) text(`best ${fmtTime(bestTime[id])}`, LX, 470, `500 14px ${SANS}`, C.faint);
     }
   } else {
     playerPanel(0, LX, 112);
-    text('PAIRS FOUND', LX, 318, `800 12px ${SANS}`, C.faint);
+    text('PAIRS FOUND', LX, 318, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(`${G.pairs} / ${G.total}`, LX, 346, `800 24px ${SANS}`, C.text);
-    text('MOVES', LX, 390, `800 12px ${SANS}`, C.faint);
+    text('MOVES', LX, 390, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(String(G.moves), LX, 418, `800 24px ${MONO}`, C.text);
     if (G.timer) {
-      text('TIME', LX, 462, `800 12px ${SANS}`, C.faint);
+      text('TIME', LX, 462, `800 ${tpx(12)}px ${SANS}`, C.faint);
       text(fmtTime(G.time), LX, 490, `800 24px ${MONO}`, C.text);
     }
     playerPanel(1, RX, 112);
@@ -1418,7 +1456,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 380, h = Math.min(40, gap - 4);
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the tap area covers the full row, no gaps
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(255,171,145,0.10)'; ctx.fill();
@@ -1463,7 +1501,7 @@ function drawTitle() {
   const keys = Input.device === 'touch' ? 'Tap to choose'
     : Input.device === 'mouse' ? 'Click to choose'
     : usingPad() || Input.pad ? `↑ ↓ choose   ·   ${NN.a} select${side}` : `↑ ↓ choose   ·   Enter select${side}`;
-  text(keys, W / 2, y0 + items.length * gap + 26, `500 13px ${SANS}`, CFG.color.faint);
+  text(keys, W / 2, y0 + items.length * gap + 26, `500 ${tpx(13)}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 22, pad = Input.pad, s = SIZES[sizeIdx];
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1474,9 +1512,9 @@ function drawTitle() {
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  text(bestMoves[s.id] ? `${s.label} best: ${bestMoves[s.id]} moves` : `${s.label}: no best yet`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
+  text(bestMoves[s.id] ? `${s.label} best: ${bestMoves[s.id]} moves` : `${s.label}: no best yet`, W - 24, yb, `600 ${tpx(12)}px ${MONO}`, CFG.color.dim);
   if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
-    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 12px ${SANS}`, CFG.color.faint);
+    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${tpx(12)}px ${SANS}`, CFG.color.faint);
   }
 }
 
@@ -1490,15 +1528,15 @@ function drawHowTo() {
   const rows = [
     ['Move the cursor', 'D-pad / left stick', 'Arrows / W A S D', '–'],
     ['Flip a card', NN.a, 'Space or Enter', 'Click or tap it'],
-    ['Hurry a miss', NN.a, 'Space or Enter', 'Tap any card'],
+    ['Hurry a miss', NN.a, 'Space or Enter', 'Tap anywhere'],
     ['Pause', `${NN.start} or R2`, 'Esc or P', '‖ button, top right'],
     ['Sound on / off', NN.select, 'M', 'Speaker button'],
   ];
   const cx = [226, 250, 440, 620];
   ctx.textAlign = 'left';
-  text('CONTROLLER', cx[1], 80, `800 12px ${SANS}`, C.faint);
-  text('KEYBOARD', cx[2], 80, `800 12px ${SANS}`, C.faint);
-  text('MOUSE / TOUCH', cx[3], 80, `800 12px ${SANS}`, C.faint);
+  text('CONTROLLER', cx[1], 80, `800 ${tpx(12)}px ${SANS}`, C.faint);
+  text('KEYBOARD', cx[2], 80, `800 ${tpx(12)}px ${SANS}`, C.faint);
+  text('MOUSE / TOUCH', cx[3], 80, `800 ${tpx(12)}px ${SANS}`, C.faint);
   rows.forEach((r, i) => {
     const y = 106 + i * 25;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 15px ${SANS}`, C.dim);
@@ -1507,7 +1545,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(60, 236, W - 120, 1);
   const col = (title, x, lines) => {
-    text(title, x, 262, `800 12px ${SANS}`, C.faint);
+    text(title, x, 262, `800 ${tpx(12)}px ${SANS}`, C.faint);
     lines.forEach(([s, c], i) => text(s, x, 290 + i * 24, `500 15px ${SANS}`, c ? C.dim : C.text));
   };
   col('THE GAME', 60, [
@@ -1559,7 +1597,7 @@ function drawPause() {
   drawMenu(pauseItems(), 236, true, 50);
   const NN = padNames();
   text(usingPad() ? `${NN.start}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : 'Esc: resume   ·   M: sound',
-    W / 2, 438, `500 13px ${SANS}`, CFG.color.faint);
+    W / 2, 438, `500 ${tpx(13)}px ${SANS}`, CFG.color.faint);
 }
 
 function drawResult() {
@@ -1572,7 +1610,7 @@ function drawResult() {
   if (r.players === 1) {
     glowText(r.isBest ? 'New best!' : 'All pairs found!', W / 2, 100, `800 46px ${SANS}`, r.isBest ? C.warn : C.title);
     text(r.perfect ? 'Perfect memory: not a single miss!' : r.word, W / 2, 142, `500 17px ${SANS}`, r.perfect ? C.good : C.dim);
-    text('MOVES', W / 2, 180, `800 12px ${SANS}`, C.faint);
+    text('MOVES', W / 2, 180, `800 ${tpx(12)}px ${SANS}`, C.faint);
     text(String(r.moves), W / 2, 216, `800 46px ${MONO}`, C.text);
     text(!r.isBest ? `Best on ${r.size.label}: ${r.best} moves` : r.prevBest ? `Your old best was ${r.prevBest} moves` : `Your first ${r.size.label} board: well done!`,
       W / 2, 258, `600 17px ${SANS}`, C.dim);
@@ -1599,7 +1637,8 @@ function drawToast() {
   ctx.globalAlpha = Math.min(1, toast.t * 3);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${SANS}`;
-  const y = state === 'play' ? H - 21 : H - 52, w = ctx.measureText(toast.text).width + 32;
+  // the title and result card keep the bottom for their hints and credits: there the toast sits in the free strip at the top
+  const y = state === 'play' ? H - 21 : state === 'title' || state === 'result' ? 22 : H - 52, w = ctx.measureText(toast.text).width + 32;
   rrPath(W / 2 - w / 2, y - 14, w, 28, 14);
   ctx.fillStyle = 'rgba(10,14,32,0.92)'; ctx.fill();
   text(toast.text, W / 2, y, `600 14px ${SANS}`, CFG.color.text);

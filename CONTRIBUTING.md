@@ -24,6 +24,8 @@ You don't need to be an expert. There's a small, complete starter game in [`game
   - under 1 MB
 - **Every way to play:** controller, keyboard, mouse and touch. Keep the controller block at the top of the template's script: it makes **R2** the menu and back button in every game (so don't use R2 for play), and it fixes low-cost Android gamepads.
 - **An "All Games" menu item** that goes back to `../index.html`.
+- **Save progress for each player.** Families share one device, so levels reached, puzzles solved and bests belong to the player picked on the game list. The template shows how: it reads the player once (`const PLAYER = zuzuPlayer()`) and adds it to the save key. Settings like sound can stay shared.
+- **Big enough to tap.** On a phone the game is drawn smaller, so make menu rows and on-screen buttons at least 56 px tall in the game's 960 × 540 world, and keep text players need to read at 14 px or more.
 - **Credit yourself.** Put your name in `<meta name="author">` and on the menu screen ("Made by ...").
 - **Keep the shared parts from the template:**
   - the three app `<link>` tags in `<head>`
@@ -72,7 +74,7 @@ The neon look isn't required, but it helps your game fit in.
      ```
 
      Then give the card your game's colour, next to the others in the `<style>` block: `.comet { --c: #7fd8ff; }`
-     Add `data-new` to the card's `<a>` to give it a NEW badge for a while. The counts on the page update by themselves.
+     Add `data-new` to the card's `<a>` to give it a NEW badge for a while.
    - **`README.md`**: add a row to the same section's table: `| | [Neon Comet](neon-comet/) | One line about your game. By Your Name |` (leave the first cell empty: your game's picture goes there once it's merged)
    - **`sw.js`**: add `'neon-comet'` to the `GAMES` list, so your game is saved for offline play.
 

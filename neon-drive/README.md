@@ -31,17 +31,19 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 - **Assist** (On by default) makes bends push you less and steers you back onto the road if you drift off. Turn it off for more of a challenge.
 - **Sound** turns the soft engine hum and the chimes on or off.
 
+The track, Rivals, Assist and Sound are kept for the whole device. Wins, km driven, best laps and race records are saved for each player (the name picked on the game list). On a player's first visit the game copies this device's earlier records over.
+
 ## Controls
 
 | Action | Controller | Keyboard | Mouse / touch |
 |---|---|---|---|
-| Gas | RT / R2 or A / ✕ | ↑ or W | Hold the mouse button (on touch, the gas is automatic) |
-| Brake | LT / L2, B / ○ or X / □ | ↓, S or Space | Let go |
-| Steer | Left stick or D-pad | ← → or A D | Hold to the left or right of the car |
-| Pause | Start / Options | Esc or P | ‖ button (top right) |
+| Gas | A / ✕ | ↑ or W | Hold the mouse button (on touch, the gas is automatic) |
+| Brake | LT / L2, B / ○ or X / □ | ↓, S or Space | Mouse: let go. Touch: hold a second finger down |
+| Steer | Left stick or D-pad | ← → or A D | Hold to the left or right of the car (on a phone the dark side bars work too) |
+| Pause | Start / Options, or R2 | Esc or P | ‖ button (top right) |
 | Sound on/off | Back / Create | M | Speaker button (top right) |
 
-All the menus work with any of these: click or tap an option to choose it. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
+All the menus work with any of these: click or tap an option to choose it. Sound on or off is remembered. The game pauses when you switch tabs or unplug the controller, and it keeps the screen awake while you play.
 
 ## For slower computers
 

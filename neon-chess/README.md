@@ -10,7 +10,7 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 ## Three ways to play
 
-- **Play the Computer:** pick your colour (White, Black or Random) and the computer's rating. Your game saves itself after every move; choose **Continue** on the title to carry on later.
+- **Play the Computer:** pick your colour (White, Black or Random) and the computer's rating. Your game saves itself after every move; choose **Continue** on the title to carry on later. There's one saved game for each player picked on the game list (Play the Computer or Two Players). Starting a new game while one is saved asks you to press **Start** again first, so a saved game isn't replaced by accident. The first time a player opens the game, a game saved before this change is copied in for them.
 - **Two Players:** pass one device between you. **Turn the board each move** (off at first) turns the board to whoever's move it is, which is handy on a phone or tablet lying flat between you.
 - **Kids: Learn Chess:** short, friendly lessons, from the board and each piece to checkmate and the special moves, then two mini games. See below.
 

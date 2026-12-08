@@ -41,7 +41,7 @@
 </head>
 <body>
 <div id="turn">↻ Turn your phone sideways for a bigger view</div>
-<canvas id="game" width="960" height="540"></canvas>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Snake: a game. Play with a controller, keyboard, mouse or touch."></canvas>
 <script>
 'use strict';
 // Controllers, the same in every Giggaboo game:
@@ -90,6 +90,28 @@
     };
   } catch (e) { /* read-only here: controllers work as the browser reports them */ }
 })();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
 
 // ============================================================
 // 1. Settings (tweak these to change how the game feels)
@@ -296,7 +318,7 @@ const Input = {
   keys: new Set(), pressed: new Set(), navKeys: new Set(),
   mouse: { x: W / 2, y: H / 2, clicked: false, moved: false },
   pad: null, padIndex: null, prev: [], stickDir: 0, stickHold: 0, steerDir: -1,
-  device: 'kb',
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb',   // phones start with tap hints
   ls: { x: 0, y: 0, m: 0 },
   evDirs: [], evTaps: [], swipe: null,
   dirs: [], taps: [],          // this frame: direction presses (in order) and taps/clicks on the board
@@ -312,17 +334,20 @@ const Input = {
       }
       if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
       this.keys.add(e.code);
-      this.device = 'kb';
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
       Sfx.init();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.swipe = null; });
-    // Pointer: a mouse click acts at once; a finger either swipes (turn) or taps (menus, turn toward the tap)
-    canvas.addEventListener('pointerdown', e => {
+    // Pointer: a mouse click acts at once; a finger either swipes (turn) or taps (menus, turn toward the tap).
+    // Fingers are read on the whole page, so a swipe can start on the black bars beside the game.
+    const onPage = e => e.target === canvas || e.target === document.body || e.target === document.documentElement;
+    addEventListener('pointerdown', e => {
+      if (!onPage(e)) return;
       const p = this.toWorld(e);
       Sfx.init();
       if (e.pointerType === 'mouse') {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || e.target !== canvas) return;
         this.device = 'mouse'; this.mouse.clicked = true; this.evTaps.push(p);
         return;
       }
@@ -331,9 +356,9 @@ const Input = {
       this.swipe = { id: e.pointerId, x: p.x, y: p.y, x0: p.x, y0: p.y, swiped: false };
       try { if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
-    canvas.addEventListener('pointermove', e => {
+    addEventListener('pointermove', e => {
       const p = this.toWorld(e);
-      if (e.pointerType === 'mouse') { this.mouse.moved = true; return; }
+      if (e.pointerType === 'mouse') { if (e.target === canvas) this.mouse.moved = true; return; }
       const s = this.swipe;
       if (!s || s.id !== e.pointerId) return;
       const dx = p.x - s.x, dy = p.y - s.y;
@@ -351,8 +376,8 @@ const Input = {
       const p = this.toWorld(e);
       if (!s.swiped && Math.hypot(p.x - s.x0, p.y - s.y0) < CFG.swipe) { this.mouse.clicked = true; this.evTaps.push(p); }
     };
-    canvas.addEventListener('pointerup', endTouch);
-    canvas.addEventListener('pointercancel', endTouch);
+    addEventListener('pointerup', endTouch);
+    addEventListener('pointercancel', endTouch);
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('gamepadconnected', e => {
       this.padIndex = e.gamepad.index; this.prev.length = 0; this.device = 'pad';
@@ -428,8 +453,7 @@ const Input = {
       if (sd !== this.steerDir) { if (sd >= 0) dirs.push(sd); this.steerDir = sd; }
       // Left stick as a menu cursor: one step per push, auto-repeat when held.
       let dir = 0;
-      if (Math.abs(ay) > 0.6 && Math.abs(ay) >= Math.abs(ax)) dir = ay < 0 ? 1 : 2;
-      else if (Math.abs(ax) > 0.6) dir = ax < 0 ? 3 : 4;
+      dir = stickMenuDir(ax, ay, this.stickDir);
       let step = 0;
       if (dir !== this.stickDir) { this.stickDir = dir; this.stickHold = 0; step = dir; }
       else if (dir) { this.stickHold += dt; if (this.stickHold > 0.35) { this.stickHold = 0.22; step = dir; } }
@@ -461,6 +485,7 @@ const Input = {
 
 function usingPad() { return !!Input.pad && Input.device === 'pad'; }
 function usingPointer() { return Input.device === 'touch' || Input.device === 'mouse'; }
+const fz = n => (Input.device === 'touch' ? Math.max(14, n) : n);   // phones: small text at least 14 px
 function padNames() {
   const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
   const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
@@ -477,10 +502,20 @@ function shortId(id) {
 let state = 'title', stateT = 0, time = 0;
 let pausedFrom = 'play';
 let speed = SPEEDS.includes(load('neonSnake.speed', 'normal')) ? load('neonSnake.speed', 'normal') : 'normal';
+// Bests and counts are saved per player (the name picked on the game list), read once so a switch in another
+// tab can't move a run to someone else. A player's first visit copies the old device-wide save.
+const PLAYER = zuzuPlayer();
+function loadIntP(key) {
+  const k = key + '.' + PLAYER;
+  if (load(k, null) == null && load(key, null) != null) save(k, load(key, '0'));
+  return loadInt(k);
+}
+function saveP(key, v) { save(key + '.' + PLAYER, v); }
 const stats = {
-  bestCalm: loadInt('neonSnake.bestCalm'), bestClassic: loadInt('neonSnake.bestClassic'),
-  orbs: loadInt('neonSnake.orbs'), runs: loadInt('neonSnake.runs'),
+  bestCalm: loadIntP('neonSnake.bestCalm'), bestClassic: loadIntP('neonSnake.bestClassic'),
+  orbs: loadIntP('neonSnake.orbs'), runs: loadIntP('neonSnake.runs'),
 };
+Sfx.muted = load('neonSnake.muted', '0') === '1';
 const toast = { text: '', t: 0 };
 let resultInfo = null;
 const parts = new Pool(LOW_RES ? 120 : 220, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 }));
@@ -488,7 +523,7 @@ const rings = new Pool(16, () => ({ x: 0, y: 0, r0: 0, r1: 0, life: 0, max: 1, c
 const ghosts = [];  // pieces trimmed off in Calm mode, dissolving bead by bead
 
 function showToast(text) { toast.text = text; toast.t = 2; }
-function toggleSound() { Sfx.toggle(); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
+function toggleSound() { Sfx.toggle(); save('neonSnake.muted', Sfx.muted ? 1 : 0); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
 
 let menuSel = 0;
 const menuRects = [];
@@ -524,7 +559,7 @@ function startRun(mode) {
   run.prevBest = stats[bestKey(mode)]; run.newBest = false; run.recorded = false;
   run.fx.length = 0; ghosts.length = 0; parts.clear(); rings.clear();
   placeFood(cx + 6, cy); // the first orb waits straight ahead
-  stats.runs++; save('neonSnake.runs', stats.runs);
+  stats.runs++; saveP('neonSnake.runs', stats.runs);
   setState('play');
   Sfx.init();
 }
@@ -609,11 +644,11 @@ function eat() {
   run.combo = run.moves - run.lastEatMove <= CFG.comboMoves ? run.combo + 1 : 0;
   run.lastEatMove = run.moves;
   if (run.mode === 'calm') run.hue = SNAKE_HUE.calm + run.eaten * HUE_PER_ORB;
-  stats.orbs++; save('neonSnake.orbs', stats.orbs);
+  stats.orbs++; saveP('neonSnake.orbs', stats.orbs);
   const len = run.body.length, key = bestKey(run.mode);
   let cheer = false;
   if (len > stats[key]) {
-    stats[key] = len; save('neonSnake.' + key, len);
+    stats[key] = len; saveP('neonSnake.' + key, len);
     if (!run.newBest && run.prevBest > CFG.startLen) cheer = true;
     run.newBest = true;
   }
@@ -648,6 +683,7 @@ function recordRun() {
 function finishRun() {
   recordRun();
   const key = bestKey(run.mode);
+  if (run.body.length > stats[key]) { stats[key] = run.body.length; saveP('neonSnake.' + key, stats[key]); } // a run that never ate counts too
   resultInfo = {
     mode: run.mode, len: run.body.length, best: stats[key], eaten: run.eaten, reason: run.reason,
     newBest: run.prevBest > 0 && run.body.length > run.prevBest,
@@ -697,6 +733,8 @@ function tapDir(tp) {
 
 const HUD_SOUND = { x: 822, y: 10, w: 36, h: 36 };
 const HUD_PAUSE = { x: 862, y: 10, w: 36, h: 36 };
+// Their tap boxes are bigger than the icons (56+ px), so a near-miss belongs to the button and never turns the snake
+const SOUND_HIT = { x: 804, y: 0, w: 56, h: 60 }, PAUSE_HIT = { x: 860, y: 0, w: 100, h: 60 };
 
 function updatePlay(dt) {
   run.t += dt;
@@ -714,8 +752,8 @@ function updatePlay(dt) {
   }
 
   for (const tp of Input.taps) {
-    if (inRect(tp, HUD_PAUSE)) { pauseGame(); return; }
-    if (inRect(tp, HUD_SOUND)) { toggleSound(); continue; }
+    if (inRect(tp, PAUSE_HIT)) { pauseGame(); return; }
+    if (inRect(tp, SOUND_HIT)) { toggleSound(); continue; }
     const d = tapDir(tp);
     if (d >= 0) wantTurn(d);
   }
@@ -815,8 +853,8 @@ function menuInput(items) {
 // ============================================================
 // Main update
 // ============================================================
-const TITLE_SOUND = { x: W - 52, y: 8, w: 40, h: 36 };
-const PAUSE_SOUND = { x: W / 2 - 120, y: 418, w: 240, h: 28 };
+const TITLE_SOUND = { x: W - 52, y: 8, w: 40, h: 36 }, TITLE_SOUND_HIT = { x: W - 60, y: 0, w: 60, h: 56 };
+const PAUSE_SOUND = { x: W / 2 - 120, y: 410, w: 240, h: 44 };
 
 function update(dt) {
   time += dt; stateT += dt;
@@ -826,7 +864,7 @@ function update(dt) {
 
   switch (state) {
     case 'title': {
-      if (Input.mouse.clicked && inRect(Input.mouse, TITLE_SOUND) && Sfx.ctx && Sfx.ctx.state === 'running') { toggleSound(); break; }
+      if (Input.mouse.clicked && inRect(Input.mouse, TITLE_SOUND_HIT) && Sfx.ctx && Sfx.ctx.state === 'running') { toggleSound(); break; }
       const id = menuInput(titleItems());
       if (id === 'calm' || id === 'classic') startRun(id);
       else if (id === 'howto') setState('howto');
@@ -1112,7 +1150,7 @@ function drawHUD() {
   const label = MODE_LABEL[run.mode].toUpperCase();
   text(label, BX, y, `800 15px ${SANS}`, modeCol);
   const lw = ctx.measureText(label).width;
-  text(`·  ${SPEED_LABEL[speed]}`, BX + lw + 10, y, `600 13px ${SANS}`, CFG.color.dim);
+  text(`·  ${SPEED_LABEL[speed]}`, BX + lw + 10, y, `600 ${fz(13)}px ${SANS}`, CFG.color.dim);
   ctx.textAlign = 'center';
   glowText(`Length ${run.body.length}`, W / 2, y, `800 22px ${SANS}`, CFG.color.text, 5);
   ctx.textAlign = 'right';
@@ -1134,7 +1172,7 @@ function drawReady() {
   ctx.globalAlpha = 0.8 + 0.2 * Math.sin(time * 3);
   glowText(msg, W / 2, y - 10, `700 19px ${SANS}`, CFG.color.text, 4);
   ctx.globalAlpha = 1;
-  text(usingPad() ? `${sub}   ·   ${N.start}: pause` : sub, W / 2, y + 16, `500 13px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${sub}   ·   ${N.start}: pause` : sub, W / 2, y + 16, `500 ${fz(13)}px ${SANS}`, CFG.color.dim);
 }
 
 function drawPlay() {
@@ -1156,7 +1194,7 @@ function drawMenu(items, y0, enabled = true, gap = 52) {
   const w = 330, h = 40;
   items.forEach((it, i) => {
     const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
-    menuRects.push({ x, y: y - h / 2, w, h });
+    menuRects.push({ x, y: y - gap / 2, w, h: gap }); // the whole row pitch, so taps between rows still count
     if (sel) {
       rrPath(x, y - h / 2, w, h, h / 2);
       ctx.fillStyle = 'rgba(125,240,208,0.10)'; ctx.fill();
@@ -1216,12 +1254,14 @@ function drawTitle() {
   const items = titleItems();
   drawMenu(items, 200, true, 48);
   const it = items[menuSel] || items[0], N = padNames();
-  text(it.hint, W / 2, 200 + items.length * 48 + 2, `500 14px ${SANS}`, CFG.color.dim);
+  const hy = 200 + items.length * 48 + 2;
+  rrPath(W / 2 - 290, hy - 18, 580, 60, 24); ctx.fillStyle = 'rgba(5,7,15,0.78)'; ctx.fill(); // the ribbon passes behind this band
+  text(it.hint, W / 2, hy, `500 14px ${SANS}`, CFG.color.dim);
   const sideHint = it.value !== undefined ? '   ·   ← → change' : '';
   const how = usingPad() || (Input.pad && !usingPointer()) ? `↑ ↓ choose   ·   ${N.a} select${sideHint}`
     : Input.device === 'touch' ? 'Tap a choice' : Input.device === 'mouse' ? 'Click a choice'
     : `↑ ↓ choose   ·   Enter select${sideHint}`;
-  text(how, W / 2, 200 + items.length * 48 + 28, `500 12px ${SANS}`, CFG.color.faint);
+  text(how, W / 2, 200 + items.length * 48 + 28, `500 ${fz(12)}px ${SANS}`, CFG.color.faint);
 
   const yb = H - 26, pad = Input.pad;
   ctx.beginPath(); ctx.arc(30, yb, 4, 0, TAU); ctx.fillStyle = pad ? CFG.color.good : CFG.color.warn; ctx.fill();
@@ -1232,8 +1272,8 @@ function drawTitle() {
   drawCreditsLink(text, yb, `500 12px ${SANS}`, CFG.color.dim);
   text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0');
   ctx.textAlign = 'right';
-  text(`Best  Calm ${stats.bestCalm}  ·  Classic ${stats.bestClassic}`, W - 24, yb, `600 12px ${MONO}`, CFG.color.dim);
-  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text('click for sound', W - 24, 24, `500 11px ${SANS}`, CFG.color.faint);
+  text(`Best  Calm ${stats.bestCalm}  ·  Classic ${stats.bestClassic}`, W - 24, yb, `600 ${fz(12)}px ${MONO}`, CFG.color.dim);
+  if (!Sfx.ctx || Sfx.ctx.state !== 'running') text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fz(11)}px ${SANS}`, CFG.color.faint);
   else drawIconBtn(TITLE_SOUND, 'sound');
 }
 
@@ -1252,9 +1292,9 @@ function drawHowTo() {
     ['Menus', `D-pad + ${N.a}, ${N.b} back`, 'Arrows + Enter', 'Tap a choice'],
   ];
   ctx.textAlign = 'left';
-  text('CONTROLLER', C1, 90, `800 11px ${SANS}`, CFG.color.faint);
-  text('KEYBOARD', C2, 90, `800 11px ${SANS}`, CFG.color.faint);
-  text('TOUCH / MOUSE', C3, 90, `800 11px ${SANS}`, CFG.color.faint);
+  text('CONTROLLER', C1, 90, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
+  text('KEYBOARD', C2, 90, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
+  text('TOUCH / MOUSE', C3, 90, `800 ${fz(11)}px ${SANS}`, CFG.color.faint);
   rows.forEach((r, i) => {
     const y = 116 + i * 25;
     ctx.textAlign = 'right'; text(r[0], C1 - 20, y, `600 14px ${SANS}`, CFG.color.dim);
@@ -1265,7 +1305,7 @@ function drawHowTo() {
   });
   ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(90, 254, W - 180, 1);
   const col = (title, color, x, lines) => {
-    text(title, x, 280, `800 12px ${SANS}`, color);
+    text(title, x, 280, `800 ${fz(12)}px ${SANS}`, color);
     lines.forEach((s, i) => text(s, x, 308 + i * 25, `500 14px ${SANS}`, CFG.color.text));
   };
   col('CALM', CFG.color.calm, 110, [
@@ -1284,19 +1324,21 @@ function drawHowTo() {
   ]);
   ctx.textAlign = 'center';
   text('Quick presses are remembered, so you can make tight U-turns. Speed is set on the main menu.',
-    W / 2, 452, `500 13px ${SANS}`, CFG.color.dim);
-  text(usingPad() ? `${N.b}: back` : Input.device === 'touch' ? 'Tap: back' : 'Esc or click: back', W / 2, H - 28, `600 13px ${SANS}`, CFG.color.dim);
+    W / 2, 452, `500 ${fz(13)}px ${SANS}`, CFG.color.dim);
+  text(usingPad() ? `${N.b}: back` : Input.device === 'touch' ? 'Tap: back' : 'Esc or click: back', W / 2, H - 28, `600 ${fz(13)}px ${SANS}`, CFG.color.dim);
 }
 
 function drawPause() {
   overlay(0.62);
+  rrPath(W / 2 - 250, 118, 500, 350, 26); ctx.fillStyle = 'rgba(6,9,20,0.93)'; ctx.fill(); // a calm card, so the board never shows through the words
+  ctx.globalAlpha = 0.5; glowStroke(CFG.color.dim, 1.2); ctx.globalAlpha = 1;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 168, `800 46px ${SANS}`, CFG.color.text);
   text(`${MODE_LABEL[run.mode]}  ·  Length ${run.body.length}  ·  Orbs this run ${run.eaten}`, W / 2, 214, `600 15px ${SANS}`, CFG.color.dim);
   drawMenu(PAUSE_ITEMS, 268);
   const N = padNames(), key = usingPad() ? N.select : Input.device === 'touch' ? 'Tap here' : 'M';
   const hover = Input.device === 'mouse' && inRect(Input.mouse, PAUSE_SOUND);
-  text(`${key}: sound ${Sfx.muted ? 'off' : 'on'}`, W / 2, PAUSE_SOUND.y + PAUSE_SOUND.h / 2, `500 13px ${SANS}`, hover ? CFG.color.text : CFG.color.faint);
+  text(`${key}: sound ${Sfx.muted ? 'off' : 'on'}`, W / 2, PAUSE_SOUND.y + PAUSE_SOUND.h / 2, `500 ${fz(13)}px ${SANS}`, hover ? CFG.color.text : CFG.color.faint);
 }
 
 function drawResult() {
@@ -1315,8 +1357,9 @@ function drawResult() {
 function drawToast() {
   if (toast.t <= 0) return;
   ctx.globalAlpha = Math.min(1, toast.t * 3);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text(toast.text, W / 2, H - 46, `600 14px ${SANS}`, CFG.color.text);
+  ctx.textBaseline = 'middle';
+  if (state === 'title' || state === 'howto') { ctx.textAlign = 'right'; text(toast.text, W - 24, H - 50, `600 14px ${SANS}`, CFG.color.text); }
+  else { ctx.textAlign = 'center'; text(toast.text, W / 2, H - 46, `600 14px ${SANS}`, CFG.color.text); }
   ctx.globalAlpha = 1;
 }
 
