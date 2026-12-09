@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Neon Cricket: Arcade Cricket Under the Lights | Giggaboo</title>
 <!-- Search and link previews: written by tools/make-previews.mjs -->
-<meta name="description" content="Arcade cricket under the lights. Time your shots for fours and sixes, then bowl to a CPU team. Free, no ads, plays in your browser.">
+<meta name="description" content="Arcade cricket under the lights. Time your shots for fours and sixes, bowl to a CPU team, and win the Neon Cup. Free, no ads, plays in your browser.">
 <link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-cricket/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Giggaboo">
 <meta property="og:title" content="Neon Cricket: Arcade Cricket Under the Lights">
-<meta property="og:description" content="Arcade cricket under the lights. Time your shots for fours and sixes, then bowl to a CPU team. Free, no ads, plays in your browser.">
+<meta property="og:description" content="Arcade cricket under the lights. Time your shots for fours and sixes, bowl to a CPU team, and win the Neon Cup. Free, no ads, plays in your browser.">
 <meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-cricket/">
 <meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-cricket.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Neon Cricket: Arcade Cricket Under the Lights. Free on Giggaboo.">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Cricket","description":"Arcade cricket under the lights. Time your shots for fours and sixes, then bowl to a CPU team.","url":"https://iamgnu.github.io/giggaboo/neon-cricket/","image":"https://iamgnu.github.io/giggaboo/previews/neon-cricket.jpg","genre":"Sports","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Cricket","description":"Arcade cricket under the lights. Time your shots for fours and sixes, bowl to a CPU team, and win the Neon Cup.","url":"https://iamgnu.github.io/giggaboo/neon-cricket/","image":"https://iamgnu.github.io/giggaboo/previews/neon-cricket.jpg","genre":"Sports","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
 <!-- end of search and link previews -->
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
 <meta name="theme-color" content="#05070f">
@@ -178,6 +178,13 @@ const RIVALS = [
   { name: 'Sparklers', color: '#ff7ad9', players: ['Tara', 'Kai', 'Wren'],  bowls: ['spin', 'pace', 'pace'] },
 ];
 const NETS_TEAM = { name: 'Nets', color: '#8fd8ff', players: ['Bowling machine'], bowls: ['pace', 'spin'] };
+// Team Giggaboo's kit, picked in the Clubhouse: shirt colours (none the same as a rival's) and stripe colours
+const KIT_COLORS = [['Orange', '#ffb13b'], ['Red', '#ff5d5d'], ['Gold', '#ffe14d'], ['Mint', '#4dffb8'], ['Blue', '#5b8cff'], ['Coral', '#ff8a6b'], ['White', '#eef2ff']];
+const STRIPES = [['Gold', '#ffd166'], ['White', '#ffffff'], ['Pink', '#ff7ad9'], ['Cyan', '#5ee7ff'], ['Lime', '#c6f86b'], ['Purple', '#b98cff'], ['Red', '#ff5d5d']];
+// The Neon Cup: three knockout rounds, each against a different rival team
+const ROUND = ['quarter-final', 'semi-final', 'final'];
+const MILESTONES = [25, 50];   // a batter's runs worth a celebration
+const SUPER_MAX = 3;           // Super Overs to try before a tie stands
 
 // The fielding side, in field coordinates (metres from the middle of the pitch; z toward the bowler's end)
 const FIELDERS = [
@@ -326,14 +333,15 @@ function rr(g, x, y, w, h, r) {
   g.closePath();
 }
 
-// The stadium seen from one camera: sky, stands full of tiny lights, floodlights, the outfield,
-// the rope, a sight screen and the pitch with its creases. Drawn once, then copied every frame.
+// The stadium seen from one camera: night sky, floodlight towers, tiered stands under a roof, the crowd as
+// tiny lights, boards round the rope, the striped outfield and the pitch. Drawn once, then copied every frame.
+// The canvas keeps some crowd spots (.spots) where camera flashes go off, and more (.wave: x, y, colour) for the crowd's wave.
 function buildScene(c) {
-  const L = layer(W, H), g = L.g, C = CFG.color;
+  const L = layer(W, H), g = L.g, C = CFG.color, spots = [], wave = [];
   const hz = c.cy - c.f * c.sp / c.cp;
   const r = mulberry32(c.dir > 0 ? 11 : 23);
   let gr = g.createLinearGradient(0, 0, 0, hz + 10);
-  gr.addColorStop(0, '#02030b'); gr.addColorStop(0.55, '#0a0b28'); gr.addColorStop(1, '#2d1548');
+  gr.addColorStop(0, '#02030b'); gr.addColorStop(0.5, '#0a0b2a'); gr.addColorStop(0.86, '#25123f'); gr.addColorStop(1, '#3b1a56');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
   for (let i = 0; i < (LOW_RES ? 50 : 110); i++) {
     g.globalAlpha = 0.2 + r() * 0.6; g.fillStyle = '#ffffff';
@@ -355,56 +363,119 @@ function buildScene(c) {
     pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
     if (close) g.closePath();
   };
-  const rope = ring(ROPE.x, ROPE.z, 0), top = ring(ROPE.x * 1.3, ROPE.z * 1.3, 9);
-  // Floodlights on tall poles behind the stands
+  // Points in pitch coordinates as one screen path; false if any of them is behind the camera
+  const quad = (pts, minD = 1.2) => {
+    g.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      proj(c, pts[i][0], pts[i][1], pts[i][2]);
+      if (PT.d < minD) return false;
+      if (i) g.lineTo(PT.x, PT.y); else g.moveTo(PT.x, PT.y);
+    }
+    g.closePath();
+    return true;
+  };
+  const oval = (k, y, a) => [Math.cos(a) * ROPE.x * k, y, Math.sin(a) * ROPE.z * k + MID];
+  // Floodlight towers behind the stands: a lattice mast with a bank of lamps on top
+  const lamps = [];
   for (const a0 of [0.72, 1.2, 1.94, 2.42]) {
     const a = a0 * c.dir, bx = Math.cos(a) * ROPE.x * 1.42, bz = Math.sin(a) * ROPE.z * 1.42 + MID;
     proj(c, bx, 0, bz, PT2); const bxs = PT2.x, bys = PT2.y, bd = PT2.d;
     proj(c, bx, 17, bz, PT2);
     if (bd < 3 || PT2.x < -40 || PT2.x > W + 40) continue;
-    g.strokeStyle = '#1a2142'; g.lineWidth = Math.max(1.5, 0.5 * PT2.s);
-    g.beginPath(); g.moveTo(bxs, bys); g.lineTo(PT2.x, PT2.y); g.stroke();
-    const lw = 6 * PT2.s, lh = 2.4 * PT2.s;
-    const halo = g.createRadialGradient(PT2.x, PT2.y, 0, PT2.x, PT2.y, lw * 2.2);
-    halo.addColorStop(0, 'rgba(230,240,255,0.45)'); halo.addColorStop(1, 'rgba(160,190,255,0)');
-    g.fillStyle = halo; g.fillRect(PT2.x - lw * 2.2, PT2.y - lw * 2.2, lw * 4.4, lw * 4.4);
-    g.save(); g.shadowColor = '#dfeaff'; g.shadowBlur = 12; g.fillStyle = '#f4f8ff';
-    g.fillRect(PT2.x - lw / 2, PT2.y - lh / 2, lw, lh); g.restore();
+    const s = PT2.s, tx = PT2.x, ty = PT2.y, wb = 0.9 * s, wt = 0.4 * s;
+    g.beginPath();
+    g.moveTo(bxs - wb, bys); g.lineTo(tx - wt, ty); g.moveTo(bxs + wb, bys); g.lineTo(tx + wt, ty);
+    for (let i = 0; i < 9; i++) {
+      const u0 = i / 9, u1 = (i + 1) / 9, sd = i % 2 ? 1 : -1;
+      g.moveTo(lerp(bxs + sd * wb, tx + sd * wt, u0), lerp(bys, ty, u0));
+      g.lineTo(lerp(bxs - sd * wb, tx - sd * wt, u1), lerp(bys, ty, u1));
+    }
+    g.strokeStyle = '#272f5c'; g.lineWidth = Math.max(0.8, 0.1 * s); g.stroke();
+    lamps.push({ x: tx, y: ty, s, bx, bz });
   }
-  // Stands: a band between the rope and the top ring, with a glowing edge on top
+  for (const l of lamps) {
+    const lw = 6.4 * l.s, lh = 2.8 * l.s, x0 = l.x - lw / 2, y0 = l.y - lh, cy = y0 + lh / 2;
+    const halo = g.createRadialGradient(l.x, cy, 0, l.x, cy, lw * 2.4);
+    halo.addColorStop(0, 'rgba(230,240,255,0.5)'); halo.addColorStop(0.35, 'rgba(190,210,255,0.16)'); halo.addColorStop(1, 'rgba(160,190,255,0)');
+    g.fillStyle = halo; g.fillRect(l.x - lw * 2.4, cy - lw * 2.4, lw * 4.8, lw * 4.8);
+    g.fillStyle = '#1a2142'; g.fillRect(x0 - 0.3 * l.s, y0 - 0.3 * l.s, lw + 0.6 * l.s, lh + 0.6 * l.s);
+    g.save(); g.shadowColor = '#dfeaff'; g.shadowBlur = 10; g.fillStyle = '#f6f9ff';
+    const cw = lw / 4, ch = lh / 2;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) g.fillRect(x0 + i * cw + cw * 0.12, y0 + j * ch + ch * 0.14, cw * 0.76, ch * 0.72);
+    g.restore();
+  }
+  const rope = ring(ROPE.x, ROPE.z, 0), top = ring(ROPE.x * 1.3, ROPE.z * 1.3, 9), roof = ring(ROPE.x * 1.38, ROPE.z * 1.38, 12.5);
+  // The roof over the back of the stands, with lamps along its underside
+  path(top.concat(roof.slice().reverse()), true);
+  gr = g.createLinearGradient(0, hz - 80, 0, hz);
+  gr.addColorStop(0, '#0c0920'); gr.addColorStop(1, '#1b1036');
+  g.fillStyle = gr; g.fill();
+  const under = ring(ROPE.x * 1.33, ROPE.z * 1.33, 10.4);
+  g.fillStyle = '#ffe7c2'; g.globalAlpha = 0.65;
+  for (let i = 0; i < under.length; i += 4) g.fillRect(under[i][0] - 0.7, under[i][1] - 0.7, 1.4, 1.4);
+  g.globalAlpha = 1;
+  path(roof); glowLine(g, 'rgba(255,122,217,0.6)', 1.6, 9);
+  // Stands: rows of the crowd between the rope and the top, with two walkways
   path(rope.concat(top.slice().reverse()), true);
   gr = g.createLinearGradient(0, hz - 60, 0, hz + 30);
-  gr.addColorStop(0, '#170d30'); gr.addColorStop(1, '#22143e');
+  gr.addColorStop(0, '#160c2e'); gr.addColorStop(1, '#26173f');
   g.fillStyle = gr; g.fill();
-  const crowd = ['#ff7ad9', '#5ee7ff', '#ffd166', '#c6f86b', '#b98cff', '#ffffff', '#ff9a4d'];
-  for (let i = 0; i < (LOW_RES ? 900 : 2000); i++) {
-    const a = r() * TAU, u = r(), k = 1.05 + u * 0.24;
+  const crowd = ['#ff7ad9', '#5ee7ff', '#ffd166', '#c6f86b', '#b98cff', '#ffffff', '#ff9a4d'], tiers = [0.34, 0.67];
+  for (let i = 0; i < (LOW_RES ? 900 : 2200); i++) {
+    const a = r() * TAU, u = r(), k = 1.05 + u * 0.24, al = 0.3 + r() * 0.55, col = crowd[(r() * crowd.length) | 0];
+    if (Math.abs(u - tiers[0]) < 0.03 || Math.abs(u - tiers[1]) < 0.03) continue;
     proj(c, Math.cos(a) * ROPE.x * k, 1.4 + u * 7.4, Math.sin(a) * ROPE.z * k + MID);
     if (PT.d < 2 || PT.x < 0 || PT.x > W || PT.y < 0 || PT.y > H) continue;
-    g.globalAlpha = 0.3 + r() * 0.55; g.fillStyle = crowd[(r() * crowd.length) | 0];
+    g.globalAlpha = al; g.fillStyle = col;
     const s = clamp(PT.s * 0.3, 0.8, 2.2);
     g.fillRect(PT.x, PT.y, s, s);
+    if (i % 9 === 0 && spots.length < 400) spots.push(PT.x + s / 2, PT.y + s / 2);
+    if (i % 2) wave.push(PT.x + s / 2, PT.y, col);
   }
   g.globalAlpha = 1;
-  path(top); glowLine(g, 'rgba(255,122,217,0.55)', 1.5, 8);
+  g.strokeStyle = 'rgba(160,130,255,0.3)'; g.lineWidth = 1;
+  for (const u of tiers) { path(ring(ROPE.x * (1.05 + u * 0.24), ROPE.z * (1.05 + u * 0.24), 1.4 + u * 7.4)); g.stroke(); }
+  path(top); g.strokeStyle = 'rgba(255,122,217,0.35)'; g.stroke();
   // Sight screen just beyond the far rope, so the ball shows up against it
   const sz = c.dir > 0 ? MID + ROPE.z + 3 : MID - ROPE.z - 3;
-  const corner = (x, y) => { proj(c, x, y, sz); return [PT.x, PT.y]; };
-  path([corner(-8, 0), corner(8, 0), corner(8, 5), corner(-8, 5)], true);
-  g.fillStyle = '#0a0f26'; g.fill();
-  glowLine(g, 'rgba(200,220,255,0.4)', 1.2, 6);
-  // Outfield with mowing stripes
+  if (quad([[-8, 0, sz], [8, 0, sz], [8, 5, sz], [-8, 5, sz]])) {
+    g.fillStyle = '#0a0f26'; g.fill();
+    glowLine(g, 'rgba(200,220,255,0.4)', 1.2, 6);
+    // the crowd hidden behind it gets no flashes and doesn't join the wave
+    const xa = proj(c, -8, 0, sz, PT2).x, xb = proj(c, 8, 0, sz, PT2).x, x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+    const y0 = proj(c, 0, 5, sz, PT2).y, y1 = proj(c, 0, 0, sz, PT2).y;
+    const hidden = (x, y) => x > x0 - 2 && x < x1 + 2 && y > y0 - 2 && y < y1 + 2;
+    for (const [arr, n] of [[spots, 2], [wave, 3]]) {
+      let j = 0;
+      for (let i = 0; i < arr.length; i += n) if (!hidden(arr[i], arr[i + 1])) for (let q = 0; q < n; q++) arr[j++] = arr[i + q];
+      arr.length = j;
+    }
+  }
+  // Boards just behind the rope: glowing panels in the crowd's colours
+  const boards = ['#ff7ad9', '#5ee7ff', '#ffd166', '#c6f86b', '#b98cff'], NB = 64;
+  for (let i = 0; i < NB; i++) {
+    const a0 = (i / NB) * TAU, a1 = ((i + 0.86) / NB) * TAU, col = boards[i % boards.length];
+    if (!quad([oval(1.035, 0.05, a0), oval(1.035, 0.05, a1), oval(1.035, 0.85, a1), oval(1.035, 0.85, a0)])) continue;
+    g.fillStyle = '#0a0b1c'; g.fill();
+    g.fillStyle = hexA(col, 0.42); g.fill();
+    g.strokeStyle = hexA(col, 0.9); g.lineWidth = 1; g.stroke();
+  }
+  // Outfield with mowing stripes, brightest in the middle under the lights
   path(rope.concat([[-80, H + 80], [W + 80, H + 80]]), true);
   gr = g.createLinearGradient(0, hz, 0, H);
   gr.addColorStop(0, '#0b2a2c'); gr.addColorStop(1, '#0f3d34');
   g.fillStyle = gr; g.fill();
   g.save(); g.clip();
-  g.fillStyle = 'rgba(160,255,220,0.045)';
-  for (let z = -70; z < 70; z += 8) {
-    const q = [[-90, z], [90, z], [90, z + 4], [-90, z + 4]].map(([x, zz]) => { proj(c, x, 0, zz + MID); return [PT.x, PT.y, PT.d]; });
-    if (q.some(p => p[2] < 0.6)) continue;
-    path(q, true); g.fill();
-  }
+  g.fillStyle = 'rgba(160,255,220,0.065)';
+  for (let z = -70; z < 70; z += 8) if (quad([[-90, 0, z + MID], [90, 0, z + MID], [90, 0, z + 4 + MID], [-90, 0, z + 4 + MID]], 0.6)) g.fill();
+  proj(c, 0, 0, MID);
+  g.save(); g.translate(PT.x, PT.y); g.scale(1, 0.4);
+  const pool = g.createRadialGradient(0, 0, 0, 0, 0, W * 0.6);
+  pool.addColorStop(0, 'rgba(150,255,215,0.1)'); pool.addColorStop(1, 'rgba(150,255,215,0)');
+  g.fillStyle = pool; g.fillRect(-W * 1.5, -H * 4, W * 3, H * 8);
+  g.restore();
+  // The square: the finer, lighter grass around the pitch
+  if (quad([[-11, 0, -5], [11, 0, -5], [11, 0, PITCH_LEN + 5], [-11, 0, PITCH_LEN + 5]], 0.6)) { g.fillStyle = 'rgba(170,255,215,0.04)'; g.fill(); }
   // Inner ring, dashed
   g.setLineDash([6, 9]); path(ring(28, 26, 0)); g.strokeStyle = 'rgba(220,240,255,0.18)'; g.lineWidth = 1.5; g.stroke(); g.setLineDash([]);
   g.restore();
@@ -412,13 +483,33 @@ function buildScene(c) {
   path(ring(ROPE.x * 1.025, ROPE.z * 1.025, 0.8));
   g.strokeStyle = 'rgba(94,231,255,0.35)'; g.lineWidth = 3; g.stroke();
   path(rope); glowLine(g, C.title, 2, 10);
-  // Pitch
+  // Pitch: dry and pale, worn where the batters stand and where the ball lands, with a mown strip down the middle
   const pq = [[-PITCH_W, -2.2], [PITCH_W, -2.2], [PITCH_W, PITCH_LEN + 2.2], [-PITCH_W, PITCH_LEN + 2.2]].map(([x, z]) => { proj(c, x, 0, z); return [PT.x, PT.y]; });
   path(pq, true);
   gr = g.createLinearGradient(0, Math.min(pq[2][1], pq[0][1]), 0, Math.max(pq[2][1], pq[0][1]));
-  gr.addColorStop(0, '#3a4152'); gr.addColorStop(1, '#4d5468');
+  gr.addColorStop(0, '#5c5442'); gr.addColorStop(1, '#857858');
   g.fillStyle = gr; g.fill();
-  g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.stroke();
+  g.save(); g.clip();
+  const patch = (x0, z0, rx, rz, fill) => {
+    g.beginPath();
+    for (let i = 0; i <= 20; i++) {
+      const t = (i / 20) * TAU;
+      proj(c, x0 + Math.cos(t) * rx, 0, z0 + Math.sin(t) * rz);
+      if (i) g.lineTo(PT.x, PT.y); else g.moveTo(PT.x, PT.y);
+    }
+    g.fillStyle = fill; g.fill();
+  };
+  patch(0, 0.7, 0.75, 1.1, 'rgba(48,34,18,0.11)'); patch(0, PITCH_LEN - 0.7, 0.75, 1.1, 'rgba(48,34,18,0.11)');
+  patch(0.15, 5.6, 0.5, 2.2, 'rgba(48,34,18,0.06)'); patch(-0.15, PITCH_LEN - 5.6, 0.5, 2.2, 'rgba(48,34,18,0.06)');
+  if (quad([[-0.45, 0, -2.2], [0.45, 0, -2.2], [0.45, 0, PITCH_LEN + 2.2], [-0.45, 0, PITCH_LEN + 2.2]], 0.3)) { g.fillStyle = 'rgba(255,240,200,0.05)'; g.fill(); }
+  for (let i = 0; i < (LOW_RES ? 220 : 650); i++) {
+    proj(c, (r() * 2 - 1) * PITCH_W, 0, -2.2 + r() * (PITCH_LEN + 4.4));
+    g.fillStyle = r() < 0.5 ? 'rgba(255,240,210,0.16)' : 'rgba(30,22,12,0.22)';
+    const s = clamp(PT.s * 0.02, 0.8, 2);
+    g.fillRect(PT.x, PT.y, s, s * 0.6);
+  }
+  g.restore();
+  path(pq, true); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.stroke();
   // Creases at both ends
   const line = (x1, z1, x2, z2) => {
     proj(c, x1, 0, z1); g.moveTo(PT.x, PT.y); proj(c, x2, 0, z2); g.lineTo(PT.x, PT.y);
@@ -431,41 +522,94 @@ function buildScene(c) {
     line(1.32, z0 - k * 0.9, 1.32, z0 + k * (CREASE + 0.4));
   }
   g.lineCap = 'round'; glowLine(g, C.crease, 1.6, 8);
+  // Light from the floodlights falling across the ground
+  g.globalCompositeOperation = 'lighter';
+  for (const l of lamps) {
+    proj(c, l.bx * 0.12, 0, (l.bz - MID) * 0.12 + MID);
+    if (PT.d < 1) continue;
+    const ly = l.y - 1.4 * l.s, w0 = 3 * l.s, w1 = W * 0.22;
+    const bg = g.createLinearGradient(l.x, ly, PT.x, PT.y);
+    bg.addColorStop(0, 'rgba(210,225,255,0.09)'); bg.addColorStop(1, 'rgba(210,225,255,0)');
+    g.beginPath(); g.moveTo(l.x - w0, ly); g.lineTo(l.x + w0, ly); g.lineTo(PT.x + w1, PT.y); g.lineTo(PT.x - w1, PT.y); g.closePath();
+    g.fillStyle = bg; g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  // Darker corners
+  const vg = g.createRadialGradient(W / 2, H * 0.55, H * 0.45, W / 2, H * 0.55, W * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,6,0)'); vg.addColorStop(1, 'rgba(0,0,6,0.38)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  L.c.spots = spots; L.c.wave = wave;
   return L.c;
 }
 
-// The top-down view of the whole ground
+// The top-down view of the whole ground: floodlights at the corners, stands under a roof, boards round the rope,
+// a mown outfield and the pitch
 const fx = x => FCX + x * FK, fy = z => FCY - z * FK;
 function buildField() {
-  const L = layer(W, H), g = L.g, C = CFG.color, r = mulberry32(5);
+  const L = layer(W, H), g = L.g, C = CFG.color, r = mulberry32(5), spots = [];
   g.fillStyle = '#05060f'; g.fillRect(0, 0, W, H);
   const rx = ROPE.x * FK, rz = ROPE.z * FK;
-  // Stands all round
-  g.beginPath(); g.ellipse(FCX, FCY, rx + 64, rz + 64, 0, 0, TAU); g.fillStyle = '#120a26'; g.fill();
+  const ell = d => { g.beginPath(); g.ellipse(FCX, FCY, rx + d, rz + d, 0, 0, TAU); };
+  const lamps = [0.25, 0.75, 1.25, 1.75].map(a => [FCX + Math.cos(a * Math.PI) * (rx + 84), FCY + Math.sin(a * Math.PI) * (rz + 84)]);
+  for (const [x, y] of lamps) {
+    const hg = g.createRadialGradient(x, y, 0, x, y, 70);
+    hg.addColorStop(0, 'rgba(200,220,255,0.3)'); hg.addColorStop(1, 'rgba(200,220,255,0)');
+    g.fillStyle = hg; g.fillRect(x - 70, y - 70, 140, 140);
+  }
+  // Roof, then the stands with two walkways and the crowd as tiny lights
+  ell(72); g.fillStyle = '#0b0820'; g.fill(); glowLine(g, 'rgba(255,122,217,0.55)', 1.5, 8);
+  ell(62); g.fillStyle = '#140b2a'; g.fill();
   const crowd = ['#ff7ad9', '#5ee7ff', '#ffd166', '#c6f86b', '#b98cff', '#ffffff'];
-  for (let i = 0; i < (LOW_RES ? 600 : 1300); i++) {
-    const a = r() * TAU, u = 1.06 + r() * 0.24;
-    g.globalAlpha = 0.25 + r() * 0.5; g.fillStyle = crowd[(r() * crowd.length) | 0];
-    g.fillRect(FCX + Math.cos(a) * rx * u, FCY + Math.sin(a) * rz * u, 1.6, 1.6);
+  for (let i = 0; i < (LOW_RES ? 700 : 1500); i++) {
+    const a = r() * TAU, d = 10 + r() * 48, al = 0.25 + r() * 0.5, col = crowd[(r() * crowd.length) | 0];
+    if (Math.abs(d - 26) < 2.5 || Math.abs(d - 42) < 2.5) continue;
+    const x = FCX + Math.cos(a) * (rx + d), y = FCY + Math.sin(a) * (rz + d);
+    g.globalAlpha = al; g.fillStyle = col; g.fillRect(x, y, 1.6, 1.6);
+    if (i % 8 === 0 && spots.length < 400 && y > 0 && y < H) spots.push(x + 0.8, y + 0.8);
   }
   g.globalAlpha = 1;
-  // Outfield
-  g.beginPath(); g.ellipse(FCX, FCY, rx, rz, 0, 0, TAU);
-  const gr = g.createRadialGradient(FCX, FCY, 20, FCX, FCY, rx);
-  gr.addColorStop(0, '#11443a'); gr.addColorStop(1, '#0b2c2a');
+  g.strokeStyle = 'rgba(160,130,255,0.25)'; g.lineWidth = 1;
+  ell(26); g.stroke(); ell(42); g.stroke();
+  // Floodlight towers: a bank of lamps on each
+  for (const [x, y] of lamps) {
+    g.fillStyle = '#1a2142'; g.fillRect(x - 10, y - 7, 20, 14);
+    g.save(); g.shadowColor = '#dfeaff'; g.shadowBlur = 10; g.fillStyle = '#f6f9ff';
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) g.fillRect(x - 8.5 + i * 6, y - 5.5 + j * 6, 5, 5);
+    g.restore();
+  }
+  // Boards round the rope
+  const boards = ['#ff7ad9', '#5ee7ff', '#ffd166', '#c6f86b', '#b98cff'];
+  g.lineWidth = 3.5;
+  for (let j = 0; j < boards.length; j++) {
+    g.setLineDash([13, 67]); g.lineDashOffset = -j * 16;
+    ell(6); g.strokeStyle = hexA(boards[j], 0.75); g.stroke();
+  }
+  g.setLineDash([]); g.lineDashOffset = 0;
+  // Outfield, mown in a check pattern, brightest in the middle
+  ell(0);
+  let gr = g.createRadialGradient(FCX, FCY, 20, FCX, FCY, rx);
+  gr.addColorStop(0, '#134a3e'); gr.addColorStop(1, '#0b2c2a');
   g.fillStyle = gr; g.fill();
   g.save(); g.clip();
-  g.fillStyle = 'rgba(160,255,220,0.04)';
+  g.fillStyle = 'rgba(160,255,220,0.05)';
   for (let x = FCX - rx; x < FCX + rx; x += 28) g.fillRect(x, FCY - rz, 14, rz * 2);
+  g.fillStyle = 'rgba(160,255,220,0.028)';
+  for (let y = FCY - rz; y < FCY + rz; y += 28) g.fillRect(FCX - rx, y, rx * 2, 14);
+  g.fillStyle = 'rgba(170,255,215,0.04)';
+  g.fillRect(fx(-11), fy(16), 22 * FK, 32 * FK);
   g.setLineDash([5, 7]);
   g.beginPath(); g.ellipse(FCX, FCY, 28 * FK, 26 * FK, 0, 0, TAU);
   g.strokeStyle = 'rgba(220,240,255,0.2)'; g.lineWidth = 1.2; g.stroke();
   g.setLineDash([]);
   g.restore();
-  g.beginPath(); g.ellipse(FCX, FCY, rx, rz, 0, 0, TAU); glowLine(g, C.title, 2.2, 10);
-  // Pitch and creases
-  g.fillStyle = '#4d5468';
+  ell(0); glowLine(g, C.title, 2.2, 10);
+  // Pitch, worn at the ends, with creases and stumps
+  gr = g.createLinearGradient(0, fy(MID + 1.6), 0, fy(-MID - 1.6));
+  gr.addColorStop(0, '#6f654c'); gr.addColorStop(1, '#857858');
+  g.fillStyle = gr;
   g.fillRect(fx(-PITCH_W), fy(MID + 1.6), PITCH_W * 2 * FK, (PITCH_LEN + 3.2) * FK);
+  g.fillStyle = 'rgba(48,34,18,0.16)';
+  for (const z of [-MID, MID]) { g.beginPath(); g.ellipse(fx(0), fy(z - Math.sign(z) * 0.7), 0.75 * FK, 1.1 * FK, 0, 0, TAU); g.fill(); }
   g.beginPath();
   for (const z of [-MID, MID]) { g.moveTo(fx(-1.9), fy(z + Math.sign(z) * -CREASE)); g.lineTo(fx(1.9), fy(z + Math.sign(z) * -CREASE)); }
   g.strokeStyle = C.crease; g.lineWidth = 1; g.stroke();
@@ -474,6 +618,7 @@ function buildField() {
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 11px ${SANS}`;
   g.fillStyle = 'rgba(200,225,255,0.3)';
   g.fillText('LEG SIDE', fx(-44), fy(-2)); g.fillText('OFF SIDE', fx(44), fy(-2));
+  L.c.spots = spots;
   return L.c;
 }
 
@@ -788,6 +933,28 @@ let chaseSel = Math.min(chaseBest, CHASE.length - 1);
 const netsBest = { long: Number(loadMine(KEY + 'nets-long', 0)) || 0, runs: Number(loadMine(KEY + 'nets-runs', 0)) || 0, sixes: Number(loadMine(KEY + 'nets-sixes', 0)) || 0 };
 const record = { w: 0, l: 0, t: 0 };
 try { Object.assign(record, JSON.parse(loadMine(KEY + 'record', '{}'))); } catch (e) { /* ignore a broken save */ }
+// Each player's kit, career stats (Match, Cup and Chase) and place in the Neon Cup
+let kitI = 0, stripeI = 0;
+{
+  const k = String(load(KEY + 'kit' + MINE, '0,0')).split(',');
+  kitI = clamp(Number(k[0]) | 0, 0, KIT_COLORS.length - 1); stripeI = clamp(Number(k[1]) | 0, 0, STRIPES.length - 1);
+  ZUZU.color = KIT_COLORS[kitI][1];
+}
+function saveKit() { ZUZU.color = KIT_COLORS[kitI][1]; save(KEY + 'kit' + MINE, `${kitI},${stripeI}`); }
+const stats = { runs: 0, fours: 0, sixes: 0, wkts: 0, bestInn: 0, bestName: '', hiRuns: -1, hiWkts: 0, bowlW: 0, bowlR: 0, longest: 0, hattricks: 0, supers: 0, cups: 0 };
+try { Object.assign(stats, JSON.parse(load(KEY + 'stats' + MINE, '{}'))); } catch (e) { /* ignore a broken save */ }
+function saveStats() { save(KEY + 'stats' + MINE, JSON.stringify(stats)); }
+const cup = { round: 0, order: null };   // a first visit draws a new cup
+try { Object.assign(cup, JSON.parse(load(KEY + 'cup' + MINE, '{}'))); } catch (e) { /* ignore a broken save */ }
+function saveCup() { save(KEY + 'cup' + MINE, JSON.stringify(cup)); }
+function newCup() { // three different rivals in a random order
+  const all = RIVALS.map((r, i) => i);
+  for (let i = all.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [all[i], all[j]] = [all[j], all[i]]; }
+  cup.round = 0; cup.order = all.slice(0, 3); saveCup();
+}
+if (!(cup.round >= 0 && cup.round <= 2) || !Array.isArray(cup.order) || cup.order.length !== 3 || cup.order.some(i => !RIVALS[i])) newCup();
+let cupAsk = -9;      // when "New cup" was first pressed (a second press soon after confirms)
+let trophyNext = 0;   // seconds until the next firework on the trophy screen
 const toast = { text: '', t: 0 };
 let resultInfo = null;
 function showToast(text) { toast.text = text; toast.t = 2; }
@@ -1040,33 +1207,41 @@ function cpuDecide(del) {
 // Starting matches, innings and balls
 // ============================================================
 function startMatch() {
-  Object.assign(M, { kind: 'match', level: 0, rival: RIVALS[rivalIdx], overs, inns: [], i: 0 });
+  Object.assign(M, { kind: 'match', level: 0, rival: RIVALS[rivalIdx], overs, inns: [], i: 0, cup: -1, supers: 0 });
   M.inns.push(makeInnings(batFirst, overs * 6, 3, 0));
+  beginInnings();
+}
+// A Neon Cup match: this round's rival, and a toss decides who bats first
+function startCup() {
+  Object.assign(M, { kind: 'match', level: 0, rival: RIVALS[cup.order[cup.round]], overs, inns: [], i: 0, cup: cup.round, supers: 0 });
+  M.inns.push(makeInnings(Math.random() < 0.5, overs * 6, 3, 0));
   beginInnings();
 }
 function startChase(level) {
   const L = CHASE[level];
-  Object.assign(M, { kind: 'chase', level, rival: RIVALS[level % RIVALS.length], overs: 0, inns: [], i: 0 });
+  Object.assign(M, { kind: 'chase', level, rival: RIVALS[level % RIVALS.length], overs: 0, inns: [], i: 0, cup: -1, supers: 0 });
   M.inns.push(makeInnings(true, L.balls, L.wkts, L.need));
   beginInnings();
 }
 function startNets() {
-  Object.assign(M, { kind: 'nets', level: 0, rival: NETS_TEAM, overs: 0, inns: [], i: 0 });
+  Object.assign(M, { kind: 'nets', level: 0, rival: NETS_TEAM, overs: 0, inns: [], i: 0, cup: -1, supers: 0 });
   M.inns.push(makeInnings(true, Infinity, Infinity, 0));
   beginInnings();
 }
 function restartGame() {
-  if (M.kind === 'match') startMatch(); else if (M.kind === 'chase') startChase(M.level); else startNets();
+  if (M.kind === 'match') { if (M.cup >= 0) startCup(); else startMatch(); } else if (M.kind === 'chase') startChase(M.level); else startNets();
 }
 function beginInnings() {
   clearFx();
-  Object.assign(G, { bowlType: 'pace', lastAim: null, repeat: 0, marks: [], hintT: 9, burst: null, timing: null, shake: 0 });
+  Object.assign(G, { bowlType: 'pace', lastAim: null, repeat: 0, marks: [], hintT: 9, burst: null, timing: null, shake: 0, party: null });
   G.aim.x = 0.1; G.aim.z = 5;
   setState('play');
   startBall();
   const I = inn(), C = CFG.color, others = I.you ? I.foe : I.team;
   if (M.kind === 'nets') banner('Nets', 'No outs here. Hit as many as you like.', C.accent);
   else if (M.kind === 'chase') banner(`Level ${M.level + 1}`, `Need ${I.target} from ${plural(I.maxBalls, 'ball')} · ${plural(I.maxWkts, 'wicket')}`, C.title);
+  else if (I.super) banner('Super Over', I.target ? `Need ${I.target} from 6 balls, with 2 wickets` : `${I.you ? 'Team Giggaboo bat' : `The ${I.team.name} bat`} first: 6 balls, 2 wickets`, C.six);
+  else if (!I.target && M.cup >= 0) banner(`The ${ROUND[M.cup]}`, I.you ? `Team Giggaboo bat first against the ${others.name}` : `Team Giggaboo bowl first to the ${others.name}`, C.six);
   else if (!I.target) banner(I.you ? 'Team Giggaboo bat first' : 'You bowl first', I.you ? `Shubu, Tuktuk and Aryan face the ${others.name}` : 'Shubu, Tuktuk and Aryan bowl an over each', C.title);
   else if (I.you) banner(`Chase ${I.target}`, `Need ${I.target} from ${plural(I.maxBalls, 'ball')}`, C.title);
   else banner(`Defend ${I.target - 1}`, `The ${I.team.name} need ${I.target} from ${plural(I.maxBalls, 'ball')}`, C.title);
@@ -1080,14 +1255,16 @@ function startBall() {
   Object.assign(G, {
     phase: I.you ? 'ready' : 'aim', t: 0, view: I.you ? 'bat' : 'bowl', del: null, bt: 0, relT: -1, bounced: false,
     swung: false, swingT: -1, swingLoft: false, canSwingAt: 0, shot: null, hit3: null, F: null, res: null, stumps: null, cpu: null, skipLock: 0,
+    burst: null, // the last ball's result is done with, so this ball's banner can show
   });
   G.trail.length = 0;
   ballAt(makeDelivery('pace', 0, 5, 0), 0, G.ball);
   G.bowler = bowlerFor(I);
-  if (I.balls > 0 && I.balls % 6 === 0) {
+  if (G.party && G.party.kind === 'bat') banner(G.party.text, G.party.sub, CFG.color.six, 2);
+  else if (I.balls > 0 && I.balls % 6 === 0) {
     const bw = G.bowler, n = I.balls / 6 + 1;
     banner(`Over ${n}`, bw.you ? `${bw.name} bowls this over` : `${bw.name} to bowl, ${bw.type}`, CFG.color.accent, 1.8);
-  }
+  } else if (I.hat && I.hat.n === 2 && I.hat.name === G.bowler.name) banner('On a hat-trick!', `${G.bowler.name} has taken two wickets in two balls`, CFG.color.out, 1.8);
 }
 function release() {
   const I = inn();
@@ -1140,7 +1317,7 @@ function updateAim(dt, taps) {
   if (I.toggle) toggleType();
   let go = I.hit;
   for (const t of taps) if (t.touch ? t.big : !t.alt) go = true;
-  if (go) { G.del = yourDelivery(); G.phase = 'runup'; G.t = 0; }
+  if (go) { G.del = yourDelivery(); G.phase = 'runup'; G.t = 0; G.party = null; }
 }
 
 function flight(dt, taps) {
@@ -1309,6 +1486,7 @@ function finishBall(res) {
   I.balls++; b.balls++; b.runs += res.runs; I.runs += res.runs;
   if (res.four) I.fours++;
   if (res.six) I.sixes++;
+  if (res.six) cheer = 2.6; else if (res.four) cheer = 1.8; else if (res.out && !nets) cheer = 1.4;
   if (res.dist && res.runs > 0) I.longest = Math.max(I.longest, res.dist);
   let sub = res.sub || '';
   if (res.out) {
@@ -1323,6 +1501,27 @@ function finishBall(res) {
   if (I.balls % 6 === 0) { I.lastOver = I.over; I.over = []; }
   G.burst = { text: res.label, sub, color: res.color, t: 0, big: !!(res.four || res.six || res.out), small: !!res.small };
   G.dur = res.six ? 1.35 : res.four ? 1.0 : res.out ? 1.5 : res.small ? 0.8 : 0.85;
+  // Career stats
+  if (!nets && I.you) {
+    stats.runs += res.runs; if (res.four) stats.fours++; if (res.six) stats.sixes++;
+    if (b.runs > stats.bestInn) { stats.bestInn = b.runs; stats.bestName = b.name; }
+  } else if (!nets && res.out) stats.wkts++;
+  if (I.you && res.dist && res.runs > 0) stats.longest = Math.max(stats.longest, res.dist);
+  // Celebrations: a batter's 25 or 50, the fielders after a wicket, fireworks for a hat-trick
+  G.party = null;
+  for (const m of MILESTONES) if (b.runs - res.runs < m && b.runs >= m) G.party = { kind: 'bat', t: 0, text: `${m} for ${b.name}!`, sub: I.you ? 'Take a bow!' : 'Well batted!' };
+  if (res.out && !nets) {
+    G.party = { kind: 'wkt', t: 0 };
+    const bw = G.bowler;
+    I.hat = I.hat && I.hat.name === bw.name ? { name: bw.name, n: I.hat.n + 1 } : { name: bw.name, n: 1 };
+    if (I.hat.n === 3) {
+      G.burst.text = 'Hat-trick!'; G.burst.sub = `${bw.name}: three wickets in three balls!`; G.burst.color = CFG.color.six;
+      G.dur = 2.2; cheer = 4;
+      fireworks(W / 2, 150, 260);
+      if (bw.you) stats.hattricks++;
+    }
+  } else if (I.hat && G.bowler && I.hat.name === G.bowler.name) I.hat.n = 0;
+  if (!nets) saveStats();
   if (nets) saveNets(I);
   if (G.hintT > 0 && I.balls >= 3) G.hintT = Math.min(G.hintT, 1);
 }
@@ -1342,34 +1541,59 @@ function afterBall() {
 }
 function endInnings() {
   const I = inn();
-  G.burst = null; G.banner = null; G.timing = null; G.hintT = 0;
-  if (M.kind === 'match' && M.i === 0) {
-    M.inns.push(makeInnings(!I.you, M.overs * 6, 3, I.runs + 1));
-    setState('break');
-    Sfx.over();
-    return;
+  G.burst = null; G.banner = null; G.timing = null; G.hintT = 0; G.party = null;
+  if (M.kind !== 'nets' && !I.super) { // career bests
+    if (I.you && I.runs > stats.hiRuns) { stats.hiRuns = I.runs; stats.hiWkts = I.wkts; }
+    if (!I.you && I.wkts > 0 && (I.wkts > stats.bowlW || (I.wkts === stats.bowlW && I.runs < stats.bowlR))) { stats.bowlW = I.wkts; stats.bowlR = I.runs; }
+    saveStats();
+  }
+  if (M.kind === 'match') {
+    if (!I.target) { // the other side chases (in the match, or in a Super Over)
+      const next = makeInnings(!I.you, I.super ? 6 : M.overs * 6, I.super ? 2 : 3, I.runs + 1);
+      next.super = I.super;
+      M.inns.push(next);
+      setState('break'); Sfx.over();
+      return;
+    }
+    if (I.runs === M.inns[M.i - 1].runs && M.supers < SUPER_MAX) { // level scores: a Super Over, and the side that chased bats first
+      M.supers++;
+      const next = makeInnings(I.you, 6, 2, 0);
+      next.super = M.supers;
+      M.inns.push(next);
+      setState('break'); Sfx.over();
+      return;
+    }
   }
   showResult();
 }
-function startSecondInnings() { M.i = 1; beginInnings(); }
+function startNextInnings() { M.i++; beginInnings(); }
 
 function showResult() {
   const C = CFG.color;
   G.burst = null; G.banner = null; G.timing = null; G.hintT = 0;
   if (M.kind === 'match') {
-    const [a, b] = M.inns;
+    const n = M.inns.length, a = M.inns[n - 2], b = M.inns[n - 1], sup = !!b.super;
     let winner = null, how = '';
     if (b.runs >= b.target) {
       const left = ballsLeft(b);
-      winner = b.team; how = `by ${plural(b.maxWkts - b.wkts, 'wicket')}${left ? ` with ${plural(left, 'ball')} to spare` : ''}`;
-    } else if (b.runs < a.runs) { winner = a.team; how = `by ${plural(a.runs - b.runs, 'run')}`; }
-    const youWin = winner === ZUZU, tie = !winner;
+      winner = b.team; how = sup ? 'in the Super Over' : `by ${plural(b.maxWkts - b.wkts, 'wicket')}${left ? ` with ${plural(left, 'ball')} to spare` : ''}`;
+    } else if (b.runs < a.runs) { winner = a.team; how = sup ? 'in the Super Over' : `by ${plural(a.runs - b.runs, 'run')}`; }
+    const youWin = winner === ZUZU, tie = !winner, inCup = M.cup >= 0;
     record[youWin ? 'w' : tie ? 't' : 'l']++;
     save(KEY + 'record' + MINE, JSON.stringify(record));
     if (youWin) zuzuScore(1); // one match won for whoever is playing; Chase, Nets and ties don't count
-    resultInfo = { kind: 'match', win: youWin, tie, title: tie ? "It's a tie!" : youWin ? 'Team Giggaboo won!' : `The ${winner.name} won`,
-      sub: tie ? 'Both teams made the same score' : how + (youWin ? '' : '. Well played!'), color: tie ? C.warn : youWin ? C.six : winner.color };
+    if (youWin && sup) stats.supers++;
+    let title = tie ? "It's a tie!" : youWin ? 'Team Giggaboo won!' : `The ${winner.name} won`;
+    let sub = tie ? (sup ? 'Even the Super Overs were level!' : 'Both teams made the same score') : how + (youWin ? '' : '. Well played!');
+    let cupNext = false, champion = false;
+    if (inCup && youWin && M.cup >= ROUND.length - 1) { champion = true; stats.cups++; newCup(); }
+    else if (inCup && youWin) { cup.round = M.cup + 1; saveCup(); cupNext = true; title = `Into the ${ROUND[cup.round]}!`; sub = `Team Giggaboo won ${how}`; }
+    else if (inCup) sub = `${tie ? 'Level scores' : how[0].toUpperCase() + how.slice(1)}. Have another go at the ${ROUND[M.cup]}!`;
+    saveStats();
+    resultInfo = { kind: 'match', win: youWin, tie, cup: inCup, cupNext, title, sub, color: tie ? C.warn : youWin ? C.six : winner.color,
+      final: champion ? `Beat the ${a.team === ZUZU ? b.team.name : a.team.name} ${how} in the final` : '' };
     Sfx.finish(youWin || tie);
+    if (champion) { setState('trophy'); trophyNext = 0; cheer = 4; return; }
     if (youWin) { fireworks(110, 190, 40); fireworks(W - 110, 170, 40); }
   } else if (M.kind === 'chase') {
     const I = M.inns[0], won = I.runs >= I.target, first = won && M.level + 1 > chaseBest;
@@ -1410,7 +1634,45 @@ function fireworks(x, y, spread = 150) {
   const cols = [CFG.color.six, '#ff7ad9', CFG.color.accent, '#c6f86b', '#b98cff'];
   for (let i = 0; i < 4; i++) shells.push({ x: clamp(x + rand(-spread, spread), 60, W - 60), y: clamp(y + rand(-90, 60), 50, H - 120), t: i * 0.28, c: cols[(i + ((Math.random() * 5) | 0)) % 5] });
 }
-function clearFx() { parts.clear(); shells.length = 0; }
+// Camera flashes in the crowd: one now and then, lots after a boundary or a wicket (cheer counts down)
+let cheer = 0;
+function confetti(n) {
+  const cols = [CFG.color.six, '#ff7ad9', CFG.color.accent, '#c6f86b', '#b98cff', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    Object.assign(p, { x: rand(0, W), y: -6, vx: rand(-40, 40), vy: rand(40, 110), life: rand(3.5, 5), max: 5, color: cols[(Math.random() * cols.length) | 0], size: rand(2.5, 4.5), g: 140 });
+  }
+}
+// The crowd's wave: every so often, when nothing else is going on, a band of the crowd stands up and sweeps across
+function drawWave(pts) {
+  if (!pts || REDUCE_MOTION || cheer > 0) return;
+  const u = (time % 26) / 5;
+  if (u >= 1) return;
+  const wx = -100 + u * (W + 200), span = 80;
+  for (let i = 0; i < pts.length; i += 3) {
+    const d = Math.abs(pts[i] - wx);
+    if (d > span) continue;
+    const a = 1 - d / span, h = 2 + a * 6;
+    ctx.globalAlpha = a; ctx.fillStyle = pts[i + 2];
+    ctx.fillRect(pts[i] - 1, pts[i + 1] - h, 2, h);                 // standing up, arms in the air
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(pts[i] - 1, pts[i + 1] - h - 1, 2, 1.5); // a bright hand on top
+  }
+  ctx.globalAlpha = 1;
+}
+function clearFx() { parts.clear(); shells.length = 0; cheer = 0; }
+function drawFlashes(spots) {
+  if (!spots || REDUCE_MOTION) return;
+  const n = spots.length >> 1, rate = 0.02 + clamp(cheer / 1.2, 0, 1) * 0.2;
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < n; i++) {
+    const ph = (time * (0.55 + (i % 7) * 0.11) + i * 0.618) % 1;
+    if (ph > rate) continue;
+    const a = 1 - ph / rate, x = spots[i * 2], y = spots[i * 2 + 1], s = 1 + a * 3.5;
+    ctx.globalAlpha = a * 0.9;
+    ctx.fillRect(x - s, y - 0.6, s * 2, 1.2); ctx.fillRect(x - 0.6, y - s, 1.2, s * 2);
+  }
+  ctx.globalAlpha = 1;
+}
 function updateFx(dt) {
   for (let i = shells.length - 1; i >= 0; i--) {
     const s = shells[i];
@@ -1434,8 +1696,10 @@ function titleItems() {
   const played = record.w + record.l + record.t;
   return [
     { id: 'match', label: 'Match', hint: played ? `Team Giggaboo against a CPU team. Won ${record.w}, lost ${record.l}${record.t ? `, tied ${record.t}` : ''}.` : 'Team Giggaboo against a CPU team: bat, bowl and win.' },
+    { id: 'cup', label: 'Cup', hint: cup.round ? `The Neon Cup: next up, the ${ROUND[cup.round]} against the ${RIVALS[cup.order[cup.round]].name}.` : `Win three knockout matches to lift the Neon Cup.${stats.cups ? ` Cups won: ${stats.cups}.` : ''}` },
     { id: 'chase', label: 'Chase', hint: chaseBest ? `Batting challenges. ${chaseBest} of ${CHASE.length} levels cleared.` : 'Batting challenges: reach the target in time.' },
     { id: 'nets', label: 'Nets', hint: netsBest.long ? `Relaxed batting with no outs. Your longest hit: ${netsBest.long} m.` : 'Relaxed batting practice with no outs.' },
+    { id: 'club', label: 'Clubhouse', hint: "Pick your team's kit, and see your trophies and stats." },
     { id: 'diff', label: 'Difficulty', value: DIFF_LABEL[diff], cycle: d => cycleDiff(d), hint: DIFF[diff].sub },
     { id: 'howto', label: 'How to Play', hint: 'Controls and tips.' },
     soundItem(),
@@ -1447,7 +1711,7 @@ function setupItems() {
   return [
     { id: 'start', label: 'Play!', hint: 'Shubu, Tuktuk and Aryan are ready.' },
     { id: 'rival', label: 'Opponent', value: R.name, cycle: d => { rivalIdx = (rivalIdx + d + RIVALS.length) % RIVALS.length; save(KEY + 'rival', rivalIdx); }, hint: `${R.players[0]}, ${R.players[1]} and ${R.players[2]} play for the ${R.name}.` },
-    { id: 'overs', label: 'Overs', value: String(overs), cycle: d => { overs = ((overs - 1 + d + 3) % 3) + 1; save(KEY + 'overs', overs); }, hint: `${plural(overs * 6, 'ball')} and 3 wickets for each team.` },
+    oversItem(),
     { id: 'first', label: 'Team Giggaboo', value: batFirst ? 'Bat first' : 'Bowl first', cycle: () => { batFirst = !batFirst; save(KEY + 'first', batFirst ? 'bat' : 'bowl'); }, hint: batFirst ? 'Set a target, then bowl to defend it.' : 'Bowl first, then chase the target.' },
     { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
   ];
@@ -1456,7 +1720,31 @@ function pauseItems() {
   if (M.kind === 'nets') return [{ id: 'resume', label: 'Resume' }, { id: 'end', label: 'End session' }, soundItem(), { id: 'quit', label: 'Quit to menu' }];
   return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: M.kind === 'chase' ? 'Restart level' : 'Restart match' }, soundItem(), { id: 'quit', label: 'Quit to menu' }];
 }
-function breakItems() { return [{ id: 'go', label: M.inns[1].you ? 'Start the chase' : 'Bowl to defend' }, { id: 'quit', label: 'Quit to menu' }]; }
+function breakItems() {
+  const b = M.inns[M.i + 1];
+  return [{ id: 'go', label: b.you ? (b.target ? 'Start the chase' : 'Bat first') : (b.target ? 'Bowl to defend' : 'Bowl first') }, { id: 'quit', label: 'Quit to menu' }];
+}
+function oversItem() {
+  return { id: 'overs', label: 'Overs', value: String(overs), cycle: d => { overs = ((overs - 1 + d + 3) % 3) + 1; save(KEY + 'overs', overs); }, hint: `${plural(overs * 6, 'ball')} and 3 wickets for each team.` };
+}
+function cupItems() {
+  const R = RIVALS[cup.order[cup.round]], items = [
+    { id: 'play', label: `Play the ${ROUND[cup.round]}`, hint: `Team Giggaboo against the ${R.name}. Win to go through!` },
+    oversItem(),
+  ];
+  if (cup.round > 0) items.push({ id: 'new', label: 'New cup', hint: 'Start again from the quarter-final, with new opponents.' });
+  items.push({ id: 'back', label: 'Back', hint: 'Back to the main menu.' });
+  return items;
+}
+function clubItems() {
+  return [
+    { id: 'shirt', label: 'Shirt colour', value: KIT_COLORS[kitI][0], cycle: d => { kitI = (kitI + d + KIT_COLORS.length) % KIT_COLORS.length; saveKit(); }, hint: 'The colour Shubu, Tuktuk and Aryan wear.' },
+    { id: 'stripe', label: 'Stripe', value: STRIPES[stripeI][0], cycle: d => { stripeI = (stripeI + d + STRIPES.length) % STRIPES.length; saveKit(); }, hint: 'The band across the shirt.' },
+    { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
+  ];
+}
+function trophyItems() { return [{ id: 'cup', label: 'Play another cup' }, { id: 'menu', label: 'Main menu' }]; }
+const titleIndex = id => titleItems().findIndex(it => it.id === id);
 function resultItems() {
   const r = resultInfo;
   if (r.kind === 'nets') return [{ id: 'more', label: 'Keep batting' }, { id: 'menu', label: 'Main menu' }];
@@ -1464,6 +1752,7 @@ function resultItems() {
     const next = r.win && M.level + 1 < CHASE.length;
     return [next ? { id: 'next', label: 'Next level' } : { id: 'again', label: 'Try again' }, { id: 'levels', label: 'Level select' }, { id: 'menu', label: 'Main menu' }];
   }
+  if (r.cup) return [r.cupNext ? { id: 'cupnext', label: `Play the ${ROUND[cup.round]}` } : { id: 'again', label: 'Try again' }, { id: 'cup', label: 'Cup' }, { id: 'menu', label: 'Main menu' }];
   return [{ id: 'again', label: 'Play again' }, { id: 'menu', label: 'Main menu' }];
 }
 
@@ -1497,7 +1786,7 @@ function levelRect(i) {
 }
 function chaseInput() {
   const I = Input, m = I.mouse, n = CHASE.length;
-  if (I.back) { setState('title'); menuSel = 1; Sfx.blip(); return; }
+  if (I.back) { setState('title'); menuSel = titleIndex('chase'); Sfx.blip(); return; }
   const before = chaseSel;
   if (I.navLeft && chaseSel < n && chaseSel % 5) chaseSel--;
   if (I.navRight && chaseSel < n && chaseSel % 5 < 4) chaseSel++;
@@ -1507,7 +1796,7 @@ function chaseInput() {
   if (chaseSel !== before) Sfx.tick();
   const go = I.select || (m.clicked && inRect(m, levelRect(chaseSel)));
   if (!go) return;
-  if (chaseSel === n) { setState('title'); menuSel = 1; Sfx.blip(); }
+  if (chaseSel === n) { setState('title'); menuSel = titleIndex('chase'); Sfx.blip(); }
   else if (chaseSel <= chaseBest) { Sfx.select(); startChase(chaseSel); }
   else { Sfx.blip(); showToast(`Clear level ${chaseBest + 1} to unlock this one`); }
 }
@@ -1520,10 +1809,13 @@ function update(dt) {
   if (toast.t > 0) toast.t -= dt;
   if (Input.mute) toggleSound();
   updateFx(dt);
+  if (cheer > 0) cheer -= dt;
   switch (state) {
     case 'title': {
       const id = menuInput(titleItems());
       if (id === 'match') setState('setup');
+      else if (id === 'cup') setState('cup');
+      else if (id === 'club') setState('club');
       else if (id === 'chase') { setState('chase'); chaseSel = Math.min(chaseBest, CHASE.length - 1); }
       else if (id === 'nets') startNets();
       else if (id === 'howto') setState('howto');
@@ -1531,7 +1823,7 @@ function update(dt) {
       break;
     }
     case 'howto':
-      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = 4; Sfx.blip(); }
+      if (Input.back || Input.select || Input.mouse.clicked) { setState('title'); menuSel = titleIndex('howto'); Sfx.blip(); }
       break;
     case 'setup': {
       if (Input.back) { setState('title'); Sfx.blip(); break; }
@@ -1541,6 +1833,31 @@ function update(dt) {
       break;
     }
     case 'chase': chaseInput(); break;
+    case 'cup': {
+      if (Input.back) { setState('title'); menuSel = titleIndex('cup'); Sfx.blip(); break; }
+      const id = menuInput(cupItems());
+      if (id === 'play') startCup();
+      else if (id === 'new') {
+        if (time - cupAsk < 3) { newCup(); cupAsk = -9; menuSel = 0; showToast('A new cup, with new opponents!'); }
+        else { cupAsk = time; showToast('Press again to start a new cup'); }
+      } else if (id === 'back') { setState('title'); menuSel = titleIndex('cup'); }
+      break;
+    }
+    case 'club': {
+      if (Input.back) { setState('title'); menuSel = titleIndex('club'); Sfx.blip(); break; }
+      if (menuInput(clubItems()) === 'back') { setState('title'); menuSel = titleIndex('club'); }
+      break;
+    }
+    case 'trophy': {
+      if (stateT < 9 && (trophyNext -= dt) <= 0) { trophyNext = 1.3; fireworks(W / 2, 150, 300); }
+      if (!REDUCE_MOTION && stateT < 10) confetti(2);
+      if (stateT > 1.5) {
+        const id = menuInput(trophyItems());
+        if (id === 'cup') setState('cup');
+        else if (id === 'menu' || Input.back) toTitle();
+      }
+      break;
+    }
     case 'play':
       if (Input.pause) { pauseGame(); break; }
       updatePlay(dt);
@@ -1565,7 +1882,7 @@ function update(dt) {
           menuSel = breakItems().findIndex(i => i.id === 'quit'); Sfx.tick(); break;
         }
         const id = menuInput(breakItems());
-        if (id === 'go') startSecondInnings();
+        if (id === 'go') startNextInnings();
         else if (id === 'quit') toTitle();
       }
       break;
@@ -1574,6 +1891,8 @@ function update(dt) {
         const id = menuInput(resultItems());
         if (id === 'again') restartGame();
         else if (id === 'next') startChase(M.level + 1);
+        else if (id === 'cupnext') startCup();
+        else if (id === 'cup') setState('cup');
         else if (id === 'levels') { setState('chase'); chaseSel = Math.min(chaseBest, CHASE.length - 1); }
         else if (id === 'more') { state = 'play'; menuRects.length = 0; }
         else if (id === 'menu' || Input.back) toTitle();
@@ -1593,10 +1912,11 @@ function updatePlay(dt) {
   if (G.relT >= 0) G.relT += dt;
   if (G.swingT >= 0) G.swingT += dt;
   if (G.stumps) stepStumps(dt);
+  if (G.party && G.view !== 'field' && (G.party.t += dt) > 2.4) G.party = null;
   G.t += dt;
   const press = Input.hit || Input.loft || Input.select || Input.toggle || taps.length > 0;
   switch (G.phase) {
-    case 'ready': if (G.t >= 0.7) { G.phase = 'runup'; G.t = 0; } break;
+    case 'ready': if (G.t >= (G.party ? 1.6 : 0.7)) { G.phase = 'runup'; G.t = 0; G.party = null; } break;
     case 'aim': updateAim(dt, taps); break;
     case 'runup': if (G.t >= RUN_TIME) release(); break;
     case 'flight': flight(dt, taps); break;
@@ -1671,51 +1991,178 @@ function drawButton(r, icon) {
 // ============================================================
 // Rendering: people, stumps and the ball in 3D
 // ============================================================
-// A neon stick person. (x, y): feet on screen; k: pixels per metre.
+// Kit colours made from a team colour: shirt, darker trousers, helmet and a pale trim. Worked out once per colour.
+const KITS = new Map();
+function kit(col) {
+  let K = KITS.get(col);
+  if (K) return K;
+  const n = parseInt(col.slice(1), 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
+  const mix = (t, to) => `rgb(${rgb.map((v, i) => Math.round(to[i] + (v - to[i]) * t)).join(',')})`;
+  const night = [11, 14, 30], white = [255, 255, 255];
+  K = { edge: col, shirt: mix(0.6, night), trousers: mix(0.3, night), helm: mix(0.45, night), trim: mix(0.3, white) };
+  KITS.set(col, K);
+  return K;
+}
+const UMPIRE_KIT = { edge: '#cdd7f5', shirt: '#dfe5f3', trousers: '#262c48', helm: '#f1ede2', trim: '#ffffff' };
+const PAD = '#eef1f8', PAD_LINE = '#aab2cc', SHOE = '#f4f7ff', WOOD = '#ecd29c', WOOD_EDGE = '#ffd88a', GRILLE = '#d3daee', FACE = '#0b0e1e';
+
+// A body part: a thick rounded line through the points (x, y pairs), filled and edged, with a soft glow on big figures
+function limb(pts, w, fill, edge, lw, glow) {
+  ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.strokeStyle = edge;
+  if (glow) { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.18; ctx.lineWidth = w + lw * 6; ctx.stroke(); ctx.globalAlpha = a; }
+  ctx.lineWidth = w + lw * 2; ctx.stroke();
+  ctx.strokeStyle = fill; ctx.lineWidth = w; ctx.stroke();
+}
+function seg(x0, y0, x1, y1, w, color) {
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+}
+function disc(x, y, r, fill, edge, lw) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = lw; ctx.stroke();
+}
+// A head seen from the front or back: a cap, a helmet with a grille, or the umpire's wide hat; eyes when it faces us
+function head(x, y, r, K, o, lw, k) {
+  disc(x, y, r, FACE, K.edge, lw * 1.4);
+  const near = k > 24;
+  if (o.helmet) {
+    ctx.beginPath(); ctx.arc(x, y - r * 0.08, r * 1.1, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath();
+    ctx.fillStyle = K.helm; ctx.fill(); ctx.strokeStyle = K.edge; ctx.lineWidth = lw * 1.2; ctx.stroke();
+    if (o.cam && near) {
+      ctx.beginPath();
+      for (const v of [0.4, 0.68]) { const h = Math.sqrt(1 - v * v) * r * 0.9; ctx.moveTo(x - h, y + v * r); ctx.lineTo(x + h, y + v * r); }
+      ctx.moveTo(x, y + 0.3 * r); ctx.lineTo(x, y + 0.92 * r);
+      ctx.strokeStyle = GRILLE; ctx.lineWidth = Math.max(0.6, r * 0.09); ctx.stroke();
+    }
+  } else if (o.hat) {
+    ctx.beginPath(); ctx.ellipse(x, y - r * 0.42, r * 1.75, r * 0.3, 0, 0, TAU);
+    ctx.fillStyle = K.helm; ctx.fill(); ctx.strokeStyle = K.edge; ctx.lineWidth = lw; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y - r * 0.45, r * 0.86, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(x, y - r * 0.06, r * 1.04, Math.PI * 1.04, Math.PI * 1.96); ctx.closePath();
+    ctx.fillStyle = K.shirt; ctx.fill(); ctx.strokeStyle = K.edge; ctx.lineWidth = lw * 1.2; ctx.stroke();
+    if (o.cam) { ctx.beginPath(); ctx.ellipse(x, y - r * 0.3, r, r * 0.2, 0, 0, TAU); ctx.fillStyle = K.edge; ctx.fill(); }
+  }
+  if (o.cam && near) { // two glowing eyes
+    const ey = y + r * (o.helmet ? 0.12 : 0.16), er = Math.max(0.7, r * 0.15);
+    ctx.fillStyle = '#f5f8ff';
+    ctx.beginPath(); ctx.arc(x - r * 0.36, ey, er, 0, TAU); ctx.moveTo(x + r * 0.36 + er, ey); ctx.arc(x + r * 0.36, ey, er, 0, TAU); ctx.fill();
+  }
+}
+// A neon cricketer. (x, y): feet on screen; k: pixels per metre.
 // o.face: 1 faces right, -1 left. o.bat: bat angle (0 points down, positive swings forward and up).
 // o.front: seen from the front or back (bowlers, fielders), with o.run (0..1) and o.ph for the stride,
 // and o.arm for the bowling arm (-PI down behind, 0 straight up, PI down in front).
+// o.cam: faces the camera (eyes and collar; otherwise the shirt number o.num on the back). o.kit: colours.
+// o.pads, o.gloves, o.helmet, o.hat (the umpire's), o.held (a bat resting on the ground), o.ball (in the bowling hand).
+// o.cheer: both arms up. o.lift: off the ground by this many metres (a jump).
 function figure(x, y, k, col, o) {
-  const f = o.face || 1, cr = o.crouch || 0;
-  const hip = 0.92 - cr, sh = 1.42 - cr * 0.85, head = 1.6 - cr * 0.85;
+  const f = o.face || 1, cr = o.crouch || 0, K = o.kit || kit(col);
+  const hip = 0.92 - cr, sh = 1.42 - cr * 0.85, hd = 1.6 - cr * 0.85;
   const X = lx => x + lx * f * k, Y = ly => y - ly * k;
-  const lw = clamp(k * 0.045, 1.1, 4.5);
-  ctx.beginPath();
+  const lw = clamp(k * 0.014, 0.6, 2.2), glow = k > 40 && !LOW_RES, legW = 0.12 * k, armW = 0.085 * k;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // Two soft shadows, one from each side's floodlights
+  ctx.fillStyle = 'rgba(2,3,10,0.3)';
+  ctx.beginPath(); ctx.ellipse(x - 0.2 * k, y, 0.34 * k, 0.07 * k, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 0.2 * k, y, 0.34 * k, 0.07 * k, 0, 0, TAU); ctx.fill();
+  y -= (o.lift || 0) * k;
   if (o.front) {
     const run = o.run || 0, ph = o.ph || 0;
-    for (const s of [-1, 1]) {
+    for (const s of [-1, 1]) { // legs, pads and shoes
       const lift = run * Math.max(0, Math.sin(ph + (s > 0 ? 0 : Math.PI))) * 0.3;
-      ctx.moveTo(X(s * 0.07), Y(hip)); ctx.lineTo(X(s * 0.14), Y(0.48 - cr * 0.5 + lift)); ctx.lineTo(X(s * 0.12), Y(lift * 0.6));
-      if (s > 0 && o.arm != null) {
-        ctx.moveTo(X(0.17), Y(sh)); ctx.lineTo(X(0.17 + Math.sin(o.arm) * 0.1), Y(sh + Math.cos(o.arm) * 0.64));
+      const kx = X(s * 0.13), ky = Y(0.48 - cr * 0.5 + lift), ax = X(s * 0.12), ay = Y(lift * 0.6);
+      limb([X(s * 0.08), Y(hip), kx, ky, ax, ay], legW, K.trousers, K.edge, lw, glow);
+      if (o.pads) limb([kx, ky - 0.1 * k, lerp(kx, ax, 0.82), lerp(ky, ay, 0.82)], 0.16 * k, PAD, K.edge, lw, false);
+      limb([ax - 0.03 * k, ay, ax + 0.03 * k, ay], 0.08 * k, SHOE, K.edge, lw * 0.8, false);
+    }
+    // Shirt: wide at the shoulders, narrower at the waist
+    ctx.beginPath();
+    ctx.moveTo(X(-0.2), Y(sh)); ctx.lineTo(X(0.2), Y(sh)); ctx.lineTo(X(0.14), Y(hip - 0.05)); ctx.lineTo(X(-0.14), Y(hip - 0.05)); ctx.closePath();
+    if (glow) { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.18; ctx.strokeStyle = K.edge; ctx.lineWidth = lw * 6; ctx.stroke(); ctx.globalAlpha = a; }
+    ctx.fillStyle = K.shirt; ctx.fill(); ctx.strokeStyle = K.edge; ctx.lineWidth = lw * 2; ctx.stroke();
+    if (k > 18 && !o.kit) seg(X(-0.165), Y(sh - 0.34), X(0.165), Y(sh - 0.34), 0.045 * k, col === ZUZU.color ? STRIPES[stripeI][1] : K.edge); // a band across the shirt
+    if (o.cam && k > 30) {
+      ctx.beginPath(); ctx.moveTo(X(-0.06), Y(sh)); ctx.lineTo(X(0), Y(sh - 0.08)); ctx.lineTo(X(0.06), Y(sh));
+      ctx.strokeStyle = K.trim; ctx.lineWidth = lw; ctx.stroke();
+    }
+    if (!o.cam && o.num && k > 72) {
+      const ta = ctx.textAlign, tb = ctx.textBaseline;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      text(String(o.num), X(0), Y(sh - 0.16), `900 ${Math.max(14, Math.round(0.19 * k))}px ${SANS}`, K.trim);
+      ctx.textAlign = ta; ctx.textBaseline = tb;
+    }
+    for (const s of [-1, 1]) { // arms and hands
+      let hx, hy;
+      if (o.cheer) {
+        hx = X(s * 0.3); hy = Y(sh + 0.5 + Math.sin(time * 9 + s) * 0.05);
+        limb([X(s * 0.19), Y(sh - 0.03), X(s * 0.3), Y(sh + 0.2), hx, hy], armW, K.shirt, K.edge, lw, glow);
+      } else if (s > 0 && o.arm != null) {
+        hx = X(0.19 + Math.sin(o.arm) * 0.1); hy = Y(sh + Math.cos(o.arm) * 0.62);
+        limb([X(0.19), Y(sh - 0.03), hx, hy], armW, K.shirt, K.edge, lw, glow);
       } else {
         const sw = run * Math.sin(ph + (s > 0 ? Math.PI : 0)) * 0.15;
-        ctx.moveTo(X(s * 0.17), Y(sh)); ctx.lineTo(X(s * 0.25), Y(sh - 0.3 + sw)); ctx.lineTo(X(s * 0.23), Y(sh - 0.58 + sw * 1.6));
+        hx = X(s * 0.24); hy = Y(sh - 0.58 + sw * 1.6);
+        limb([X(s * 0.19), Y(sh - 0.03), X(s * 0.27), Y(sh - 0.3 + sw), hx, hy], armW, K.shirt, K.edge, lw, glow);
       }
+      if (s < 0 && o.held) { // the bat, resting on the ground
+        limb([hx, hy, X(s * 0.27), Y(0.6)], 0.035 * k, K.edge, '#2a1d0c', lw * 0.5, false);
+        limb([X(s * 0.27), Y(0.58), X(s * 0.28), Y(0.06)], 0.1 * k, WOOD, WOOD_EDGE, lw, glow);
+      }
+      if (o.gloves) disc(hx, hy, 0.075 * k, PAD, K.edge, lw);
+      else disc(hx, hy, Math.max(0.8, 0.042 * k), K.trim, K.edge, lw * 0.8);
+      if (s > 0 && o.ball) disc(hx + 0.02 * f * k, hy - 0.04 * k, Math.max(1.2, 0.05 * k), CFG.color.ball, '#ffd0da', lw * 0.6);
     }
-    ctx.moveTo(X(-0.17), Y(sh)); ctx.lineTo(X(0.17), Y(sh));
-    ctx.moveTo(X(0), Y(sh)); ctx.lineTo(X(0), Y(hip));
-    ctx.moveTo(X(-0.08), Y(hip)); ctx.lineTo(X(0.08), Y(hip));
+    head(X(0), Y(hd), Math.max(1.4, 0.11 * k), K, o, lw, k);
   } else {
-    ctx.moveTo(X(-0.25), Y(0)); ctx.lineTo(X(-0.16), Y(0.48)); ctx.lineTo(X(0), Y(hip));
-    ctx.lineTo(X(0.16), Y(0.48)); ctx.lineTo(X(0.27), Y(0));
-    ctx.moveTo(X(0), Y(hip)); ctx.lineTo(X(0.06), Y(sh));
-    const b = o.bat != null ? o.bat : -0.45;
-    ctx.lineTo(X(0.2 + Math.sin(b) * 0.22), Y(1.0 + (1 - Math.cos(b)) * 0.18));
+    // The batter, side on: legs with pads, the far arm, the body, the bat, the near arm, gloves and helmet
+    const b = o.bat != null ? o.bat : -0.45, hpx = X(0), hpy = Y(hip);
+    for (const [k0, a0] of [[-0.16, -0.25], [0.16, 0.27]]) {
+      const kx = X(k0), ky = Y(0.48), ax = X(a0), ay = Y(0);
+      limb([hpx, hpy, kx, ky, ax, ay], legW, K.trousers, K.edge, lw, glow);
+      const px0 = lerp(kx, hpx, 0.22), py0 = lerp(ky, hpy, 0.22), px1 = lerp(kx, ax, 0.84), py1 = lerp(ky, ay, 0.84);
+      limb([px0, py0, kx, ky, px1, py1], 0.16 * k, PAD, K.edge, lw, false);
+      if (k > 40) { // the pad's ribs, down the shin
+        const dx = px1 - kx, dy = py1 - ky, l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * 0.04 * k, ny = (dx / l) * 0.04 * k;
+        ctx.beginPath();
+        for (const sd of [-1, 1]) { ctx.moveTo(kx + nx * sd, ky + ny * sd); ctx.lineTo(px1 + nx * sd, py1 + ny * sd); }
+        ctx.strokeStyle = PAD_LINE; ctx.lineWidth = Math.max(0.6, 0.012 * k); ctx.stroke();
+      }
+      limb([ax, ay - 0.03 * k, ax + 0.1 * f * k, ay - 0.02 * k], 0.075 * k, SHOE, K.edge, lw * 0.8, false);
+    }
+    const hx = X(0.2 + Math.sin(b) * 0.22), hy = Y(1.0 + (1 - Math.cos(b)) * 0.18);
+    limb([X(-0.02), Y(sh - 0.05), hx, hy], armW, K.trousers, K.edge, lw, false);
+    limb([X(0), Y(hip + 0.05), X(0.05), Y(sh - 0.07)], 0.27 * k, K.shirt, K.edge, lw, glow);
+    const dx = Math.sin(b) * f * k, dy = Math.cos(b) * k;
+    limb([hx, hy, hx + dx * 0.28, hy + dy * 0.28], 0.038 * k, K.edge, '#2a1d0c', lw * 0.5, false);
+    limb([hx + dx * 0.3, hy + dy * 0.3, hx + dx * 0.84, hy + dy * 0.84], 0.105 * k, WOOD, WOOD_EDGE, lw * 1.2, !LOW_RES);
+    if (k > 40) {
+      seg(hx + dx * 0.36, hy + dy * 0.36, hx + dx * 0.42, hy + dy * 0.42, 0.1 * k, K.edge);
+      seg(hx + dx * 0.48, hy + dy * 0.48, hx + dx * 0.8, hy + dy * 0.8, 0.018 * k, 'rgba(255,246,220,0.75)');
+    }
+    limb([X(0.06), Y(sh - 0.04), hx, hy], armW, K.shirt, K.edge, lw, glow);
+    disc(hx, hy, 0.06 * k, PAD, K.edge, lw);
+    const hr = Math.max(1.4, 0.12 * k), cx = X(0.08), cy = Y(hd);
+    disc(cx, cy, hr, K.helm, K.edge, lw * 1.4);
+    seg(X(0.12), Y(hd + 0.05), X(0.27), Y(hd + 0.02), 0.035 * k, K.edge);
+    if (k > 30) { // the grille over the face
+      ctx.beginPath();
+      if (f > 0) ctx.arc(cx, cy, hr * 1.1, -0.05, 1.3); else ctx.arc(cx, cy, hr * 1.1, Math.PI + 0.05, Math.PI - 1.3, true);
+      for (const t of [0.35, 0.85]) { const a = f > 0 ? t : Math.PI - t; ctx.moveTo(cx + Math.cos(a) * hr * 0.75, cy + Math.sin(a) * hr * 0.75); ctx.lineTo(cx + Math.cos(a) * hr * 1.1, cy + Math.sin(a) * hr * 1.1); }
+      ctx.strokeStyle = GRILLE; ctx.lineWidth = Math.max(0.7, hr * 0.1); ctx.stroke();
+    }
   }
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  glowStroke(col, lw);
-  ctx.beginPath(); ctx.arc(X(o.front ? 0 : 0.08), Y(head), Math.max(1.4, 0.11 * k), 0, TAU);
-  ctx.fillStyle = '#0b0e1e'; ctx.fill(); glowStroke(col, lw * 0.8);
-  if (!o.front && o.bat != null) {
-    const b = o.bat, hx = X(0.2 + Math.sin(b) * 0.22), hy = Y(1.0 + (1 - Math.cos(b)) * 0.18);
-    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.sin(b) * f * 0.86 * k, hy + Math.cos(b) * 0.86 * k);
-    glowStroke(CFG.color.warn, lw * 1.9);
-  }
-  ctx.lineCap = 'butt';
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
 }
 
+// The celebration going on now: 'bat' (a batter's 25 or 50) or 'wkt' (the fielders after a wicket)
+function party(kind) { return (state === 'play' || state === 'paused') && G.party && G.party.kind === kind ? G.party : null; }
+const hop = (P, i) => Math.abs(Math.sin(P.t * 7 + i * 1.3)) * 0.32 * clamp(2.4 - P.t, 0, 1);
 function batAngle() {
+  const P = party('bat');
+  if (P && (G.phase === 'ready' || G.phase === 'aim' || G.phase === 'outcome')) return Math.PI * 0.94 + Math.sin(P.t * 5) * 0.1; // the bat raised high
   const end = G.swingLoft ? 2.7 : 2.0;
   if (G.swingT >= 0) {
     const t = G.swingT;
@@ -1740,22 +2187,49 @@ function bowlerPose() {
 function drawBowler(c, col, p = bowlerPose()) {
   proj(c, 0.55, 0, p.z);
   if (!PT.ok) return;
-  figure(PT.x, PT.y, PT.s, col, { front: true, run: p.run, ph: p.ph, arm: p.arm, face: c.dir > 0 ? -1 : 1 });
+  const P = p.idle ? null : party('wkt'), cel = P && G.phase !== 'runup' && G.phase !== 'flight';
+  const ball = !cel && (p.idle || G.phase === 'ready' || G.phase === 'aim' || G.phase === 'runup');
+  figure(PT.x, PT.y, PT.s, col, { front: true, run: p.run, ph: p.ph, arm: p.arm, face: c.dir > 0 ? -1 : 1, cam: c.dir > 0, num: 7, ball, cheer: cel, lift: cel ? hop(P, 5) : 0 });
 }
 function drawBatter(c, col, bat = batAngle()) {
   proj(c, BAT_X, 0, CREASE + 0.1);
   figure(PT.x, PT.y, PT.s, col, { face: c.dir > 0 ? 1 : -1, bat, crouch: 0.08 });
 }
 function drawFielders3D(c, col) {
-  for (const f of FIELDERS) {
+  if (!c.order) { // back to front, worked out once per camera
+    const d = FIELDERS.map(f => proj(c, f.x, 0, f.z + MID, PT2).d);
+    c.order = FIELDERS.map((f, i) => i).sort((a, b) => d[b] - d[a]);
+  }
+  const P = party('wkt');
+  for (const i of c.order) {
+    const f = FIELDERS[i];
     if (f.role === 'bowler' || (c.dir > 0 && (f.role === 'keeper' || f.role === 'slip'))) continue;
     proj(c, f.x, 0, f.z + MID);
     if (!PT.ok || PT.d < 3 || PT.x < -20 || PT.x > W + 20 || PT.y > H + 20) continue;
-    figure(PT.x, PT.y, PT.s, col, { front: true, crouch: f.role === 'keeper' || f.role === 'slip' ? 0.35 : 0.12 });
+    const keeper = f.role === 'keeper';
+    figure(PT.x, PT.y, PT.s, col, { front: true, crouch: P ? 0 : keeper || f.role === 'slip' ? 0.35 : 0.12, cam: c.dir > 0 || f.z + MID < 0, num: i + 1, pads: keeper, gloves: keeper, cheer: !!P, lift: P ? hop(P, i) : 0 });
   }
 }
+// At the bowler's end (seen from behind the batter): the umpire, who raises a finger for a wicket, and the other batter
+const UMP = { x: -0.55, z: PITCH_LEN + 1.8 }, PARTNER = { x: -1.5, z: PITCH_LEN - 0.6 };
+function drawUmpire(c, out) {
+  proj(c, UMP.x, 0, UMP.z);
+  if (!PT.ok) return;
+  figure(PT.x, PT.y, PT.s, UMPIRE_KIT.edge, { front: true, cam: true, kit: UMPIRE_KIT, hat: true, arm: out ? 0.12 : null });
+}
+function drawPartner(c, col) {
+  proj(c, PARTNER.x, 0, PARTNER.z);
+  if (!PT.ok) return;
+  const P = party('bat');
+  figure(PT.x, PT.y, PT.s, col, { front: true, cam: true, helmet: true, pads: true, gloves: true, held: !P, cheer: !!P, lift: P ? hop(P, 2) * 0.6 : 0 });
+}
+// Stumps and bails. Knocked stumps light up pink, like LED stumps.
 function drawStumps3D(c, z0, S) {
-  const tops = [];
+  const tops = [], C = CFG.color;
+  proj(c, 0, 0, z0);
+  const lw = Math.max(1.4, 0.04 * PT.s), lit = !!S;
+  ctx.beginPath(); ctx.ellipse(PT.x, PT.y + lw * 0.3, 0.3 * PT.s, 0.05 * PT.s, 0, 0, TAU);
+  ctx.fillStyle = 'rgba(2,3,10,0.3)'; ctx.fill();
   ctx.beginPath();
   for (let i = 0; i < 3; i++) {
     const x = (i - 1) * STUMP_W;
@@ -1768,10 +2242,12 @@ function drawStumps3D(c, z0, S) {
     proj(c, tx, ty, tz); ctx.lineTo(PT.x, PT.y);
     tops.push(PT.x, PT.y);
   }
-  proj(c, 0, 0, z0);
-  const lw = Math.max(1.4, 0.035 * PT.s);
   ctx.lineCap = 'round';
-  glowStroke(CFG.color.stump, lw);
+  const a = ctx.globalAlpha;
+  if (lit && !REDUCE_MOTION) ctx.globalAlpha = a * (0.8 + 0.2 * Math.sin(time * 18));
+  glowStroke(lit ? C.out : C.stump, lw);
+  ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = lw * 0.4; ctx.stroke();
+  ctx.globalAlpha = a;
   ctx.beginPath();
   if (!S) { ctx.moveTo(tops[0], tops[1] - lw * 0.6); ctx.lineTo(tops[4], tops[5] - lw * 0.6); }
   else for (const b of S.bails) {
@@ -1779,7 +2255,7 @@ function drawStumps3D(c, z0, S) {
     proj(c, b.x - Math.cos(b.r) * L, b.y + Math.sin(b.r) * L, b.z); ctx.moveTo(PT.x, PT.y);
     proj(c, b.x + Math.cos(b.r) * L, b.y - Math.sin(b.r) * L, b.z); ctx.lineTo(PT.x, PT.y);
   }
-  glowStroke('#ffffff', lw * 0.8);
+  glowStroke(lit ? C.out : '#ffffff', lw * 0.8);
   ctx.lineCap = 'butt';
 }
 // The ball to draw in 3D right now (or null)
@@ -1818,6 +2294,10 @@ function drawBall3D(c) {
   ctx.beginPath(); ctx.arc(PT.x, PT.y, r * 2.2, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
   ctx.beginPath(); ctx.arc(PT.x, PT.y, r, 0, TAU); ctx.fill();
+  if (r > 4.5) { // the seam, spinning
+    ctx.beginPath(); ctx.ellipse(PT.x, PT.y, r * 0.8, r * 0.3, time * 14, 0.2, Math.PI - 0.2);
+    ctx.strokeStyle = 'rgba(255,236,242,0.7)'; ctx.lineWidth = Math.max(0.8, r * 0.13); ctx.stroke();
+  }
   ctx.fillStyle = '#ffe3ea';
   ctx.beginPath(); ctx.arc(PT.x - r * 0.25, PT.y - r * 0.25, r * 0.45, 0, TAU); ctx.fill();
 }
@@ -1879,13 +2359,18 @@ function drawAim(c) {
 }
 
 function drawScene3D(view) {
-  const c = CAMS[view], I = inn();
-  const fieldCol = I.foe.color, batCol = I.team.color;
-  ctx.drawImage(view === 'bat' ? art.bat : art.bowl, 0, 0, W, H);
-  if (M.kind !== 'nets') drawFielders3D(c, fieldCol);
+  const c = CAMS[view], I = inn(), bg = view === 'bat' ? art.bat : art.bowl;
+  const fieldCol = I.foe.color, batCol = I.team.color, nets = M.kind === 'nets';
+  ctx.drawImage(bg, 0, 0, W, H);
+  drawFlashes(bg.spots); drawWave(bg.wave);
+  if (!nets) drawFielders3D(c, fieldCol);
   if (view === 'bat') {
+    const bp = bowlerPose();
+    if (bp.z > UMP.z) drawBowler(c, fieldCol, bp);
+    if (!nets) drawUmpire(c, G.phase === 'outcome' && G.res && G.res.out);
     drawStumps3D(c, PITCH_LEN, null);
-    drawBowler(c, fieldCol);
+    if (!nets) drawPartner(c, batCol);
+    if (bp.z <= UMP.z) drawBowler(c, fieldCol, bp);
     drawShadow(c);
     drawGuide(c);
     drawStumps3D(c, 0, G.stumps);
@@ -1904,8 +2389,12 @@ function drawScene3D(view) {
 function drawIdleScene() {
   const c = CAMS.bat;
   ctx.drawImage(art.bat, 0, 0, W, H);
+  drawFlashes(art.bat.spots); drawWave(art.bat.wave);
+  drawFielders3D(c, RIVALS[0].color);
+  drawBowler(c, RIVALS[0].color, { z: RUN_FROM, run: 0, ph: 0, arm: null, idle: true });
+  drawUmpire(c, false);
   drawStumps3D(c, PITCH_LEN, null);
-  drawBowler(c, RIVALS[0].color, { z: RUN_FROM, run: 0, ph: 0, arm: null });
+  drawPartner(c, ZUZU.color);
   drawStumps3D(c, 0, null);
   drawBatter(c, ZUZU.color, -0.45 + Math.sin(time * 2) * 0.04);
 }
@@ -1913,8 +2402,23 @@ function drawIdleScene() {
 // ============================================================
 // Rendering: the top-down view of a shot
 // ============================================================
+// A player seen from above: shoulders, and a head with a cap (or a helmet) whose peak points the way they face
+function topPerson(x, y, a, col, helmet, hot) {
+  const K = kit(col), ca = Math.cos(a), sa = Math.sin(a);
+  if (hot) {
+    ctx.globalAlpha = REDUCE_MOTION ? 0.7 : 0.55 + Math.sin(time * 8) * 0.25;
+    ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); glowStroke(col, 1.6);
+    ctx.globalAlpha = 1;
+  }
+  ctx.beginPath(); ctx.ellipse(x - ca, y - sa, 4.8, 8.6, a, 0, TAU);
+  ctx.fillStyle = K.shirt; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = hot ? 1.8 : 1.3; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x + ca * 4.6, y + sa * 4.6, 1.8, 3.4, a, 0, TAU); ctx.fillStyle = col; ctx.fill();
+  ctx.beginPath(); ctx.arc(x + ca * 0.8, y + sa * 0.8, 4.2, 0, TAU);
+  ctx.fillStyle = helmet ? K.trim : col; ctx.fill(); ctx.strokeStyle = FACE; ctx.lineWidth = 1; ctx.stroke();
+}
 function drawFieldView() {
   ctx.drawImage(art.field, 0, 0, W, H);
+  drawFlashes(art.field.spots);
   const F = G.F, I = inn(), C = CFG.color;
   if (!F) return;
   const p = F.p, fieldCol = I.foe.color;
@@ -1938,18 +2442,16 @@ function drawFieldView() {
   if (p.kind === 'runs' && p.runs > 0) prog = clamp((F.t - 0.3) / Math.max(0.6, p.tEnd - 0.3), 0, 1) * p.runs;
   const n = Math.floor(prog), fr = ease(prog - n), z1 = -MID + 1.4, z2 = MID - 1.4;
   const zA = n % 2 ? lerp(z2, z1, fr) : lerp(z1, z2, fr), zB = n % 2 ? lerp(z1, z2, fr) : lerp(z2, z1, fr);
-  for (const [x, z] of [[-1.1, zA], [1.1, zB]]) {
-    ctx.beginPath(); ctx.arc(fx(x), fy(z), 4.5, 0, TAU); ctx.fillStyle = I.team.color; ctx.fill();
-  }
-  // Fielders
+  const up = -Math.PI / 2;
+  topPerson(fx(-1.1), fy(zA), n % 2 ? -up : up, I.team.color, true, false);
+  topPerson(fx(1.1), fy(zB), n % 2 ? up : -up, I.team.color, true, false);
+  // Fielders, watching the ball
+  const b = fieldBall(F), bx = fx(b.x), by = fy(b.z);
   for (const f of F.fielders) {
-    const x = fx(f.x), y = fy(f.z), hot = f.i === p.chaser || f.i === p.catcher;
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, TAU);
-    ctx.fillStyle = hexA(fieldCol, 0.3); ctx.fill();
-    glowStroke(fieldCol, hot ? 2.4 : 1.6);
+    const x = fx(f.x), y = fy(f.z);
+    topPerson(x, y, Math.atan2(by - y, bx - x), fieldCol, false, f.i === p.chaser || f.i === p.catcher);
   }
   // The ball, lifted off its shadow when it's in the air
-  const b = fieldBall(F), bx = fx(b.x), by = fy(b.z);
   ctx.globalAlpha = 0.55; ctx.fillStyle = '#02030a';
   ctx.beginPath(); ctx.ellipse(bx, by, 4, 2.4, 0, 0, TAU); ctx.fill();
   const lift = b.h * 2.2, r = 3.6 + Math.min(4, b.h * 0.22);
@@ -2015,7 +2517,7 @@ function drawHUD() {
     text(I.team.name.toUpperCase(), 30, 32, `800 12px ${SANS}`, I.team.color);
     ctx.textAlign = 'right'; text(`vs ${I.foe.name}`, 290, 32, `600 12px ${SANS}`, C.dim); ctx.textAlign = 'left';
     text(`${I.runs}/${I.wkts}`, 28, 63, `800 32px ${MONO}`, C.text);
-    const ov = M.kind === 'match' ? `Overs ${oversText(I.balls)} / ${M.overs}` : `Ball ${Math.min(I.balls + 1, I.maxBalls)} of ${I.maxBalls}`;
+    const ov = I.super ? `Super Over · ${Math.min(I.balls + 1, 6)}/6` : M.kind === 'match' ? `Overs ${oversText(I.balls)} / ${M.overs}` : `Ball ${Math.min(I.balls + 1, I.maxBalls)} of ${I.maxBalls}`;
     text(ov, 150, 67, `600 14px ${SANS}`, C.dim);
     ctx.beginPath(); ctx.arc(34, 93, 4, 0, TAU); ctx.fillStyle = I.team.color; ctx.fill();
     text(`${b.name}  ${b.runs} (${b.balls})`, 46, 94, `700 14px ${SANS}`, C.text);
@@ -2030,7 +2532,7 @@ function drawHUD() {
     ctx.globalAlpha = 0.6; glowStroke(C.title, 1); ctx.globalAlpha = 1;
     ctx.textAlign = 'center';
     text(msg, W / 2, 31, `800 17px ${SANS}`, need > 0 ? C.text : C.good);
-    text(`Target ${I.target}${M.kind === 'chase' ? `   ·   level ${M.level + 1}` : ''}`, W / 2, 50, `600 12px ${SANS}`, C.dim);
+    text(`Target ${I.target}${M.kind === 'chase' ? `   ·   level ${M.level + 1}` : I.super ? '   ·   Super Over' : M.cup >= 0 ? `   ·   ${ROUND[M.cup]}` : ''}`, W / 2, 50, `600 12px ${SANS}`, C.dim);
   }
   drawButton(SOUND_BTN, 'sound');
   drawButton(PAUSE_BTN, 'pause');
@@ -2184,9 +2686,9 @@ function drawTitle() {
   ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
   const C = CFG.color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  glowText('NEON CRICKET', W / 2, 60, `800 60px ${SANS}`, C.title);
-  text('arcade cricket under the lights', W / 2, 100, `500 15px ${SANS}`, C.dim);
-  const items = titleItems(), y0 = 146, gap = 44;
+  glowText('NEON CRICKET', W / 2, 52, `800 60px ${SANS}`, C.title);
+  text('arcade cricket under the lights', W / 2, 90, `500 15px ${SANS}`, C.dim);
+  const items = titleItems(), y0 = 128, gap = 36;
   drawMenu(items, y0, true, gap);
   const it = items[menuSel] || items[0];
   text(it.hint, W / 2, y0 + items.length * gap + 2, `500 14px ${SANS}`, C.dim);
@@ -2303,6 +2805,158 @@ function drawChaseSelect() {
   text(`Difficulty: ${DIFF_LABEL[diff]}`, W - 24, H - 20, `600 12px ${SANS}`, C.faint);
 }
 
+// The Neon Cup: a glowing gold cup on a stand. (x, y): the bottom of the stand; s: its height in pixels.
+function drawTrophy(x, y, s, glow = true) {
+  const w = s * 0.64, top = y - s, bowlY = y - s * 0.46, lw = Math.max(1, s * 0.025);
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (glow) {
+    const g = ctx.createRadialGradient(x, y - s * 0.65, 0, x, y - s * 0.65, s * 0.9);
+    g.addColorStop(0, 'rgba(255,209,102,0.35)'); g.addColorStop(1, 'rgba(255,209,102,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - s, y - s * 1.6, s * 2, s * 1.9);
+  }
+  const gold = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+  gold.addColorStop(0, '#b8781c'); gold.addColorStop(0.35, '#ffe9a6'); gold.addColorStop(0.6, '#ffd166'); gold.addColorStop(1, '#a8670f');
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = Math.max(1.5, s * 0.045);
+  ctx.beginPath(); ctx.arc(x - w * 0.5, top + s * 0.2, s * 0.13, Math.PI * 0.45, Math.PI * 1.55); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x + w * 0.5, top + s * 0.2, s * 0.13, -Math.PI * 0.55, Math.PI * 0.55); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, top);
+  ctx.bezierCurveTo(x - w / 2, top + s * 0.4, x - w * 0.18, bowlY, x, bowlY);
+  ctx.bezierCurveTo(x + w * 0.18, bowlY, x + w / 2, top + s * 0.4, x + w / 2, top);
+  ctx.closePath();
+  ctx.fillStyle = gold; ctx.fill(); ctx.strokeStyle = '#fff2c4'; ctx.lineWidth = lw; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x, top, w / 2, s * 0.05, 0, 0, TAU); ctx.fillStyle = '#7a4d0c'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - w * 0.07, bowlY); ctx.lineTo(x - w * 0.11, y - s * 0.16); ctx.lineTo(x + w * 0.11, y - s * 0.16); ctx.lineTo(x + w * 0.07, bowlY); ctx.closePath();
+  ctx.fillStyle = gold; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - s * 0.3, w * 0.13, s * 0.04, 0, 0, TAU); ctx.fill();
+  rrPath(x - w * 0.4, y - s * 0.16, w * 0.8, s * 0.16, s * 0.03);
+  ctx.fillStyle = '#241838'; ctx.fill(); ctx.strokeStyle = '#ffd166'; ctx.lineWidth = lw; ctx.stroke();
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? s * 0.04 : s * 0.09;
+    ctx.lineTo(x + Math.cos(a) * r, top + s * 0.21 + Math.sin(a) * r);
+  }
+  ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.restore();
+}
+
+function drawCup() {
+  drawIdleScene();
+  overlay(0.8);
+  const C = CFG.color, items = cupItems(), small = usingTouch() ? 14 : 12;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('NEON CUP', W / 2, 48, `800 42px ${SANS}`, C.six);
+  drawTrophy(W / 2 - 160, 70, 42, false); drawTrophy(W / 2 + 160, 70, 42, false);
+  text('Win three knockout matches in a row to lift the cup.', W / 2, 92, `500 ${usingTouch() ? 15 : 14}px ${SANS}`, C.dim);
+  const cw = 250, gap = 22, x0 = W / 2 - (cw * 3 + gap * 2) / 2, y = 116, ch = 112;
+  for (let i = 0; i < ROUND.length; i++) {
+    const x = x0 + i * (cw + gap), R = RIVALS[cup.order[i]], done = i < cup.round, next = i === cup.round;
+    rrPath(x, y, cw, ch, 16);
+    ctx.fillStyle = next ? 'rgba(255,209,102,0.1)' : 'rgba(8,10,26,0.82)'; ctx.fill();
+    ctx.globalAlpha = next ? 1 : 0.55; glowStroke(done ? C.good : next ? C.six : C.faint, next ? 2 : 1); ctx.globalAlpha = 1;
+    text(ROUND[i].toUpperCase(), x + cw / 2, y + 22, `800 ${small}px ${SANS}`, done ? C.good : next ? C.six : C.faint);
+    text(`vs the ${R.name}`, x + cw / 2, y + 54, `800 21px ${SANS}`, R.color);
+    text(done ? 'Won ✓' : next ? 'Next up' : 'To come', x + cw / 2, y + 88, `700 15px ${SANS}`, done ? C.good : next ? C.text : C.faint);
+    if (i < ROUND.length - 1) text('›', x + cw + gap / 2, y + ch / 2, `800 22px ${SANS}`, C.faint);
+  }
+  text(stats.cups ? `Cups won: ${stats.cups}` : 'No cups won yet. This could be the first!', W / 2, 256, `700 15px ${SANS}`, stats.cups ? C.warn : C.dim);
+  const y0 = 300, g = 42;
+  drawMenu(items, y0, true, g);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * g + 2, `500 14px ${SANS}`, C.dim);
+  text(menuKeysHint(it), W / 2, y0 + items.length * g + 26, `500 ${small}px ${SANS}`, C.faint);
+  ctx.textAlign = 'right';
+  text(`Difficulty: ${DIFF_LABEL[diff]}`, W - 24, H - 20, `600 ${small}px ${SANS}`, C.faint);
+}
+
+// The Clubhouse: the team in their kit and the trophy cabinet on the left, career stats on the right
+function drawClub() {
+  drawIdleScene();
+  overlay(0.84);
+  const C = CFG.color, items = clubItems(), small = usingTouch() ? 14 : 12, fs = usingTouch() ? 15 : 14;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('CLUBHOUSE', W / 2, 38, `800 34px ${SANS}`, C.title);
+  const panel = (x, w, col) => {
+    rrPath(x, 66, w, 310, 18); ctx.fillStyle = 'rgba(8,10,26,0.72)'; ctx.fill();
+    ctx.globalAlpha = 0.5; glowStroke(col, 1); ctx.globalAlpha = 1;
+  };
+  panel(28, 420, ZUZU.color);
+  const lx = 238;
+  text('TEAM GIGGABOO', lx, 88, `800 ${small}px ${SANS}`, ZUZU.color);
+  ZUZU.players.forEach((name, i) => {
+    const x = lx + (i - 1) * 120, o = { front: true, cam: true };
+    if (i === 0) Object.assign(o, { helmet: true, pads: true, gloves: true, held: true });
+    else if (i === 1) o.ball = true;
+    else o.arm = 0.2 + (REDUCE_MOTION ? 0 : Math.sin(time * 5) * 0.35); // waving
+    figure(x, 268, 88, ZUZU.color, o);
+    text(name, x, 288, `700 15px ${SANS}`, C.text);
+  });
+  text('TROPHY CABINET', lx, 314, `800 ${small}px ${SANS}`, C.faint);
+  ctx.fillStyle = 'rgba(255,209,102,0.25)'; ctx.fillRect(lx - 180, 363, 360, 2);
+  if (stats.cups) {
+    const n = Math.min(stats.cups, 8), x0 = lx - ((n - 1) * 40) / 2;
+    for (let i = 0; i < n; i++) drawTrophy(x0 + i * 40, 362, 34, false);
+    if (stats.cups > 8) { ctx.textAlign = 'left'; text(`+${stats.cups - 8}`, lx + 170, 346, `800 14px ${SANS}`, C.warn); ctx.textAlign = 'center'; }
+  } else text('Win the Neon Cup to put a trophy here', lx, 344, `500 ${fs}px ${SANS}`, C.dim);
+  // Career stats
+  panel(470, 462, C.accent);
+  text('CAREER', 701, 88, `800 ${small}px ${SANS}`, C.accent);
+  text('Match, Cup and Chase', 701, 106, `500 ${small}px ${SANS}`, C.faint);
+  const dash = '–';
+  const rows = [
+    ['Runs', stats.runs, 'Wickets', stats.wkts],
+    ['Fours', stats.fours, 'Sixes', stats.sixes],
+    ['Best innings', stats.bestInn ? `${stats.bestName} ${stats.bestInn}` : dash, 'Best bowling', stats.bowlW ? `${stats.bowlW} for ${stats.bowlR}` : dash],
+    ['Highest total', stats.hiRuns >= 0 ? `${stats.hiRuns}/${stats.hiWkts}` : dash, 'Longest hit', stats.longest ? `${stats.longest} m` : dash],
+    ['Matches won', record.w, 'Lost · tied', `${record.l} · ${record.t}`],
+    ['Super Overs won', stats.supers, 'Hat-tricks', stats.hattricks],
+    ['Neon Cups', stats.cups, 'Chase levels', `${chaseBest} of ${CHASE.length}`],
+  ];
+  rows.forEach((r, i) => {
+    const y = 136 + i * 33;
+    if (i) { ctx.fillStyle = 'rgba(131,144,189,0.12)'; ctx.fillRect(488, y - 16.5, 426, 1); }
+    for (const [j, x] of [[0, 488], [2, 708]]) {
+      ctx.textAlign = 'left'; text(r[j], x, y, `600 ${fs}px ${SANS}`, C.dim);
+      ctx.textAlign = 'right'; text(String(r[j + 1]), x + 206, y, `800 17px ${SANS}`, C.text);
+    }
+  });
+  ctx.textAlign = 'center';
+  const y0 = 406, g = 40;
+  drawMenu(items, y0, true, g);
+  const it = items[menuSel] || items[0];
+  text(`${it.hint}   ·   ${menuKeysHint(it)}`, W / 2, 520, `500 ${small}px ${SANS}`, C.faint);
+}
+
+// Lifting the Neon Cup: the team on stage, the cup held high, fireworks and confetti
+function drawTrophyScreen() {
+  drawIdleScene();
+  overlay(0.74);
+  const C = CFG.color, r = resultInfo, t = stateT;
+  const sp = ctx.createRadialGradient(W / 2, 300, 10, W / 2, 300, 320);
+  sp.addColorStop(0, 'rgba(255,220,140,0.2)'); sp.addColorStop(1, 'rgba(255,220,140,0)');
+  ctx.fillStyle = sp; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const pop = Math.min(1, t * 3);
+  ctx.save(); ctx.translate(W / 2, 56); ctx.scale(0.6 + 0.4 * ease(pop), 0.6 + 0.4 * ease(pop));
+  glowText('CHAMPIONS!', 0, 0, `900 52px ${SANS}`, C.six);
+  ctx.restore();
+  text('Team Giggaboo won the Neon Cup!', W / 2, 98, `700 18px ${SANS}`, C.text);
+  if (r && r.final) text(r.final, W / 2, 122, `500 14px ${SANS}`, C.dim);
+  // The player in the middle lifts the cup (they take turns); the other two cheer and jump
+  const who = (stats.cups - 1 + 3) % 3, names = [ZUZU.players[(who + 1) % 3], ZUZU.players[who], ZUZU.players[(who + 2) % 3]];
+  const k = 80, feet = 392, xs = [W / 2 - 200, W / 2, W / 2 + 200];
+  names.forEach((name, i) => {
+    const lift = i === 1 || REDUCE_MOTION ? 0 : Math.abs(Math.sin(t * 6 + i * 1.7)) * 0.3;
+    figure(xs[i], feet, k, ZUZU.color, { front: true, cam: true, cheer: true, lift });
+    text(name, xs[i], feet + 20, `700 15px ${SANS}`, C.text);
+  });
+  const bob = REDUCE_MOTION ? 0 : Math.sin(t * 4) * 4;
+  drawTrophy(W / 2, feet - (1.42 + 0.48) * k + bob, 96);
+  text(`Neon Cups won: ${stats.cups}`, W / 2, 440, `700 15px ${SANS}`, C.warn);
+  drawMenu(trophyItems(), 474, t > 1.5, 40);
+}
+
 function drawPause() {
   overlay(0.55);
   card(W / 2 - 240, 70, 480, 400);
@@ -2310,7 +2964,7 @@ function drawPause() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   glowText('PAUSED', W / 2, 130, `800 46px ${SANS}`, C.text);
   const what = M.kind === 'nets' ? `Nets   ·   ${plural(I.runs, 'run')} so far` : M.kind === 'chase' ? `Chase level ${M.level + 1}   ·   ${DIFF_LABEL[diff]}`
-    : `Team Giggaboo vs the ${M.rival.name}   ·   ${DIFF_LABEL[diff]}`;
+    : M.cup >= 0 ? `Neon Cup ${ROUND[M.cup]} vs the ${M.rival.name}   ·   ${DIFF_LABEL[diff]}` : `Team Giggaboo vs the ${M.rival.name}   ·   ${DIFF_LABEL[diff]}`;
   text(what, W / 2, 172, `500 14px ${SANS}`, C.dim);
   drawMenu(pauseItems(), 232, true, 50);
   const N = padNames();
@@ -2331,18 +2985,33 @@ function batterRows(I, x, y, w) {
 function drawBreak() {
   overlay(Math.min(0.6, stateT * 1.5));
   ctx.globalAlpha = Math.min(1, stateT * 3);
-  const C = CFG.color, a = M.inns[0], b = M.inns[1];
-  card(W / 2 - 250, 40, 500, 460);
+  const C = CFG.color, a = M.inns[M.i], b = M.inns[M.i + 1], tie = !!b.super && !b.target, col = b.super ? C.six : C.title;
+  card(W / 2 - 250, 40, 500, 460, col);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  glowText('INNINGS BREAK', W / 2, 86, `800 34px ${SANS}`, C.title);
-  text(a.team.name, W / 2 - 60, 134, `800 20px ${SANS}`, a.team.color);
-  text(`${a.runs}/${a.wkts}`, W / 2 + 70, 134, `800 26px ${MONO}`, C.text);
-  text(`${oversText(a.balls)} overs   ·   ${plural(a.fours, 'four')}   ·   ${a.sixes} six${a.sixes === 1 ? '' : 'es'}`, W / 2, 162, `500 13px ${SANS}`, C.dim);
-  batterRows(a, W / 2 - 190, 198, 380);
-  ctx.textAlign = 'center';
-  const chase = b.you ? `Team Giggaboo need ${b.target} from ${plural(b.maxBalls, 'ball')}` : `The ${b.team.name} need ${b.target} from ${plural(b.maxBalls, 'ball')}`;
-  text(chase, W / 2, 290, `700 17px ${SANS}`, C.warn);
-  text(b.you ? 'Shubu, Tuktuk and Aryan bat next.' : 'Shubu, Tuktuk and Aryan bowl an over each.', W / 2, 316, `500 14px ${SANS}`, C.dim);
+  glowText(tie ? 'SUPER OVER!' : b.super ? 'SUPER OVER' : 'INNINGS BREAK', W / 2, 86, `800 34px ${SANS}`, col);
+  const names = I => I.batters.map(x => x.name).join(' and ');
+  if (tie) { // level scores: one more over each
+    text(`Scores are level at ${a.runs}!`, W / 2, 136, `800 22px ${SANS}`, C.text);
+    [M.inns[M.i - 1], a].forEach((I, i) => {
+      const y = 182 + i * 32;
+      ctx.textAlign = 'left'; text(I.team.name + (I.super ? ' (Super Over)' : ''), W / 2 - 170, y, `800 17px ${SANS}`, I.team.color);
+      ctx.textAlign = 'right'; text(`${I.runs}/${I.wkts}`, W / 2 + 170, y, `800 20px ${MONO}`, C.text);
+    });
+    ctx.textAlign = 'center';
+    text('One more over each decides it: 6 balls and 2 wickets.', W / 2, 262, `600 15px ${SANS}`, C.dim);
+    text(b.you ? `Team Giggaboo bat first: ${names(b)}.` : `The ${b.team.name} bat first, and ${ZUZU.players[0]} bowls.`, W / 2, 300, `700 16px ${SANS}`, C.warn);
+  } else {
+    text(a.team.name + (a.super ? ' (Super Over)' : ''), W / 2 - 60, 134, `800 20px ${SANS}`, a.team.color);
+    text(`${a.runs}/${a.wkts}`, W / 2 + 90, 134, `800 26px ${MONO}`, C.text);
+    text(`${oversText(a.balls)} overs   ·   ${plural(a.fours, 'four')}   ·   ${a.sixes} six${a.sixes === 1 ? '' : 'es'}`, W / 2, 162, `500 13px ${SANS}`, C.dim);
+    batterRows(a, W / 2 - 190, 198, 380);
+    ctx.textAlign = 'center';
+    const chase = b.you ? `Team Giggaboo need ${b.target} from ${plural(b.maxBalls, 'ball')}` : `The ${b.team.name} need ${b.target} from ${plural(b.maxBalls, 'ball')}`;
+    text(chase, W / 2, 290, `700 17px ${SANS}`, C.warn);
+    const next = b.super ? (b.you ? `${names(b)} bat in the Super Over.` : `${ZUZU.players[0]} bowls the Super Over.`)
+      : b.you ? 'Shubu, Tuktuk and Aryan bat next.' : 'Shubu, Tuktuk and Aryan bowl an over each.';
+    text(next, W / 2, 316, `500 14px ${SANS}`, C.dim);
+  }
   drawMenu(breakItems(), 378, stateT > 0.6, 48);
   ctx.globalAlpha = 1;
 }
@@ -2352,7 +3021,8 @@ function drawResult() {
   const r = resultInfo, C = CFG.color, items = resultItems();
   ctx.globalAlpha = Math.min(1, stateT * 3);
   // The card fits its content: the scores, then the menu
-  const contentEnd = r.kind === 'match' ? 260 : r.kind === 'chase' ? (r.unlocked ? 284 : 200 + 24 * (M.inns[0].batters.length - 1)) : 248;
+  const rows = r.kind === 'match' ? (M.inns.length > 2 ? [M.inns[0], M.inns[1], ...M.inns.slice(-2)] : M.inns) : [];
+  const contentEnd = r.kind === 'match' ? 200 + rows.length * 30 : r.kind === 'chase' ? (r.unlocked ? 284 : 200 + 24 * (M.inns[0].batters.length - 1)) : 248;
   const menuY = contentEnd + 62;
   card(W / 2 - 260, 34, 520, menuY + (items.length - 1) * 46 + 36 - 34, r.color);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2360,8 +3030,8 @@ function drawResult() {
   text(r.sub, W / 2, 122, `600 16px ${SANS}`, C.text);
   let y = 164;
   if (r.kind === 'match') {
-    for (const I of M.inns) {
-      ctx.textAlign = 'left'; text(I.team.name, W / 2 - 190, y, `800 17px ${SANS}`, I.team.color);
+    for (const I of rows) {
+      ctx.textAlign = 'left'; text(I.team.name + (I.super ? ' (Super Over)' : ''), W / 2 - 190, y, `800 17px ${SANS}`, I.team.color);
       ctx.textAlign = 'right'; text(`${I.runs}/${I.wkts}`, W / 2 + 120, y, `800 20px ${MONO}`, C.text);
       text(`${oversText(I.balls)} ov`, W / 2 + 190, y, `500 13px ${SANS}`, C.dim);
       y += 30;
@@ -2394,7 +3064,8 @@ function drawResult() {
 function toastY() {
   if (state === 'title') return 24;   // above the logo: clear of the credits line and the menu hints
   if (state === 'play') return H - 50;
-  if (state === 'paused' || state === 'break' || state === 'result' || state === 'chase') return H - 22; // below the card and its hints
+  if (state === 'paused' || state === 'break' || state === 'result' || state === 'chase' || state === 'cup' || state === 'trophy') return H - 22; // below the card and its hints
+  if (state === 'club') return 72;    // between the title and the panels
   return H - 60;
 }
 function drawToast() {
@@ -2419,6 +3090,9 @@ function render() {
   else if (state === 'howto') drawHowTo();
   else if (state === 'setup') drawSetup();
   else if (state === 'chase') drawChaseSelect();
+  else if (state === 'cup') drawCup();
+  else if (state === 'club') drawClub();
+  else if (state === 'trophy') drawTrophyScreen();
   else {
     renderPlay();
     if (state === 'paused') drawPause();

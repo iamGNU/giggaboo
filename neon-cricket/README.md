@@ -13,10 +13,20 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 ## Modes
 
 - **Match:** Team Giggaboo against a CPU team (the Comets, Fireflies, Moonbeams or Sparklers). Pick 1, 2 or 3 overs and whether to bat or bowl first. Each side has 3 wickets. After the first innings there's a short scorecard, then the other team chases. On that scorecard, B, Esc or R2 first picks *Quit to menu* and a second press quits, so nobody loses a match by accident. Your wins and losses are saved.
+- **Super Over:** if a match is tied, each side gets one more over (6 balls, 2 wickets). The side that batted second bats first. If the Super Over is tied too, there's another one, up to three. After that the match is a tie.
+- **Cup:** the Neon Cup is a knockout against three of the CPU teams: a quarter-final, a semi-final and the final. Win to go through to the next round. If you lose, you replay that round, so you never have to start again. Win the final to lift the cup, with fireworks. *New cup* (press it twice) draws a fresh set of rivals.
 - **Chase:** ten batting challenges, from 8 runs off 6 balls up to 36 off 12 with a single wicket. Clear a level to unlock the next one. You can replay any level you've unlocked.
 - **Nets:** relaxed batting practice with no outs. Misses don't matter. Your runs, sixes and longest hit (in metres) are tracked, and your best ones are saved.
+- **Clubhouse:** choose Team Giggaboo's shirt colour and the stripe across it, see your trophy cabinet, and look at your career stats: runs, fours, sixes, wickets, best innings, best bowling, highest total, longest hit, Super Overs won, hat-tricks and cups.
 
-Wins, cleared Chase levels and Nets bests are saved for whoever is picked in "Who's playing?" on the game list, so each player has their own. Sound, difficulty and match settings are shared.
+Wins, cleared Chase levels, Nets bests, cup progress, career stats and your kit are saved for whoever is picked in "Who's playing?" on the game list, so each player has their own. Sound, difficulty and match settings are shared. Career stats count Match, Cup and Chase. Only the longest hit counts Nets as well.
+
+## Celebrations
+
+- A batter who reaches 25 or 50 raises the bat, and the next ball waits a moment for the cheers.
+- After a wicket the fielders jump and throw their arms up.
+- Two wickets in two balls by the same bowler puts them *on a hat-trick*. A third in a row is a **hat-trick**, with fireworks.
+- Every now and then the crowd does a wave around the stands. (Turned off if your device asks for reduced motion.)
 
 ## Batting
 
