@@ -33,6 +33,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-pets/"><img src="previews/art/neon-pets.svg" width="150" alt="Neon Pets"></a> | [Neon Pets](neon-pets/) | Adopt a glowing little pet and look after it: feed it, bath it, play mini-games, tuck it in and dress it up. It grows up with your care and never gets sick |
 | <a href="https://iamgnu.github.io/giggaboo/neon-sand/"><img src="previews/art/neon-sand.svg" width="150" alt="Neon Sand"></a> | [Neon Sand](neon-sand/) | A glowing falling-sand toy: pour rainbow sand, water, glitter and seeds, and grow neon flowers. Nothing to lose |
 | <a href="https://iamgnu.github.io/giggaboo/neon-doodle/"><img src="previews/art/neon-doodle.svg" width="150" alt="Neon Doodle"></a> | [Neon Doodle](neon-doodle/) | A glowing paint toy: neon lines, sparkles and stamps, kaleidoscope mirrors and soft chimes |
 | <a href="https://iamgnu.github.io/giggaboo/neon-pop/"><img src="previews/art/neon-pop.svg" width="150" alt="Neon Pop"></a> | [Neon Pop](neon-pop/) | Endless bubble wrap to pop: a pure stress-relief toy |
@@ -68,6 +69,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-hop/"><img src="previews/art/neon-hop.svg" width="150" alt="Neon Hop"></a> | [Neon Hop](neon-hop/) | A bouncy platformer: run, jump and float through 18 glowing levels in three worlds, find the hidden big stars and pop sleepy Gloomies. Checkpoints everywhere and no game over |
 | <a href="https://iamgnu.github.io/giggaboo/neon-blaster/"><img src="previews/art/neon-blaster.svg" width="150" alt="Neon Blaster"></a> | [Neon Blaster](neon-blaster/) | A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots, pop their orbs and spare the friendly Pals; Calm mode can't be lost |
 | <a href="https://iamgnu.github.io/giggaboo/neon-run/"><img src="previews/art/neon-run.svg" width="150" alt="Neon Run"></a> | [Neon Run](neon-run/) | A 3-lane endless runner: switch lanes, jump and slide through three glowing worlds; Cruise mode can't be lost |
 | <a href="https://iamgnu.github.io/giggaboo/neon-bricks/"><img src="previews/art/neon-bricks.svg" width="150" alt="Neon Bricks"></a> | [Neon Bricks](neon-bricks/) | Brick breaker with 15 picture levels, power-ups and endless mode; Relax mode can't be lost |
@@ -80,6 +82,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-bumpers/"><img src="previews/art/neon-bumpers.svg" width="150" alt="Neon Bumpers"></a> | [Neon Bumpers](neon-bumpers/) | Bumper cars for 1 to 4 players on one screen: boost into each other and knock everyone off the arena, with CPU drivers in any empty seat. Every controller is its own player |
 | <a href="https://iamgnu.github.io/giggaboo/neon-bowling/"><img src="previews/art/neon-bowling.svg" width="150" alt="Neon Bowling"></a> | [Neon Bowling](neon-bowling/) | Ten-pin bowling for 1 to 4 players taking turns, with real scoring and bumpers so little ones never roll a gutter ball |
 | <a href="https://iamgnu.github.io/giggaboo/neon-cricket/"><img src="previews/art/neon-cricket.svg" width="150" alt="Neon Cricket"></a> | [Neon Cricket](neon-cricket/) | Arcade cricket under the lights: time your shots for fours and sixes, then bowl to a CPU team |
 | <a href="https://iamgnu.github.io/giggaboo/neon-hockey/"><img src="previews/art/neon-hockey.svg" width="150" alt="Neon Hockey"></a> | [Neon Hockey](neon-hockey/) | Air hockey against four CPU opponents, or 2 players on one device (two controllers, split keyboard or touch) |
@@ -93,6 +96,7 @@ Giggaboo is made to be calm, so it suits small children as well as grown-ups:
 
 - **Nothing scary and no pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds.
 - **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
+- **Neon Pets** is a gentle pet to look after: it's always happy to see you, and it never gets sick or sad.
 - **Neon Tales** is a storybook adventure with short sentences, a **Large text** setting and an optional **read-aloud** voice, and every ending is happy.
 - **Neon Chess** has a **Kids mode** that teaches chess one small step at a time, from how each piece moves to a first gentle game.
 - **Neon Temple** has unlimited undo and hints, and most puzzle games have hints or undo too, so nobody stays stuck.

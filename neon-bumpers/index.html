@@ -1,0 +1,3000 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Bumpers: Bumper Cars for 1 to 4 Players | Giggaboo</title>
+<!-- Search and link previews: written by tools/make-previews.mjs -->
+<meta name="description" content="Glowing bumper cars for 1 to 4 players on one screen. Boost into each other and knock everyone off the arena in three modes, with friendly CPU drivers in every empty seat. Every controller is its own player, and two can share a keyboard. Free, no ads, plays in your browser.">
+<link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-bumpers/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Giggaboo">
+<meta property="og:title" content="Neon Bumpers: Bumper Cars for 1 to 4 Players">
+<meta property="og:description" content="Glowing bumper cars for 1 to 4 players on one screen. Boost into each other and knock everyone off the arena in three modes, with friendly CPU drivers in every empty seat. Every controller is its own player, and two can share a keyboard. Free, no ads, plays in your browser.">
+<meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-bumpers/">
+<meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-bumpers.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Neon Bumpers: Bumper Cars for 1 to 4 Players. Free on Giggaboo.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Bumpers","description":"Glowing bumper cars for 1 to 4 players on one screen. Boost into each other and knock everyone off the arena in three modes, with friendly CPU drivers in every empty seat. Every controller is its own player, and two can share a keyboard.","url":"https://iamgnu.github.io/giggaboo/neon-bumpers/","image":"https://iamgnu.github.io/giggaboo/previews/neon-bumpers.jpg","genre":"Sports","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<!-- end of search and link previews -->
+<meta name="author" content="Akash">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    display: block; touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Bumpers: glowing bumper cars for 1 to 4 players on one screen. Boost into the other cars and knock them off the arena. Play with controllers, a keyboard or touch."></canvas>
+<script>
+'use strict';
+// Controllers, the same in every Giggaboo game:
+// - R2 (the right trigger) is the menu button: during play it opens the game's menu, and in menus it goes
+//   back, just like Esc on a keyboard. So the game itself never sees R2 as a play button.
+// - Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+//   their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+//   axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. They are put
+//   back in the usual order before the game reads them.
+(function () {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+  var raw = navigator.getGamepads.bind(navigator), r2Was = {};
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the Android pad's button FROM[i]
+  function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function usual(p) {
+    var b = [], i, ax = p.axes || [];
+    if (p.mapping !== 'standard' && p.buttons && p.buttons.length >= 15 && /2563|shanwan|android/i.test(p.id || '')) {
+      var hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0;
+      for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+      b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+      b.push(btn(p.buttons[12]));
+      return { b: b, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], mapping: 'standard' };
+    }
+    for (i = 0; i < (p.buttons ? p.buttons.length : 0); i++) b.push(btn(p.buttons[i]));
+    return { b: b, axes: Array.prototype.slice.call(ax), mapping: p.mapping };
+  }
+  function esc(type) {
+    try { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); } catch (e) { /* no page */ }
+  }
+  function fix(p) {
+    if (!p) return p;
+    var u = usual(p), r2 = u.mapping === 'standard' && !!u.b[7] && u.b[7].pressed;
+    if (u.mapping === 'standard' && u.b[7]) u.b[7] = btn(null);
+    if (r2 && !r2Was[p.index] && typeof setTimeout === 'function') {
+      setTimeout(function () { esc('keydown'); setTimeout(function () { esc('keyup'); }, 60); }, 0);
+    }
+    r2Was[p.index] = r2;
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: u.mapping,
+      axes: u.axes, buttons: u.b, vibrationActuator: p.vibrationActuator || null };
+  }
+  try {
+    navigator.getGamepads = function () {
+      var list = raw() || [], out = [];
+      for (var i = 0; i < list.length; i++) out.push(fix(list[i]));
+      return out;
+    };
+  } catch (e) { /* read-only here: controllers work as the browser reports them */ }
+})();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://connectakash.com/' };
+const W = 960, H = 540, TAU = Math.PI * 2;   // the game always draws on 960 x 540; it is scaled to fit the screen
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');              // add ?fps to the address to see the frame rate
+const LOW_RES = QS.has('low');               // add ?low for lighter drawing on very slow machines
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+const SAVE = 'neonBumpers';                  // prefix for everything saved in the browser
+
+const CFG = {
+  carR: 22, bigR: 31,            // a car's size, and its size with the Big power-up
+  accel: 760, drag: 3.2,         // push from the stick and floor friction: cruising speed is about accel / drag
+  iceAccel: 330, iceDrag: 1.05,  // the Ice Rink: slow to get going, slow to stop
+  maxSpeed: 640,
+  boostKick: 400, boostPush: 700, boostTime: 0.25, boostCool: 1.5,
+  bounce: 0.9,                   // how bouncy a bump is (1 = no speed lost)
+  punch: 0.35,                   // the extra knock for a car that gets driven into: the faster car hits harder
+  step: 1 / 120,                 // physics steps per second: small enough that nothing passes through anything
+  fallTime: 1, respawn: 2, ghost: 2, credit: 3,   // seconds: falling, back on a drop pad, see-through, knock-out credit
+  color: {
+    text: '#e8f0ff', dim: '#8390bd', faint: '#56608a', title: '#a46bff', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd86b', coin: '#ffd23f', bad: '#ff7a8a',
+  },
+};
+// Each car has its own bright colour; humans pick theirs on the "Who's playing?" screen
+const CAR_COLORS = ['#ff4fa3', '#3ee0ff', '#ffd84a', '#8dff5a', '#ff9a3c', '#b07cff', '#3dffc8', '#ff6b6b'];
+const COLOR_NAMES = ['Pink', 'Sky', 'Sunny', 'Lime', 'Orange', 'Violet', 'Mint', 'Coral'];
+// CPU drivers fill the empty seats, in this order (a name a human is already using is skipped)
+const CPU_NAMES = ['Shubu', 'Tuktuk', 'Aryan', 'Comet'];
+const STYLE = {
+  Shubu: { blurb: 'an all-rounder', aggro: 1, boost: 1, power: 1, guard: 0 },
+  Tuktuk: { blurb: 'loves to boost', aggro: 1.1, boost: 2.4, power: 0.7, guard: 0 },
+  Aryan: { blurb: 'loves power-ups', aggro: 0.85, boost: 0.9, power: 2.6, guard: 0 },
+  Comet: { blurb: 'guards the middle', aggro: 0.9, boost: 1, power: 0.8, guard: 1 },
+};
+const LEVELS = ['easy', 'normal', 'hard'];
+const LEVEL = {
+  easy: { label: 'Easy', hint: 'Friendly drivers: slow to react, they wander, and they rarely boost.',
+    react: 0.5, err: 46, look: 0.16, margin: 24, care: 0.6, boost: 0.12, speed: 0.74, wander: 0.3, lead: 0 },
+  normal: { label: 'Normal', hint: 'Drivers who chase, push and sometimes boost.',
+    react: 0.26, err: 20, look: 0.3, margin: 38, care: 0.85, boost: 0.45, speed: 0.9, wander: 0.1, lead: 0.15 },
+  hard: { label: 'Hard', hint: 'Sharp drivers: good aim, well-timed boosts, careful at the edge.',
+    react: 0.11, err: 6, look: 0.42, margin: 50, care: 1, boost: 0.9, speed: 1, wander: 0.03, lead: 0.3 },
+};
+const MODES = [
+  { id: 'bump', name: 'Bump Out', lens: [60, 120, 180], def: 120, lenLabel: 'Match length',
+    hint: 'Knock cars off for points. Most points when time runs out wins.', short: 'Knock cars off for points!',
+    rules: ['Knock a car off the arena:', '+1 point to whoever bumped it last.', 'Falling off on your own costs nothing.', 'Cars come back on a glowing pad.', 'In the last 30 seconds the edge', 'closes in a little.'] },
+  { id: 'lor', name: 'Last One Rolling', lens: [2, 3, 5], def: 3, lenLabel: 'Rounds to win',
+    hint: 'Fall off and you are out until the next round. Last car rolling wins it.', short: 'Last car rolling wins the round!',
+    rules: ['No coming back in a round:', 'the last car on the arena wins it.', 'After 20 seconds the arena', 'slowly shrinks.', 'Out? Press boost to cheer', 'and pop confetti!'] },
+  { id: 'coin', name: 'Coin Rush', lens: [60, 90, 120], def: 90, lenLabel: 'Match length',
+    hint: 'Grab glowing coins. A hard bump makes a car spill some!', short: 'Grab the most coins!',
+    rules: ['Drive over coins to grab them.', 'A hard bump spills a few coins,', 'and falling off spills half.', 'Grab the spilled ones too!', 'Most coins when time runs out', 'wins.'] },
+];
+const POWERS = {
+  big: { name: 'Big', color: '#ff9a3c', time: 8, hint: 'bigger and heavier' },
+  zoom: { name: 'Zoom', color: '#ffe14a', time: 6, hint: 'faster, with a stronger boost' },
+  bubble: { name: 'Bubble', color: '#8fe9ff', time: 12, hint: 'the next car to hit you bounces away' },
+};
+const POWER_IDS = ['big', 'zoom', 'bubble'];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
+const hitOf = r => ({ x: r.x - 10, y: r.y - 8, w: r.w + 20, h: r.h + 16 });   // a near miss still belongs to the button
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function radial(x, y, dz, out) { // a stick with a round dead zone, scaled back up to 0..1
+  const m = Math.hypot(x, y);
+  if (m < dz) { out.x = 0; out.y = 0; out.m = 0; return out; }
+  const n = Math.min(1, (m - dz) / (1 - dz));
+  out.x = (x / m) * n; out.y = (y / m) * n; out.m = n;
+  return out;
+}
+function clockText(s) { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// 2. Arenas. Each one knows how far a point is inside its floor (negative: past the edge),
+//    and how to draw its outline. k shrinks the floor by that many pixels.
+// ============================================================
+const CX = 480, CY = 300;   // the middle of every arena
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+  const t = l ? clamp(((px - ax) * dx + (py - ay) * dy) / l, 0, 1) : 0;
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+function sdRound(x, y, hw, hh, r) { // a rounded rectangle around the middle
+  const qx = Math.abs(x - CX) - (hw - r), qy = Math.abs(y - CY) - (hh - r);
+  return r - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0);
+}
+// Outlines: every shape goes round the same way (clockwise), so overlapping shapes fill as one floor
+function pathCircle(g, x, y, r, hole) { if (r <= 0) return; g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU, !!hole); g.closePath(); }
+function pathRound(g, hw, hh, r) {
+  if (hw <= 0 || hh <= 0) return;
+  r = Math.max(0, Math.min(r, hw, hh));
+  const x = CX - hw, y = CY - hh, w = hw * 2, h = hh * 2;
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function pathCapsule(g, ax, ay, bx, by, w) {
+  if (w <= 0) return;
+  const a = Math.atan2(by - ay, bx - ax), q = Math.PI / 2;
+  g.moveTo(bx + Math.cos(a - q) * w, by + Math.sin(a - q) * w);
+  g.arc(bx, by, w, a - q, a + q);
+  g.arc(ax, ay, w, a + q, a + 3 * q);
+  g.closePath();
+}
+const diag = r => { const d = r * Math.SQRT1_2; return [[CX - d, CY - d], [CX + d, CY - d], [CX - d, CY + d], [CX + d, CY + d]]; };
+const ring8 = r => Array.from({ length: 8 }, (_, i) => [CX + Math.cos((i * TAU) / 8) * r, CY + Math.sin((i * TAU) / 8) * r]);
+const ISL = [[480, 178], [350, 410], [610, 410]], ISL_R = 104, BRIDGE = 26;
+const BRIDGES = [[ISL[0], ISL[1]], [ISL[0], ISL[2]], [ISL[1], ISL[2]]];
+
+const ARENAS = [
+  { id: 'disc', name: 'Disc', color: '#3ee0ff', hint: 'A round platform. Simple and classic.', R: 228, bumpShrink: 30,
+    sdf(x, y, k) { return this.R - k - Math.hypot(x - CX, y - CY); },
+    path(g, k) { pathCircle(g, CX, CY, this.R - k); },
+    safe(x, y, o) { o.x = CX; o.y = CY; return o; },
+    spawns: diag(150), pads: [...diag(150), [CX, CY], [CX - 160, CY], [CX + 160, CY], [CX, CY - 160], [CX, CY + 160]] },
+  { id: 'donut', name: 'Donut', color: '#ff4fa3', hint: 'A ring with a hole in the middle. Mind the hole!', R: 232, r: 80, bumpShrink: 24,
+    sdf(x, y, k) { const d = Math.hypot(x - CX, y - CY); return Math.min(this.R - k - d, d - this.r - k); },
+    path(g, k) { if (this.R - k <= this.r + k) return; pathCircle(g, CX, CY, this.R - k); pathCircle(g, CX, CY, this.r + k, true); },
+    safe(x, y, o) { const a = Math.atan2(y - CY, x - CX) || 0; o.x = CX + Math.cos(a) * 156; o.y = CY + Math.sin(a) * 156; return o; },
+    spawns: diag(156), pads: ring8(156), nodes: ring8(156) },
+  { id: 'islands', name: 'Islands', color: '#8dff5a', hint: 'Three islands joined by narrow bridges.', bumpShrink: 10, margin: 0.55,
+    sdf(x, y, k) {
+      let s = -1e9;
+      for (const c of ISL) { const v = ISL_R - k - Math.hypot(x - c[0], y - c[1]); if (v > s) s = v; }
+      for (const b of BRIDGES) { const v = BRIDGE - k - segDist(x, y, b[0][0], b[0][1], b[1][0], b[1][1]); if (v > s) s = v; }
+      return s;
+    },
+    path(g, k) {
+      for (const c of ISL) pathCircle(g, c[0], c[1], ISL_R - k);
+      for (const b of BRIDGES) pathCapsule(g, b[0][0], b[0][1], b[1][0], b[1][1], BRIDGE - k);
+    },
+    safe(x, y, o) {
+      let best = ISL[0], bd = 1e9;
+      for (const c of ISL) { const d = Math.hypot(x - c[0], y - c[1]); if (d < bd) { bd = d; best = c; } }
+      o.x = best[0]; o.y = best[1]; return o;
+    },
+    spawns: [[432, 168], [528, 168], [350, 418], [610, 418]],
+    pads: [[480, 160], [430, 200], [530, 200], [350, 400], [610, 400], [310, 440], [650, 440], [395, 380], [565, 380]],
+    nodes: [...ISL, ...BRIDGES.map(b => [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2])] },
+  { id: 'pinball', name: 'Pinball', color: '#ffb347', hint: 'Four bumpers that kick cars away, and rails on two sides.', HW: 238, HH: 224, RAD: 72, bumpShrink: 30,
+    bumpers: [[372, 208], [588, 208], [372, 392], [588, 392]], bumperR: 26,
+    sdf(x, y, k) { const hh = this.HH - k; return sdRound(x, y, this.HW - Math.min(k, 0), hh, Math.min(this.RAD, Math.max(hh, 0))); },
+    path(g, k) { const hh = this.HH - k; pathRound(g, this.HW - Math.min(k, 0), hh, Math.min(this.RAD, hh)); },
+    safe(x, y, o) { o.x = CX; o.y = CY; return o; },
+    railSpan(k) { const hh = this.HH - k; return Math.max(0, hh - Math.min(this.RAD, hh)); },
+    spawns: [[300, 140], [660, 140], [300, 460], [660, 460]], pads: [[300, 140], [660, 140], [300, 460], [660, 460], [480, 300], [480, 170], [480, 430]] },
+  { id: 'spinner', name: 'Spinner', color: '#b07cff', hint: 'A slowly turning bar in the middle pushes cars about.', R: 228, bumpShrink: 30,
+    bar: 132, barW: 12, spin: 0.9,
+    sdf(x, y, k) { return this.R - k - Math.hypot(x - CX, y - CY); },
+    path(g, k) { pathCircle(g, CX, CY, this.R - k); },
+    safe(x, y, o) { const a = Math.atan2(y - CY, x - CX) || 0; o.x = CX + Math.cos(a) * 176; o.y = CY + Math.sin(a) * 176; return o; },
+    spawns: diag(182), pads: ring8(184) },
+  { id: 'ice', name: 'Ice Rink', color: '#9fe8ff', hint: 'Slippery! Cars glide a long way.', HW: 236, HH: 214, RAD: 120, bumpShrink: 30, ice: true,
+    sdf(x, y, k) { return sdRound(x, y, this.HW - k, this.HH - k, Math.max(0, this.RAD - k)); },
+    path(g, k) { pathRound(g, this.HW - k, this.HH - k, Math.max(0, this.RAD - k)); },
+    safe(x, y, o) { o.x = CX; o.y = CY; return o; },
+    spawns: [[330, 184], [630, 184], [330, 416], [630, 416]], pads: [[330, 184], [630, 184], [330, 416], [630, 416], [480, 300], [480, 170], [480, 430]] },
+];
+const ARENA_IDS = ARENAS.map(a => a.id);
+const ARENA_PICKS = [...ARENA_IDS, 'random'];
+const arenaById = id => ARENAS.find(a => a.id === id) || ARENAS[0];
+const arenaLabel = id => (id === 'random' ? 'Random' : arenaById(id).name);
+
+// ============================================================
+// Canvas and cached pictures: arenas, cars and the title are drawn once, then copied
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;   // render scale: canvas pixels per game pixel
+const art = { arenas: new Map(), cars: new Map(), title: null };
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  rs = LOW_RES ? 1 : clamp(s * (window.devicePixelRatio || 1), 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  art.arenas.clear(); art.cars.clear(); art.title = null;   // redrawn at the new size when next needed
+}
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function paintBackdrop(g) { // deep space under the arenas
+  const grd = g.createRadialGradient(CX, CY, 80, CX, CY, 640);
+  grd.addColorStop(0, '#0e1032'); grd.addColorStop(1, '#03040b');
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  let seed = 11; // fixed, so the stars stay put after a resize
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 120; i++) {
+    g.globalAlpha = 0.12 + rnd() * 0.4; g.fillStyle = rnd() < 0.25 ? '#c9a8ff' : '#cfd8ff';
+    const s = rnd() < 0.12 ? 2 : 1.3; g.fillRect(rnd() * W, rnd() * H, s, s);
+  }
+  g.globalAlpha = 1;
+}
+function buildArena(A) {
+  const L = layer(W, H), g = L.g;
+  paintBackdrop(g);
+  const fill = (k, style, a) => { g.globalAlpha = a; g.fillStyle = style; g.beginPath(); A.path(g, k); g.fill(); };
+  // a soft glow around the floor, then its bright edge
+  fill(-26, A.color, 0.035); fill(-15, A.color, 0.06); fill(-8, A.color, 0.1); fill(-3.5, A.color, 0.3); fill(0, A.color, 1);
+  // the floor: a dark inner band in the arena's colour, then the floor itself
+  fill(3, '#0c0f2c', 1); fill(3, A.color, 0.2);
+  const grd = g.createRadialGradient(CX, CY, 30, CX, CY, 300);
+  if (A.ice) { grd.addColorStop(0, '#1d4a6c'); grd.addColorStop(1, '#0f2844'); } else { grd.addColorStop(0, '#1d2150'); grd.addColorStop(1, '#0e1135'); }
+  fill(11, grd, 1);
+  g.save();
+  g.beginPath(); A.path(g, 3); g.clip();
+  g.globalAlpha = 1; g.strokeStyle = hexA(A.color, A.ice ? 0.1 : 0.075); g.lineWidth = 1;
+  g.beginPath();
+  for (let x = CX - 280; x <= CX + 280; x += 40) { g.moveTo(x, 40); g.lineTo(x, H); }
+  for (let y = CY - 280; y <= CY + 280; y += 40) { g.moveTo(200, y); g.lineTo(W - 200, y); }
+  g.stroke();
+  if (A.R) { // rings on the round arenas
+    g.strokeStyle = hexA(A.color, 0.07); g.lineWidth = 2;
+    for (let r = 60; r < A.R; r += 60) { g.beginPath(); g.arc(CX, CY, r, 0, TAU); g.stroke(); }
+  }
+  if (A.ice) { // a few glints in the ice
+    let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    g.strokeStyle = 'rgba(220,245,255,0.16)'; g.lineWidth = 1.5; g.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const x = 260 + rnd() * 440, y = 100 + rnd() * 400, l = 14 + rnd() * 40;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y - l * 0.45); g.stroke();
+    }
+    g.lineCap = 'butt';
+  }
+  if (A.bar) { // where the spinner's bar sweeps
+    g.setLineDash([6, 10]); g.strokeStyle = hexA(A.color, 0.25); g.lineWidth = 1.5;
+    g.beginPath(); g.arc(CX, CY, A.bar + A.barW, 0, TAU); g.stroke(); g.setLineDash([]);
+  }
+  // the drop pads, where cars come back
+  for (const p of A.pads) {
+    g.globalAlpha = 0.28; g.strokeStyle = A.color; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(p[0], p[1], 16, 0, TAU); g.stroke();
+    g.globalAlpha = 0.14; g.fillStyle = A.color; g.beginPath(); g.arc(p[0], p[1], 5, 0, TAU); g.fill();
+  }
+  g.restore();
+  g.globalAlpha = 1;
+  return L;
+}
+function arenaArt(A) {
+  let L = art.arenas.get(A.id);
+  if (!L) { L = buildArena(A); art.arenas.set(A.id, L); }
+  return L;
+}
+// A car without its face: glow, body and bumper ring (the face is drawn each frame, so the eyes can look around)
+function carArt(col) {
+  let a = art.cars.get(col);
+  if (a) return a;
+  const R = CFG.carR, s = (R + 12) * 2, L = layer(s, s), g = L.g, c = s / 2;
+  g.fillStyle = col;
+  g.globalAlpha = 0.1; g.beginPath(); g.arc(c, c, R + 10, 0, TAU); g.fill();
+  g.globalAlpha = 0.2; g.beginPath(); g.arc(c, c, R + 5, 0, TAU); g.fill();
+  g.globalAlpha = 1;
+  g.fillStyle = '#0f1232'; g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fill();
+  const body = g.createRadialGradient(c - 6, c - 8, 2, c, c, R);
+  body.addColorStop(0, hexA(col, 0.75)); body.addColorStop(0.7, hexA(col, 0.35)); body.addColorStop(1, hexA(col, 0.2));
+  g.fillStyle = body; g.beginPath(); g.arc(c, c, R - 1, 0, TAU); g.fill();
+  g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(c, c, R - 2.5, 0, TAU); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.6; g.beginPath(); g.arc(c, c, R - 2.5, -2.6, -1.3); g.stroke();
+  g.strokeStyle = 'rgba(5,6,20,0.5)'; g.lineWidth = 1; g.beginPath(); g.arc(c, c, R - 5.5, 0, TAU); g.stroke();
+  a = { c: L.c, s };
+  art.cars.set(col, a);
+  return a;
+}
+
+// ============================================================
+// Sound: a tiny WebAudio synth, so there are no sound files to load
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, muted: load(SAVE + '.muted', '0') === '1', last: {}, noiseBuf: null, hums: [],
+  init() { // browsers only allow sound after a key press, click or tap, so this runs on each one
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.34;
+        this.master.connect(this.ctx.destination);
+        const n = this.ctx.sampleRate, b = this.ctx.createBuffer(1, n, n), d = b.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        this.noiseBuf = b;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: the game still works */ }
+  },
+  ok(key, gap) { // false when sound is off; with a key, also stops the same sound playing more than once per `gap` seconds
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0) { // a note sliding from f1 to f2 Hz, with a soft start and end (no clicks)
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur, vol, f1, f2, q = 1, delay = 0) { // a puff of filtered noise, its filter sliding from f1 to f2
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; f.type = 'bandpass'; f.Q.value = q;
+    f.frequency.setValueAtTime(f1, t); f.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+  },
+  bell(f, vol, delay = 0, dur = 0.7) {
+    this.tone(f, f, dur, 'sine', vol, delay);
+    this.tone(f * 2, f * 2, dur * 0.45, 'sine', vol * 0.2, delay);
+  },
+  tick() { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  select() { if (this.ok()) { this.tone(660, 660, 0.09, 'sine', 0.05); this.tone(990, 990, 0.13, 'sine', 0.045, 0.06); } },
+  blip() { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  join() { if (this.ok('join', 0.05)) { this.tone(392, 784, 0.16, 'triangle', 0.06); this.bell(1046.5, 0.04, 0.08, 0.4); } },
+  ready() { if (this.ok('ready', 0.05)) { this.bell(784, 0.05); this.bell(1174.66, 0.05, 0.08); } },
+  leave() { if (this.ok('leave', 0.05)) this.tone(600, 300, 0.18, 'triangle', 0.05); },
+  // Match sounds stay quiet in the demo behind the menus
+  beep(go) { if (M.demo || !this.ok()) return; if (go) { this.tone(1046.5, 1046.5, 0.4, 'triangle', 0.07); this.tone(523.25, 523.25, 0.4, 'triangle', 0.05); } else this.tone(523.25, 523.25, 0.14, 'triangle', 0.06); },
+  bonk(imp) { // bumper cars meeting: a round, soft "bonk", louder for harder hits
+    if (M.demo || !this.ok('bonk', 0.045)) return;
+    const v = clamp(imp / 650, 0.15, 1);
+    this.tone(200 + v * 120, 70, 0.2, 'sine', 0.05 + 0.1 * v);
+    this.tone(480 + v * 200, 220, 0.07, 'triangle', 0.02 + 0.03 * v);
+    this.noise(0.06, 0.02 + 0.05 * v, 2200, 900, 1.2);
+  },
+  boing() { if (M.demo || !this.ok('boing', 0.06)) return; this.tone(260, 820, 0.2, 'sine', 0.07); this.tone(520, 1400, 0.16, 'triangle', 0.025, 0.02); },
+  boost() { if (M.demo || !this.ok('boost', 0.04)) return; this.noise(0.32, 0.07, 500, 2600, 1.4); this.tone(160, 420, 0.25, 'triangle', 0.03); },
+  whee() { // a slide whistle going down: "wheee!"
+    if (M.demo || !this.ok('whee', 0.08)) return;
+    this.tone(1250, 900, 0.12, 'sine', 0.05);
+    this.tone(1180, 330, 0.75, 'sine', 0.05, 0.1);
+    this.tone(2360, 660, 0.75, 'sine', 0.012, 0.1);
+  },
+  pop() { if (M.demo || !this.ok('pop', 0.05)) return; this.tone(420, 900, 0.09, 'sine', 0.07); this.noise(0.05, 0.025, 3000, 3000, 2); },
+  coin() { if (M.demo || !this.ok('coin', 0.035)) return; this.bell(1318.51, 0.045, 0, 0.35); this.bell(1760, 0.04, 0.06, 0.45); },
+  power() { if (M.demo || !this.ok('power', 0.1)) return; [1046.5, 1318.51, 1567.98, 2093].forEach((f, i) => this.bell(f, 0.035, i * 0.05, 0.4)); },
+  point() { if (M.demo || !this.ok('point', 0.05)) return; this.tone(660, 990, 0.12, 'triangle', 0.05); this.bell(1318.51, 0.035, 0.08, 0.4); },
+  yay() { if (M.demo || !this.ok('yay', 0.08)) return; this.tone(700, 1200, 0.14, 'sine', 0.04); this.noise(0.12, 0.02, 4000, 6000, 1); },
+  round() { if (M.demo || !this.ok('round', 0.3)) return; [523.25, 659.25, 783.99].forEach((f, i) => this.bell(f, 0.05, i * 0.1, 0.8)); },
+  cheer() { // a crowd-ish cheer and a little fanfare at the end of a match
+    if (M.demo || !this.ok('cheer', 0.5)) return;
+    for (let i = 0; i < 6; i++) this.noise(0.5, 0.035, rand(900, 1300), rand(1500, 2200), 0.8, i * 0.18);
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.bell(f, 0.05, 0.05 + i * 0.12, 1.1));
+  },
+  // A very soft engine hum for each human car, a little higher the faster it goes
+  hum(i, speed, on) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    let h = this.hums[i];
+    if (!h) {
+      if (!on) return;
+      const c = this.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 60; f.type = 'lowpass'; f.frequency.value = 300; g.gain.value = 0;
+      o.connect(f); f.connect(g); g.connect(this.master); o.start();
+      h = this.hums[i] = { o, g, on: false };
+    }
+    if (!on && !h.on) return;
+    h.on = on;
+    const t = this.ctx.currentTime;
+    h.g.gain.setTargetAtTime(on ? 0.007 + Math.min(1, speed / 600) * 0.02 : 0, t, 0.08);
+    if (on) h.o.frequency.setTargetAtTime(50 + speed * 0.14 + i * 4, t, 0.1);
+  },
+  toggle() {
+    this.muted = !this.muted;
+    save(SAVE + '.muted', this.muted ? 1 : 0);
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.34;
+  },
+};
+
+// ============================================================
+// Input. Menus read one merged state (any controller, the keyboard, the mouse, a finger).
+// Play reads each seat on its own: every controller is its own player, the keyboard can be
+// two players (W A S D and the arrow keys), and one touch player gets a thumb stick and BOOST.
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const TMP_PT = { x: 0, y: 0 };
+const Input = {
+  held: new Set(), pressed: new Set(), navKeys: new Set(),   // keyboard: held now, pressed this frame, arrow steps (with key repeat)
+  ptr: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, id: null, x0: 0, y0: 0, dragged: false },
+  taps: [],                // every press on the screen this frame (mouse or finger): { x, y }
+  fingers: new Map(),      // touch fingers held down: id -> { x, y, x0, y0, role }
+  pads: [], padState: new Map(),   // connected controllers, and what each one does this frame
+  pad: null, padIndex: null,
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start with tap hints
+  up: false, down: false, left: false, right: false, select: false, back: false, pause: false, mute: false,
+  selectBy: null,          // who pressed select this frame: { kind: 'pad', index } | { kind: 'kb', set } | { kind: 'touch' | 'mouse' }
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Slash') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.held.add(e.code);
+      if (!(e.isTrusted === false && e.code === 'Escape')) this.device = 'kb'; // R2's Esc keeps the controller in charge
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.held.delete(e.code));
+    addEventListener('blur', () => { this.held.clear(); this.fingers.clear(); this.ptr.down = false; this.ptr.id = null; });
+    // Mouse and touch. The listeners are on the whole window, so thumbs on the black bars beside the game count too.
+    addEventListener('pointerdown', e => {
+      const touch = e.pointerType !== 'mouse';
+      if (!touch && e.button !== 0) return;
+      const pt = { x: 0, y: 0 };
+      if (!this.toWorld(e, pt)) return;
+      this.taps.push(pt);
+      if (touch) {
+        if (e.isPrimary && this.fingers.size) this.fingers.clear(); // a lift we never heard about
+        this.fingers.set(e.pointerId, { x: pt.x, y: pt.y, x0: pt.x, y0: pt.y, role: '' });
+      }
+      const p = this.ptr;
+      if (p.id === null || !touch) { p.x = pt.x; p.y = pt.y; p.down = true; p.id = e.pointerId; p.x0 = pt.x; p.y0 = pt.y; p.dragged = false; }
+      this.device = touch ? 'touch' : 'mouse';
+      Sfx.init();
+    });
+    addEventListener('pointermove', e => {
+      if (!this.toWorld(e, TMP_PT)) return;
+      const f = this.fingers.get(e.pointerId);
+      if (f) { f.x = TMP_PT.x; f.y = TMP_PT.y; }
+      const p = this.ptr;
+      if (p.id !== null ? e.pointerId !== p.id : e.pointerType !== 'mouse') return;
+      p.x = TMP_PT.x; p.y = TMP_PT.y; p.moved = true;
+      if (e.pointerType === 'mouse' && this.device !== 'pad') this.device = 'mouse';
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) > 14) p.dragged = true;
+    });
+    const end = e => {
+      this.fingers.delete(e.pointerId);
+      const p = this.ptr;
+      if (p.id !== e.pointerId) return;
+      if (e.type === 'pointerup') {
+        this.toWorld(e, p);
+        if (!p.dragged) p.clicked = true; // a tap or click, not a drag
+        Sfx.init();                        // phones unlock sound when the finger lifts
+      }
+      p.down = false; p.id = null;
+    };
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('gamepadconnected', e => {
+      this.padIndex = e.gamepad.index;
+      showToast(`Controller ${e.gamepad.index + 1} connected`);
+    });
+    addEventListener('gamepaddisconnected', e => {
+      if (this.padIndex === e.gamepad.index) this.padIndex = null;
+      this.padState.delete(e.gamepad.index);
+      showToast(`Controller ${e.gamepad.index + 1} disconnected`);
+      padGone(e.gamepad.index);
+    });
+  },
+
+  toWorld(e, out) { // screen position -> game pixels (outside 0..W / 0..H over the black bars)
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    out.x = ((e.clientX - r.left) / r.width) * W;
+    out.y = ((e.clientY - r.top) / r.height) * H;
+    return Number.isFinite(out.x) && Number.isFinite(out.y);
+  },
+
+  readPads() {
+    const out = this.pads;
+    out.length = 0;
+    if (!navigator.getGamepads) return out;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return out; }
+    if (!pads) return out;
+    for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) out.push(p); }
+    out.sort((a, b) => a.index - b.index);
+    return out;
+  },
+
+  poll(dt) {
+    const P = this.pressed, N = this.navKeys;
+    let up = N.has('ArrowUp') || N.has('KeyW'), down = N.has('ArrowDown') || N.has('KeyS');
+    let left = N.has('ArrowLeft') || N.has('KeyA'), right = N.has('ArrowRight') || N.has('KeyD');
+    let select = P.has('Space') || P.has('Enter') || P.has('NumpadEnter');
+    let back = P.has('Escape') || P.has('Backspace');
+    let pause = P.has('Escape') || P.has('KeyP'), mute = P.has('KeyM');
+    let by = P.has('Space') ? { kind: 'kb', set: 'wasd' } : select ? { kind: 'kb', set: 'arrows' } : null;
+
+    const pads = this.readPads();
+    for (const pad of pads) {
+      let st = this.padState.get(pad.index);
+      if (!st || st.id !== pad.id) {
+        st = { id: pad.id, index: pad.index, pad, prev: [], hit: [], ls: { x: 0, y: 0, m: 0 }, mx: 0, my: 0, stickDir: 0, stickHold: 0, step: 0 };
+        this.padState.set(pad.index, st);
+      }
+      st.pad = pad;
+      const prev = st.prev, hit = st.hit, btns = pad.buttons;
+      const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+      // The first frame with a controller: buttons already held (like A from the game picker) are not new presses.
+      const fresh = !prev.length;
+      if (fresh) for (let i = 0; i < btns.length; i++) prev[i] = on(i);
+      let any = false;
+      for (let i = 0; i < btns.length; i++) { const v = on(i); hit[i] = v && !prev[i]; if (hit[i]) any = true; prev[i] = v; }
+      // Driving: the left stick (analog, with a round dead zone) or the D-pad at full push
+      radial(pad.axes[0] || 0, pad.axes[1] || 0, 0.2, st.ls);
+      const dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
+      st.mx = st.ls.x; st.my = st.ls.y;
+      if (dx || dy) { const l = Math.hypot(dx, dy); st.mx = dx / l; st.my = dy / l; }
+      // Buttons (standard layout): 0 A, 1 B, 8 Back/Select, 9 Start. R2 is never read: the block at the top makes it Esc.
+      if (hit[0]) { select = true; by = { kind: 'pad', index: pad.index }; }
+      if (hit[9]) { pause = true; select = true; if (!by) by = { kind: 'pad', index: pad.index }; }
+      if (hit[1]) back = true;
+      if (hit[8]) mute = true;
+      // Menus: the D-pad or stick moves one step per push, repeating while held
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      let dir = 0;
+      if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+      else dir = stickMenuDir(ax, ay, st.stickDir);
+      let step = 0;
+      if (fresh) { st.stickDir = dir; st.stickHold = 0; }
+      else if (dir !== st.stickDir) { st.stickDir = dir; st.stickHold = 0; step = dir; }
+      else if (dir && (st.stickHold += dt) > 0.35) { st.stickHold = 0.22; step = dir; }
+      st.step = step;
+      if (step === 1) up = true; else if (step === 2) down = true; else if (step === 3) left = true; else if (step === 4) right = true;
+      if (any || st.ls.m > 0.3 || dx || dy) { this.device = 'pad'; this.padIndex = pad.index; }
+      if (any) Sfx.init();
+    }
+    for (const k of [...this.padState.keys()]) if (!pads.some(p => p.index === k)) this.padState.delete(k);
+    this.pad = pads.find(p => p.index === this.padIndex) || pads[0] || null;
+
+    this.up = up; this.down = down; this.left = left; this.right = right;
+    this.select = select; this.back = back; this.pause = pause; this.mute = mute; this.selectBy = by;
+  },
+
+  endFrame() { this.pressed.clear(); this.navKeys.clear(); this.taps.length = 0; this.ptr.clicked = false; this.ptr.moved = false; },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function usingTouch() { return Input.device === 'touch'; }
+function padNames() { // button names to show in hints: PlayStation pads use symbols
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps ? { a: '✕', b: '○', rb: 'R1', start: 'Options', select: 'Create' } : { a: 'A', b: 'B', rb: 'RB', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+// Small print is at least 14 px on touch screens, where the whole game is drawn smaller
+const fs = n => (Input.device === 'touch' ? Math.max(n, 14) : n);
+function rumblePad(index, strong, weak, ms) { // a short buzz on one controller, where supported
+  const st = Input.padState.get(index), a = st && st.pad && st.pad.vibrationActuator;
+  if (!a || !a.playEffect) return;
+  try {
+    const r = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak });
+    if (r && r.catch) r.catch(() => {});
+  } catch (e) { /* rumble not supported */ }
+}
+
+// ============================================================
+// Saves. Player 1's record and last setup are kept for the player picked on the game list
+// (read once, so switching player in another tab never saves into someone else's slot). Sound is shared.
+// ============================================================
+const PLAYER = zuzuPlayer();
+const PKEY = SAVE + '.' + PLAYER;
+function loadProg() {
+  let d = null;
+  try { d = JSON.parse(load(PKEY, 'null')); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object') d = {};
+  const int = (v, def) => { v = Math.floor(Number(v)); return v >= 0 && v < 1e7 ? v : def; };
+  const pickIn = (v, list, def) => (list.includes(v) ? v : def);
+  const s = d.setup && typeof d.setup === 'object' ? d.setup : {}, len = s.len && typeof s.len === 'object' ? s.len : {};
+  return {
+    played: int(d.played, 0), wins: int(d.wins, 0), kos: int(d.kos, 0), bestCoins: int(d.bestCoins, 0),
+    color: pickIn(Number(d.color), [0, 1, 2, 3, 4, 5, 6, 7], -1),
+    setup: {
+      mode: pickIn(Number(s.mode), [0, 1, 2], 0), arena: pickIn(s.arena, ARENA_PICKS, 'disc'),
+      level: pickIn(s.level, LEVELS, 'easy'), power: s.power !== false,
+      len: { bump: pickIn(Number(len.bump), MODES[0].lens, MODES[0].def), lor: pickIn(Number(len.lor), MODES[1].lens, MODES[1].def), coin: pickIn(Number(len.coin), MODES[2].lens, MODES[2].def) },
+    },
+  };
+}
+const prog = loadProg();
+const setup = prog.setup;
+function saveProg() { save(PKEY, JSON.stringify({ v: 1, ...prog })); }
+
+// ============================================================
+// Seats: always four cars. Humans who join take seats; CPU drivers fill the rest.
+// dev is how a human drives: { kind: 'pad', index } | { kind: 'kb', set: 'wasd' | 'arrows' } | { kind: 'touch' }
+// ============================================================
+const seats = [0, 1, 2, 3].map(i => ({ i, human: false, dev: null, color: i, ready: false, cpu: CPU_NAMES[i], bot: false, lost: false }));
+const humanCount = () => seats.filter(s => s.human).length;
+function humanOrder(i) { let n = 0; for (const s of seats) { if (s.human) n++; if (s.i === i) return s.human ? n : 0; } return 0; }
+// Player 1 (the first human seat) shows the name picked on the game list; other humans are "Player 2", "Player 3"...
+function seatName(i) {
+  const s = seats[i];
+  if (!s.human) return s.cpu;
+  const n = humanOrder(i);
+  return n === 1 && PLAYER !== 'Guest' ? PLAYER : `Player ${n}`;
+}
+function assignCpuNames() {
+  const used = new Set(seats.filter(s => s.human).map(s => seatName(s.i).toLowerCase()));
+  let k = 0;
+  for (const s of seats) {
+    if (s.human) continue;
+    while (k < CPU_NAMES.length - 1 && used.has(CPU_NAMES[k].toLowerCase())) k++;
+    s.cpu = CPU_NAMES[k++] || 'Comet';
+  }
+}
+function fixColors() { // humans keep their colour; CPUs take their own, or the first free one
+  const used = new Set(seats.filter(s => s.human).map(s => s.color));
+  for (const s of seats) {
+    if (s.human) continue;
+    const order = [s.i, 4, 5, 6, 7, 0, 1, 2, 3];
+    s.color = order.find(c => !used.has(c));
+    used.add(s.color);
+  }
+}
+function resetSeats() {
+  for (const s of seats) Object.assign(s, { human: false, dev: null, color: s.i, ready: false, bot: false, lost: false });
+  assignCpuNames();
+}
+const sameDev = (a, b) => !!a && !!b && a.kind === b.kind && (a.kind !== 'pad' || a.index === b.index) && (a.kind !== 'kb' || a.set === b.set);
+const padDriving = index => seats.some(s => s.human && !s.bot && !s.lost && s.dev && s.dev.kind === 'pad' && s.dev.index === index);
+const seatOfPad = index => seats.find(s => s.human && !s.lost && s.dev && s.dev.kind === 'pad' && s.dev.index === index);
+const seatOfKb = set => seats.find(s => s.human && !s.bot && s.dev && s.dev.kind === 'kb' && s.dev.set === set);
+const seatOfTouch = () => seats.find(s => s.human && !s.bot && s.dev && s.dev.kind === 'touch');
+const kbSeats = () => seats.filter(s => s.human && !s.bot && s.dev && s.dev.kind === 'kb').length;
+function joinSeat(dev, at) {
+  if (seats.some(s => s.human && sameDev(s.dev, dev))) return null;
+  const s = at != null && !seats[at].human ? seats[at] : seats.find(t => !t.human);
+  if (!s) { showToast('All four seats are taken'); return null; }
+  Object.assign(s, { human: true, dev, ready: false, bot: false, lost: false });
+  const takenByHuman = c => seats.some(t => t !== s && t.human && t.color === c);
+  if (humanOrder(s.i) === 1 && prog.color >= 0 && !takenByHuman(prog.color)) s.color = prog.color;
+  else if (takenByHuman(s.color)) s.color = [s.i, 4, 5, 6, 7, 0, 1, 2, 3].find(c => !takenByHuman(c));
+  assignCpuNames(); fixColors();
+  Sfx.join();
+  joinPop[s.i] = 1;
+  return s;
+}
+function leaveSeat(s) {
+  Object.assign(s, { human: false, dev: null, ready: false, bot: false, lost: false, color: s.i });
+  assignCpuNames(); fixColors();
+  Sfx.leave();
+}
+function changeColor(s, d) {
+  const taken = c => seats.some(t => t !== s && t.human && t.color === c);
+  let c = s.color;
+  for (let k = 0; k < CAR_COLORS.length; k++) { c = (c + d + CAR_COLORS.length) % CAR_COLORS.length; if (!taken(c)) break; }
+  s.color = c;
+  fixColors();
+  if (humanOrder(s.i) === 1) { prog.color = c; saveProg(); }
+  Sfx.tick();
+}
+function devLabel(s) {
+  const d = s.dev;
+  if (!s.human || !d) return 'CPU driver';
+  if (s.bot) return 'CPU is driving';
+  if (d.kind === 'pad') return `Controller ${d.index + 1}`;
+  if (d.kind === 'touch') return 'Touch';
+  if (kbSeats() === 1) return 'Keyboard';
+  return d.set === 'wasd' ? 'W A S D + Space' : 'Arrows + Right Shift';
+}
+// One seat's controls this frame: drive x, y (-1..1) and boost (pressed this frame)
+const SEAT_IN = { x: 0, y: 0, boost: false };
+function seatInput(s) {
+  const o = SEAT_IN, d = s.dev;
+  o.x = 0; o.y = 0; o.boost = false;
+  if (!s.human || s.bot || s.lost || !d) return o;
+  if (d.kind === 'pad') {
+    const st = Input.padState.get(d.index);
+    if (st) { o.x = st.mx; o.y = st.my; o.boost = !!(st.hit[0] || st.hit[5]); }
+  } else if (d.kind === 'kb') {
+    const K = Input.held, P = Input.pressed, both = kbSeats() === 1;   // one keyboard player can use either set
+    let x = 0, y = 0;
+    if (d.set === 'wasd' || both) {
+      x += (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0); y += (K.has('KeyS') ? 1 : 0) - (K.has('KeyW') ? 1 : 0);
+      if (P.has('Space')) o.boost = true;
+    }
+    if (d.set === 'arrows' || both) {
+      x += (K.has('ArrowRight') ? 1 : 0) - (K.has('ArrowLeft') ? 1 : 0); y += (K.has('ArrowDown') ? 1 : 0) - (K.has('ArrowUp') ? 1 : 0);
+      if (P.has('ShiftRight') || P.has('Slash') || P.has('Enter') || P.has('NumpadEnter') || P.has('Numpad0')) o.boost = true;
+    }
+    x = clamp(x, -1, 1); y = clamp(y, -1, 1);
+    const l = Math.hypot(x, y);
+    if (l) { o.x = x / l; o.y = y / l; }
+  } else if (d.kind === 'touch') {
+    o.x = Touch.x; o.y = Touch.y; o.boost = Touch.boost;
+  }
+  return o;
+}
+// The touch player: a floating thumb stick on the left half, BOOST anywhere on the right half
+const Touch = { x: 0, y: 0, boost: false, stickId: null, ox: 0, oy: 0, fx: 0, fy: 0, boostT: 0 };
+const STICK_R = 56;
+const BOOST_BTN = { x: 852, y: 434, r: 64 };
+function onHud(p) { return inRect(p, hitOf(HUD_PAUSE)) || inRect(p, hitOf(HUD_SOUND)); }
+function touchControl(dt) {
+  Touch.boost = false;
+  if (Touch.boostT > 0) Touch.boostT -= dt;
+  if (Touch.stickId !== null && !Input.fingers.has(Touch.stickId)) Touch.stickId = null;
+  for (const [id, f] of Input.fingers) {
+    if (!f.role) {
+      if (onHud(f)) f.role = 'ui';
+      else if (f.x0 < W / 2) {
+        f.role = Touch.stickId === null ? 'stick' : 'none';
+        if (f.role === 'stick') { Touch.stickId = id; Touch.ox = f.x0; Touch.oy = f.y0; }
+      } else { f.role = 'boost'; Touch.boost = true; Touch.boostT = 0.18; }
+    }
+  }
+  const f = Touch.stickId !== null ? Input.fingers.get(Touch.stickId) : null;
+  if (!f) { Touch.x = 0; Touch.y = 0; return; }
+  let dx = f.x - Touch.ox, dy = f.y - Touch.oy, l = Math.hypot(dx, dy);
+  if (l > STICK_R) { Touch.ox = f.x - (dx / l) * STICK_R; Touch.oy = f.y - (dy / l) * STICK_R; dx = f.x - Touch.ox; dy = f.y - Touch.oy; l = STICK_R; }
+  Touch.fx = f.x; Touch.fy = f.y;
+  const m = l / STICK_R;
+  if (m < 0.15) { Touch.x = 0; Touch.y = 0; } else { const k = Math.min(1, (m - 0.15) / 0.75) / l; Touch.x = dx * k; Touch.y = dy * k; }
+}
+
+// ============================================================
+// Screens
+// ============================================================
+let state = 'title', stateT = 0, time = 0;   // 'title', 'howto', 'join', 'setup', 'play', 'paused', 'lost' or 'result'
+let menuSel = 0, timeScale = 1;              // timeScale: tests can speed matches up
+const menuRects = [];
+const toast = { text: '', t: 0 };
+const HUD_PAUSE = { x: W - 64, y: 6, w: 56, h: 56 };   // 56 px: about 40 CSS px on a small phone
+const HUD_SOUND = { x: W - 128, y: 6, w: 56, h: 56 };
+const joinPop = [0, 0, 0, 0];
+let joinGo = 0;
+function showToast(s, t = 2.2) { toast.text = s; toast.t = t; }
+function toggleSound() {
+  Sfx.init(); Sfx.toggle();
+  showToast(Sfx.muted ? 'Sound off' : 'Sound on');
+  if (!Sfx.muted) Sfx.blip();
+}
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+
+// ============================================================
+// 3. The match
+// ============================================================
+// M: the match (also the demo behind the menus, where four CPUs bump about quietly)
+const M = {
+  demo: true, mode: MODES[0], len: 120, level: 'normal', power: true, arenaPick: 'disc', arena: ARENAS[0],
+  cars: [], coins: [], caps: [], phase: 'live', phaseT: 0, t: 0, left: Infinity, clock: 0, acc: 0, round: 1,
+  sudden: false, inset: 0, spin: 0, capT: 8, coinT: 0, shake: 0, p1: -1, result: null, bumperGlow: [0, 0, 0, 0],
+  banner: null, lastArena: '', resumeT: 0, warned: false, confT: 0,
+};
+const lostQueue = [];   // cars whose controller went away, waiting for someone to take over
+function makeCar(s, name, col, style) {
+  return {
+    s, seat: s.i, name, col, style, human: s.human, x: CX, y: CY, vx: 0, vy: 0, r: CFG.carR, m: 1,
+    hx: 1, hy: 0, lookX: 1, lookY: 0, ix: 0, iy: 0, bx: 0, by: 0,
+    st: 'alive', t: 0, ghost: 0, boostT: 0, cd: 0, cdMax: CFG.boostCool, ready: 0,
+    big: 0, zoom: 0, bubble: 0, dizzy: 0, edge: 999, bumpCD: 0, railCD: 0, noGrab: 0,
+    touchBy: -1, touchT: -99, points: 0, coins: 0, wins: 0, kos: 0, falls: 0, out: false, outAt: 0, rank: 0,
+    trail: [], cheerX: CX, cheerY: CY, cheerCD: 0, brain: makeBrain(), spawnI: s.i,
+  };
+}
+const isBot = c => !c.human || c.s.bot;
+function pickArena() {
+  let id = M.arenaPick;
+  if (id === 'random') {
+    const pool = ARENA_IDS.filter(a => a !== M.lastArena);
+    id = pool[(Math.random() * pool.length) | 0];
+  }
+  M.arena = arenaById(id); M.lastArena = id;
+}
+function startDemo() {
+  clearFx();
+  const demoSeats = [0, 1, 2, 3].map(i => ({ i, human: false, dev: null, bot: true }));
+  M.demo = true; M.mode = MODES[0]; M.level = 'normal'; M.power = true; M.arenaPick = 'random';
+  pickArena();
+  M.cars = demoSeats.map(s => makeCar(s, CPU_NAMES[s.i], CAR_COLORS[s.i], CPU_NAMES[s.i]));
+  M.coins.length = 0; M.caps.length = 0; M.left = Infinity; M.round = 1; M.sudden = false; M.result = null; M.p1 = -1;
+  beginRound();
+  M.phase = 'live';
+}
+function startMatch() {
+  clearFx(); toast.t = 0;
+  lostQueue.length = 0;
+  assignCpuNames(); fixColors();
+  for (const s of seats) { s.bot = false; s.lost = false; s.ready = false; }
+  M.demo = false; M.mode = MODES[setup.mode]; M.len = setup.len[M.mode.id]; M.level = setup.level; M.power = setup.power;
+  M.arenaPick = setup.arena; pickArena();
+  M.cars = seats.map(s => makeCar(s, seatName(s.i), CAR_COLORS[s.color], s.human ? 'Shubu' : s.cpu));
+  const p1 = seats.find(s => s.human);
+  M.p1 = p1 ? p1.i : -1;
+  M.coins.length = 0; M.caps.length = 0; M.round = 1; M.sudden = false; M.result = null; M.warned = false;
+  M.left = M.mode.id === 'lor' ? Infinity : M.len;
+  for (const c of M.cars) { c.points = 0; c.coins = 0; c.wins = 0; c.kos = 0; }
+  beginRound();
+  setState('play');
+  checkPads();
+}
+function beginRound() {
+  const A = M.arena;
+  M.inset = 0; M.t = 0; M.spin = 0; M.acc = 0; M.capT = rand(6, 9); M.coinT = 0; M.shake = 0;
+  M.phase = 'count'; M.phaseT = 0; M.banner = null;
+  if (M.mode.id === 'lor') { M.caps.length = 0; M.coins.length = 0; }
+  M.cars.forEach((c, i) => {
+    const p = A.spawns[i];
+    Object.assign(c, { x: p[0], y: p[1], vx: 0, vy: 0, st: 'alive', t: 0, ghost: 0, boostT: 0, cd: 0, ready: 0, big: 0, zoom: 0, bubble: 0,
+      dizzy: 0, r: CFG.carR, m: 1, out: false, touchBy: -1, touchT: -99, noGrab: 0 });
+    const dx = CX - c.x, dy = CY - c.y, l = Math.hypot(dx, dy) || 1;
+    c.hx = dx / l; c.hy = dy / l; c.lookX = c.hx; c.lookY = c.hy; c.trail.length = 0;
+    c.brain = makeBrain(); c.brain.think = rand(0, 0.3);
+  });
+}
+// Lost controllers: a seat whose controller went away pauses the match until someone takes over
+function checkPads() {
+  if (M.demo) return;
+  for (const c of M.cars) {
+    const s = c.s;
+    if (!s.human || s.bot || s.lost || !s.dev || s.dev.kind !== 'pad') continue;
+    if (!Input.padState.has(s.dev.index)) { s.lost = true; lostQueue.push(c); }
+  }
+  if (lostQueue.length && state === 'play') { setState('lost'); Sfx.blip(); }
+}
+function padGone(index) {
+  if (state === 'join' || state === 'setup') {
+    const s = seatOfPad(index);
+    if (s) { leaveSeat(s); if (state === 'setup' && !humanCount()) toJoin(); }
+  } else if (state === 'play' || state === 'paused' || state === 'lost') checkPads();
+}
+
+// --- the floor ---------------------------------------------------------------------------
+const sdfAt = (x, y) => M.arena.sdf(x, y, M.inset);
+const GR = { x: 0, y: 0 }, GR2 = { x: 0, y: 0 };
+function grad(x, y, out) { // the way into the arena (away from the nearest edge)
+  const e = 3, A = M.arena, k = M.inset;
+  out.x = A.sdf(x + e, y, k) - A.sdf(x - e, y, k);
+  out.y = A.sdf(x, y + e, k) - A.sdf(x, y - e, k);
+  const l = Math.hypot(out.x, out.y);
+  if (l > 1e-6) { out.x /= l; out.y /= l; } else { out.x = CX - x; out.y = CY - y; const m = Math.hypot(out.x, out.y) || 1; out.x /= m; out.y /= m; }
+  return out;
+}
+function floorPoint(x, y, need, out) { // nudge a point onto the floor, at least `need` px in from the edge
+  for (let i = 0; i < 50 && sdfAt(x, y) < need; i++) { grad(x, y, GR2); x += GR2.x * 8; y += GR2.y * 8; }
+  out.x = x; out.y = y;
+  return out;
+}
+function randomFloor(need, out) {
+  for (let i = 0; i < 60; i++) {
+    const x = rand(236, 724), y = rand(64, 536);
+    if (sdfAt(x, y) >= need) { out.x = x; out.y = y; return out; }
+  }
+  return M.arena.safe(CX, CY, out);
+}
+
+// --- driving ------------------------------------------------------------------------------
+function doBoost(c) {
+  if (c.cd > 0 || c.st !== 'alive') return false;
+  let dx = c.ix, dy = c.iy;
+  if (Math.hypot(dx, dy) < 0.2) { dx = c.hx; dy = c.hy; }
+  const l = Math.hypot(dx, dy) || 1, z = c.zoom > 0 ? 1.35 : 1;
+  dx /= l; dy /= l;
+  c.vx += dx * CFG.boostKick * z; c.vy += dy * CFG.boostKick * z;
+  c.bx = dx; c.by = dy; c.boostT = CFG.boostTime;
+  c.cd = c.cdMax = CFG.boostCool * (c.zoom > 0 ? 0.6 : 1);
+  for (let i = 0; i < 10; i++) {
+    const p = parts.get(); if (!p) break;
+    const a = Math.atan2(-dy, -dx) + rand(-0.5, 0.5), s = rand(80, 220);
+    Object.assign(p, { x: c.x - dx * c.r, y: c.y - dy * c.r, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.2, 0.4), max: 0.4, color: i % 3 ? c.col : '#ffffff', size: rand(2, 4), g: 0 });
+  }
+  Sfx.boost();
+  return true;
+}
+function startFall(c) {
+  c.st = 'fall'; c.t = 0; c.falls++;
+  c.vx *= 0.45; c.vy *= 0.45; c.boostT = 0;
+  c.big = 0; c.zoom = 0; c.bubble = 0; c.dizzy = 0;
+  const live = M.phase === 'live';
+  // The last car to touch it in the past 3 seconds gets the knock-out
+  const by = M.clock - c.touchT <= CFG.credit && c.touchBy >= 0 && c.touchBy !== c.seat ? M.cars[c.touchBy] : null;
+  c.touchBy = -1;
+  floater('whee!', c.x, c.y - 26, c.col, 15);
+  Sfx.whee();
+  rumbleCar(c, 0.3, 0.6, 220);
+  if (by && live) {
+    by.kos++;
+    if (M.mode.id === 'bump') { by.points++; floater('+1', by.x, by.y - by.r - 18, by.col, 22); Sfx.point(); }
+  }
+  if (M.mode.id === 'coin' && c.coins > 1) { // falling off spills half your coins back onto the floor
+    grad(c.x, c.y, GR);
+    spillCoins(c, Math.floor(c.coins / 2), GR.x, GR.y, 1.1, c.x, c.y);
+  }
+  if (M.mode.id === 'lor' && live && !c.out) { c.out = true; c.outAt = M.clock; c.cheerX = clamp(c.x, 40, W - 40); c.cheerY = clamp(c.y, 60, H - 40); }
+}
+function respawn(c) {
+  const A = M.arena;
+  let best = null, bd = -1;
+  for (let i = 0; i < A.pads.length; i++) {
+    const p = A.pads[i];
+    if (sdfAt(p[0], p[1]) < 40) continue;   // shrunk away
+    let md = 1e9;
+    for (const o of M.cars) if (o !== c && (o.st === 'alive' || o.st === 'drop')) md = Math.min(md, Math.hypot(o.x - p[0], o.y - p[1]));
+    if (A.bar) { // keep clear of the spinner's bar
+      const ux = Math.cos(M.spin) * A.bar, uy = Math.sin(M.spin) * A.bar;
+      if (segDist(p[0], p[1], CX - ux, CY - uy, CX + ux, CY + uy) < 60) md *= 0.3;
+    }
+    md += Math.random() * 20;
+    if (md > bd) { bd = md; best = p; }
+  }
+  if (best) { c.x = best[0]; c.y = best[1]; } else { randomFloor(40, GR2); c.x = GR2.x; c.y = GR2.y; }
+  Object.assign(c, { st: 'drop', t: 0, vx: 0, vy: 0, r: CFG.carR, m: 1, cd: 0, touchBy: -1 });
+  c.trail.length = 0;
+}
+function rumbleCar(c, strong, weak, ms) {
+  if (M.demo || !c.human || c.s.bot) return;
+  const d = c.s.dev;
+  if (d && d.kind === 'pad') rumblePad(d.index, strong, weak, ms);
+}
+
+// --- one physics step --------------------------------------------------------------------
+function physicsStep(h) {
+  const A = M.arena, ice = !!A.ice;
+  M.clock += h;
+  if (A.bar) M.spin += A.spin * h;
+  const acc0 = ice ? CFG.iceAccel : CFG.accel, drag = ice ? CFG.iceDrag : CFG.drag;
+  for (const c of M.cars) {
+    c.t += h;
+    if (c.cd > 0 && (c.cd -= h) <= 0) { c.cd = 0; c.ready = 0.35; }
+    if (c.ready > 0) c.ready -= h;
+    if (c.boostT > 0) c.boostT -= h;
+    if (c.ghost > 0) c.ghost -= h;
+    if (c.dizzy > 0) c.dizzy -= h;
+    if (c.bumpCD > 0) c.bumpCD -= h;
+    if (c.railCD > 0) c.railCD -= h;
+    if (c.noGrab > 0) c.noGrab -= h;
+    if (c.big > 0) c.big -= h;
+    if (c.zoom > 0) c.zoom -= h;
+    if (c.bubble > 0) c.bubble -= h;
+    const wantR = c.big > 0 ? CFG.bigR : CFG.carR;
+    if (c.r !== wantR) c.r = c.r < wantR ? Math.min(wantR, c.r + 40 * h) : Math.max(wantR, c.r - 40 * h);
+    c.m = c.big > 0 ? 2 : 1;
+    if (c.st === 'fall') {
+      c.x += c.vx * h; c.y += c.vy * h; c.vx *= 1 - 2 * h; c.vy *= 1 - 2 * h;
+      if (c.t >= CFG.fallTime) { c.st = 'gone'; c.t = 0; }
+      continue;
+    }
+    if (c.st === 'gone') {
+      if (M.mode.id !== 'lor' && c.t >= CFG.respawn - CFG.fallTime) respawn(c);
+      continue;
+    }
+    if (c.st === 'drop') {
+      if (c.t >= 0.4) { c.st = 'alive'; c.t = 0; c.ghost = CFG.ghost; ring(c.x, c.y, c.col, 8, 46, 0.45); Sfx.pop(); }
+      continue;
+    }
+    // Driving: push the way the stick points
+    const acc = acc0 * (c.zoom > 0 ? 1.3 : 1) * (c.big > 0 ? 0.92 : 1);
+    c.vx += c.ix * acc * h; c.vy += c.iy * acc * h;
+    if (c.boostT > 0) { const z = c.zoom > 0 ? 1.3 : 1; c.vx += c.bx * CFG.boostPush * z * h; c.vy += c.by * CFG.boostPush * z * h; }
+    const f = Math.exp(-drag * (c.boostT > 0 ? 0.4 : 1) * h);
+    c.vx *= f; c.vy *= f;
+    const sp = Math.hypot(c.vx, c.vy), max = CFG.maxSpeed * (c.zoom > 0 ? 1.18 : 1);
+    if (sp > max) { c.vx *= max / sp; c.vy *= max / sp; }
+    c.x += c.vx * h; c.y += c.vy * h;
+  }
+  // Bumps between cars
+  const cs = M.cars;
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) collideCars(cs[i], cs[j]);
+  // The arena's own bits
+  for (const c of cs) {
+    if (c.st !== 'alive') continue;
+    if (A.railSpan) rails(c, A);
+    if (c.ghost > 0) continue;
+    if (A.bumpers) bumpers(c, A);
+    if (A.bar) spinnerBar(c, A);
+  }
+  // Off the edge?
+  for (const c of cs) if (c.st === 'alive' && sdfAt(c.x, c.y) < 0) startFall(c);
+  // Grabbing coins and power-ups
+  pickups();
+  if (M.mode.id === 'lor' && M.phase === 'live') checkRoundEnd();
+}
+function collideCars(a, b) {
+  if (a.st !== 'alive' || b.st !== 'alive' || a.ghost > 0 || b.ghost > 0) return;
+  let dx = b.x - a.x, dy = b.y - a.y;
+  const minD = a.r + b.r, d2 = dx * dx + dy * dy;
+  if (d2 >= minD * minD) return;
+  let d = Math.sqrt(d2);
+  if (d < 0.01) { dx = 1; dy = 0; d = 1; } else { dx /= d; dy /= d; }
+  const nx = dx, ny = dy, ia = 1 / a.m, ib = 1 / b.m, sum = ia + ib, over = minD - d;
+  a.x -= nx * over * ia / sum; a.y -= ny * over * ia / sum;
+  b.x += nx * over * ib / sum; b.y += ny * over * ib / sum;
+  // Touching counts for knock-out credit, even a gentle push
+  a.touchBy = b.seat; a.touchT = M.clock; b.touchBy = a.seat; b.touchT = M.clock;
+  const rvn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  if (rvn >= 0) return;
+  const sa = a.vx * nx + a.vy * ny, sb = -(b.vx * nx + b.vy * ny);   // how fast each one drives into the other
+  const att = sa >= sb ? a : b, vic = att === a ? b : a, sgn = att === a ? 1 : -1;
+  const ax = nx * sgn, ay = ny * sgn;   // from the one that drove in toward the other
+  const hard = Math.max(sa, sb), soft = Math.min(sa, sb), imp = -rvn;
+  if (vic.bubble > 0 && hard > 40) { bubbleBounce(att, vic, ax, ay, hard); return; }
+  const j = -(1 + CFG.bounce) * rvn / sum;
+  a.vx -= j * ia * nx; a.vy -= j * ia * ny;
+  b.vx += j * ib * nx; b.vy += j * ib * ny;
+  // The faster car hits harder: whoever drove in gives the other an extra knock
+  const extra = CFG.punch * Math.max(0, hard - Math.max(0, soft)) * (att.boostT > 0 ? 1.4 : 1) * (att.zoom > 0 ? 1.2 : 1) / vic.m;
+  vic.vx += ax * extra; vic.vy += ay * extra;
+  if (imp > 60) bumpFx(a, b, nx, ny, imp, vic);
+}
+function bumpFx(a, b, nx, ny, imp, vic) {
+  const x = a.x + nx * a.r, y = a.y + ny * a.r;
+  if (a.bumpCD <= 0 || b.bumpCD <= 0) {
+    const n = Math.round(clamp(imp / 45, 3, 16));
+    sparks(x, y, n, [a.col, b.col, '#ffffff'], 120 + imp * 0.4);
+    Sfx.bonk(imp);
+    if (imp > 260) ring(x, y, '#ffffff', 6, 30 + imp * 0.04, 0.25);
+    const k = clamp(imp / 700, 0.1, 1);
+    rumbleCar(a, 0.25 + 0.6 * k, 0.4 + 0.5 * k, 90 + 120 * k); rumbleCar(b, 0.25 + 0.6 * k, 0.4 + 0.5 * k, 90 + 120 * k);
+    if (imp > 380 && !REDUCE_MOTION && !M.demo) M.shake = Math.max(M.shake, Math.min(0.32, imp / 2200));
+    if (imp > 470) { vic.dizzy = 0.9; if (Math.random() < 0.5) floater(Math.random() < 0.5 ? 'Bonk!' : 'Boing!', x, y - 24, '#ffffff', 16); }
+    a.bumpCD = b.bumpCD = 0.1;
+  }
+  if (M.mode.id === 'coin' && M.phase === 'live' && imp > 250 && vic.coins > 0) { // a hard bump spills a few coins
+    spillCoins(vic, imp > 520 ? 3 : imp > 380 ? 2 : 1, vic === b ? -nx : nx, vic === b ? -ny : ny, 1.2, vic.x, vic.y);   // they scatter back toward the bumper
+  }
+}
+function bubbleBounce(att, vic, nx, ny, sp) { // the Bubble shield: the hitter bounces away hard
+  const k = Math.max(420, sp * 1.5);
+  att.vx = -nx * k; att.vy = -ny * k; att.dizzy = 0.8;
+  vic.vx += nx * sp * 0.12; vic.vy += ny * sp * 0.12;
+  vic.bubble = 0;
+  ring(vic.x, vic.y, POWERS.bubble.color, vic.r + 6, vic.r + 46, 0.4);
+  sparks(vic.x, vic.y, 12, [POWERS.bubble.color, '#ffffff'], 220);
+  floater('Boing!', vic.x, vic.y - vic.r - 20, POWERS.bubble.color, 18);
+  Sfx.boing();
+  rumbleCar(att, 0.6, 0.8, 200);
+}
+function bumpers(c, A) { // pinball bumpers kick cars away
+  for (let i = 0; i < A.bumpers.length; i++) {
+    const b = A.bumpers[i], dx = c.x - b[0], dy = c.y - b[1], minD = c.r + A.bumperR, d2 = dx * dx + dy * dy;
+    if (d2 >= minD * minD) continue;
+    const d = Math.sqrt(d2) || 1, nx = dx / d, ny = dy / d;
+    c.x = b[0] + nx * minD; c.y = b[1] + ny * minD;
+    const vn = c.vx * nx + c.vy * ny, kick = 470;
+    if (vn < kick) { c.vx += nx * (kick - vn); c.vy += ny * (kick - vn); }
+    M.bumperGlow[i] = 1;
+    if (c.bumpCD <= 0) {
+      c.bumpCD = 0.12;
+      Sfx.boing();
+      sparks(b[0] + nx * A.bumperR, b[1] + ny * A.bumperR, 8, [A.color, '#ffffff'], 220);
+      rumbleCar(c, 0.3, 0.5, 120);
+    }
+  }
+}
+function rails(c, A) { // the pinball arena's side rails keep cars in
+  const span = A.railSpan(M.inset);
+  if (!span) return;
+  for (const side of [-1, 1]) {
+    const rx = CX + side * A.HW, d = segDist(c.x, c.y, rx, CY - span, rx, CY + span), minD = c.r + 4;
+    if (d >= minD) continue;
+    const qy = clamp(c.y, CY - span, CY + span), dx = c.x - rx, dy = c.y - qy, l = Math.hypot(dx, dy) || 1;
+    let nx = dx / l, ny = dy / l;
+    if (l < 0.5) { nx = -side; ny = 0; }
+    c.x = rx + nx * minD; c.y = qy + ny * minD;
+    const vn = c.vx * nx + c.vy * ny;
+    if (vn < 0) {
+      c.vx -= 1.7 * vn * nx; c.vy -= 1.7 * vn * ny;
+      if (vn < -120 && c.railCD <= 0) { c.railCD = 0.15; sparks(rx, c.y, 5, [A.color, '#ffffff'], 140); Sfx.bonk(-vn * 0.5); }
+    }
+  }
+}
+function spinnerBar(c, A) { // the turning bar pushes cars along
+  const ux = Math.cos(M.spin), uy = Math.sin(M.spin), L = A.bar;
+  const ax = CX - ux * L, ay = CY - uy * L, bx = CX + ux * L, by = CY + uy * L;
+  const ex = bx - ax, ey = by - ay, t = clamp(((c.x - ax) * ex + (c.y - ay) * ey) / (ex * ex + ey * ey), 0, 1);
+  const qx = ax + ex * t, qy = ay + ey * t, dx = c.x - qx, dy = c.y - qy, d = Math.hypot(dx, dy), minD = c.r + A.barW;
+  if (d >= minD) return;
+  const nx = d > 0.01 ? dx / d : -uy, ny = d > 0.01 ? dy / d : ux;
+  c.x = qx + nx * minD; c.y = qy + ny * minD;
+  const vbx = -A.spin * (qy - CY), vby = A.spin * (qx - CX);   // how fast the bar moves at that spot
+  const rn = (c.vx - vbx) * nx + (c.vy - vby) * ny;
+  if (rn < 60) {
+    c.vx += (60 - rn * 1.6) * nx; c.vy += (60 - rn * 1.6) * ny;
+    if (rn < -80 && c.bumpCD <= 0) { c.bumpCD = 0.15; Sfx.bonk(-rn); sparks(qx + nx * A.barW, qy + ny * A.barW, 6, [A.color, '#ffffff'], 160); }
+  }
+}
+
+// --- coins and power-ups -----------------------------------------------------------------
+function spawnCoin() {
+  for (let i = 0; i < 20; i++) {
+    randomFloor(34, GR2);
+    if (M.cars.every(c => c.st !== 'alive' || Math.hypot(c.x - GR2.x, c.y - GR2.y) > 60)) break;
+  }
+  M.coins.push({ x: GR2.x, y: GR2.y, sx: GR2.x, sy: GR2.y, tx: GR2.x, ty: GR2.y, t: 0, dur: 0.3, st: 'pop', owner: -1, z: 0, dead: false, spin: rand(0, TAU) });
+}
+function spillCoins(c, k, dx, dy, spread, x0, y0) {
+  k = Math.min(k, c.coins);
+  if (k <= 0) return;
+  c.coins -= k;
+  const base = Math.atan2(dy, dx);
+  for (let i = 0; i < k; i++) {
+    const a = base + rand(-spread, spread), dist = rand(55, 125);
+    floorPoint(x0 + Math.cos(a) * dist, y0 + Math.sin(a) * dist, 30, GR2);
+    M.coins.push({ x: x0, y: y0, sx: x0, sy: y0, tx: GR2.x, ty: GR2.y, t: 0, dur: rand(0.45, 0.62), st: 'fly', owner: c.seat, z: 0, dead: false, spin: rand(0, TAU) });
+  }
+  c.noGrab = 1;   // the spiller can't grab its own spilled coins straight back
+  floater(`-${k}`, c.x, c.y - c.r - 16, CFG.color.coin, 16);
+}
+function spawnCap() {
+  for (let i = 0; i < 20; i++) {
+    randomFloor(60, GR2);
+    if (M.cars.every(c => c.st !== 'alive' || Math.hypot(c.x - GR2.x, c.y - GR2.y) > 110)) break;
+  }
+  M.caps.push({ x: GR2.x, y: GR2.y, type: POWER_IDS[(Math.random() * 3) | 0], age: 0, dead: false });
+  ring(GR2.x, GR2.y, '#ffffff', 4, 40, 0.4);
+}
+function pickups() {
+  for (const k of M.coins) {
+    if (k.dead || (k.st === 'fly' && k.t < k.dur * 0.75) || (k.st === 'pop' && k.t < 0.12)) continue;
+    for (const c of M.cars) {
+      if (c.st !== 'alive' || (k.owner === c.seat && c.noGrab > 0)) continue;
+      const rr2 = c.r + 11;
+      if ((c.x - k.x) * (c.x - k.x) + (c.y - k.y) * (c.y - k.y) > rr2 * rr2) continue;
+      k.dead = true; c.coins++;
+      sparks(k.x, k.y, 6, [CFG.color.coin, '#ffffff'], 140);
+      Sfx.coin();
+      break;
+    }
+  }
+  for (const p of M.caps) {
+    if (p.dead || p.age < 0.4) continue;
+    for (const c of M.cars) {
+      if (c.st !== 'alive') continue;
+      const rr2 = c.r + 15;
+      if ((c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y) > rr2 * rr2) continue;
+      p.dead = true;
+      const P = POWERS[p.type];
+      if (p.type === 'big') c.big = P.time; else if (p.type === 'zoom') c.zoom = P.time; else c.bubble = P.time;
+      ring(c.x, c.y, P.color, c.r, c.r + 50, 0.5);
+      sparks(c.x, c.y, 14, [P.color, '#ffffff'], 200);
+      floater(P.name + '!', c.x, c.y - c.r - 20, P.color, 18);
+      Sfx.power();
+      rumbleCar(c, 0.2, 0.4, 120);
+      break;
+    }
+  }
+}
+
+// --- rounds and the end of the match -----------------------------------------------------
+const score = c => (M.mode.id === 'bump' ? c.points : M.mode.id === 'lor' ? c.wins : c.coins);
+function leaders() {
+  let best = -1;
+  for (const c of M.cars) best = Math.max(best, score(c));
+  return M.cars.filter(c => score(c) === best);
+}
+function banner(text, sub, color, t = 2) { M.banner = { text, sub, color, t, max: t }; }
+function checkRoundEnd() {
+  const alive = M.cars.filter(c => !c.out);
+  if (alive.length > 1) return;
+  // the last car rolling wins the round (if the last two fall together, the one that fell last)
+  let w = alive[0];
+  if (!w) w = M.cars.reduce((a, b) => (b.outAt > a.outAt ? b : a));
+  w.wins++;
+  M.phase = 'roundOver'; M.phaseT = 0;
+  const done = w.wins >= M.len;
+  banner(done ? `${w.name} wins the match!` : `${w.name} wins round ${M.round}!`, done ? '' : `First to ${M.len} round wins takes the match`, w.col, 2.6);
+  confettiAt(w.x, w.y, [w.col, '#ffffff', CFG.color.gold], 50);
+  Sfx.round();
+  rumbleCar(w, 0.4, 0.7, 260);
+}
+function timeUp() {
+  const top = leaders();
+  if (top.length === 1 || M.sudden) { finishMatch(); return; }
+  M.sudden = true; M.left = 20;
+  banner('Sudden bump!', `20 seconds to break the tie: ${top.map(c => c.name).join(' vs ')}`, CFG.color.warn, 2.6);
+  Sfx.round();
+}
+function finishMatch() {
+  M.phase = 'done'; M.phaseT = 0;
+  const order = M.cars.slice().sort((a, b) => score(b) - score(a) || a.seat - b.seat);
+  order.forEach((c, i) => { c.rank = i && score(c) === score(order[i - 1]) ? order[i - 1].rank : i + 1; });
+  const top = order.filter(c => c.rank === 1), draw = top.length === order.length;
+  const winners = draw ? [] : top;
+  M.result = { order, winners, draw };
+  // Player 1 (the first human seat, shown with the name picked on the game list) keeps a record
+  if (M.p1 >= 0) {
+    const c = M.cars[M.p1], won = winners.includes(c);
+    prog.played++; prog.kos += c.kos;
+    if (M.mode.id === 'coin') prog.bestCoins = Math.max(prog.bestCoins, c.coins);
+    if (won) prog.wins++;
+    saveProg();
+    if (won) zuzuScore(1); // one match won, for the player picked on the game list
+  }
+  setState('result');
+  for (const c of winners) confettiAt(c.x, c.y, [c.col, '#ffffff', CFG.color.gold], 60);
+  M.confT = 0;
+  Sfx.cheer();
+}
+function nextRound() {
+  M.round++;
+  if (M.arenaPick === 'random') pickArena();
+  beginRound();
+}
+
+// --- each frame ----------------------------------------------------------------------------
+function stepMatch(dt) {
+  if (!M.cars.length) return;
+  const A = M.arena, live = M.phase === 'live', lor = M.mode.id === 'lor';
+  M.phaseT += dt;
+  if (M.banner && (M.banner.t -= dt) <= 0) M.banner = null;
+  if (M.shake > 0) M.shake = Math.max(0, M.shake - dt);
+  if (M.resumeT > 0) M.resumeT -= dt;
+  for (let i = 0; i < 4; i++) if (M.bumperGlow[i] > 0) M.bumperGlow[i] = Math.max(0, M.bumperGlow[i] - dt * 3);
+  // the phases: 3-2-1-GO, the match, a round's end
+  if (M.phase === 'count') {
+    const before = Math.ceil(3 - (M.phaseT - dt)), now = Math.ceil(3 - M.phaseT);
+    if (M.phaseT - dt <= 0 || (now !== before && now > 0)) Sfx.beep(false);
+    if (M.phaseT >= 3) { M.phase = 'live'; M.phaseT = 0; Sfx.beep(true); }
+  } else if (live) {
+    M.t += dt;
+    if (M.left !== Infinity) {
+      M.left -= dt;
+      if (!M.demo && !M.warned && M.mode.id === 'bump' && M.left <= 30 && !M.sudden) { M.warned = true; showToast('30 seconds left: the edge is closing in!', 3); }
+      if (M.left <= 0 && !M.demo) { timeUp(); if (M.phase !== 'live') return; }
+    }
+    if (M.mode.id === 'bump' && !M.demo) M.inset = A.bumpShrink * clamp((30 - M.left) / 30, 0, 1) * (M.sudden ? 0 : 1) + (M.sudden ? A.bumpShrink : 0);
+    if (lor && M.t > 20) { // the arena slowly shrinks so every round ends (faster once only CPUs are left)
+      const humansIn = M.cars.some(c => !isBot(c) && !c.out);
+      M.inset += dt * (humansIn ? 3.5 : 9);
+    }
+    if (M.power) {
+      M.capT -= dt;
+      if (M.capT <= 0) { if (M.caps.filter(p => !p.dead).length < 1) spawnCap(); M.capT = rand(8, 12); }
+    }
+    if (M.mode.id === 'coin' && (M.coinT -= dt) <= 0) {
+      M.coinT = 0.6;
+      if (M.coins.filter(k => !k.dead).length < 7) spawnCoin();
+    }
+    if (M.sudden && leaders().length === 1) { finishMatch(); return; }
+  } else if (M.phase === 'roundOver') {
+    if (M.phaseT > 2.6) {
+      if (M.cars.some(c => c.wins >= M.len)) { finishMatch(); return; }
+      nextRound();
+      return;
+    }
+  }
+  // what every car wants to do this frame
+  const drive = live || M.phase === 'roundOver';
+  const touchSeat = !M.demo && seatOfTouch();
+  if (touchSeat && state === 'play') touchControl(dt);
+  for (const c of M.cars) {
+    c.ix = 0; c.iy = 0;
+    if (c.cheerCD > 0) c.cheerCD -= dt;
+    if (!drive) continue;
+    if (isBot(c)) { if (c.st === 'alive') cpuDrive(c, dt); continue; }
+    const I = seatInput(c.s);
+    if (c.st === 'alive') {
+      c.ix = I.x; c.iy = I.y;
+      if (I.boost) doBoost(c);
+    } else if (lor && c.out && c.st === 'gone') { // out of the round: steer a sparkly cheer spot and pop confetti
+      c.cheerX = clamp(c.cheerX + I.x * 340 * dt, 30, W - 30); c.cheerY = clamp(c.cheerY + I.y * 340 * dt, 70, H - 24);
+      if (I.boost && c.cheerCD <= 0) { c.cheerCD = 0.22; confettiAt(c.cheerX, c.cheerY, [c.col, '#ffffff', CFG.color.gold, '#8dff5a'], 26); Sfx.yay(); }
+    }
+  }
+  // physics in small fixed steps
+  M.acc += dt;
+  let n = 0;
+  while (M.acc >= CFG.step && n < 400) { physicsStep(CFG.step); M.acc -= CFG.step; n++; }
+  if (n >= 400) M.acc = 0;
+  // looks: heading, eyes, trails, coins and capsules
+  for (const c of M.cars) {
+    const sp = Math.hypot(c.vx, c.vy);
+    let tx = c.hx, ty = c.hy;
+    if (Math.hypot(c.ix, c.iy) > 0.2) { tx = c.ix; ty = c.iy; } else if (sp > 40) { tx = c.vx; ty = c.vy; }
+    const l = Math.hypot(tx, ty) || 1, k = Math.min(1, dt * 10);
+    c.hx += (tx / l - c.hx) * k; c.hy += (ty / l - c.hy) * k;
+    const hl = Math.hypot(c.hx, c.hy) || 1; c.hx /= hl; c.hy /= hl;
+    // eyes look at the nearest car close by, or where it's going
+    let lx = c.hx, ly = c.hy, nd = 170;
+    for (const o of M.cars) {
+      if (o === c || o.st !== 'alive') continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      if (d < nd) { nd = d; lx = (o.x - c.x) / d; ly = (o.y - c.y) / d; }
+    }
+    c.lookX += (lx - c.lookX) * k; c.lookY += (ly - c.lookY) * k;
+    c.edge = c.st === 'alive' ? sdfAt(c.x, c.y) : 999;
+    if (c.st === 'alive' && sp > 140) { c.trail.push(c.x, c.y); if (c.trail.length > 20) c.trail.splice(0, 2); }
+    else if (c.trail.length) c.trail.splice(0, 2);
+  }
+  for (let i = M.coins.length - 1; i >= 0; i--) {
+    const k = M.coins[i];
+    if (k.dead) { M.coins.splice(i, 1); continue; }
+    k.t += dt; k.spin += dt * 3;
+    if (k.st === 'fly') {
+      const u = Math.min(1, k.t / k.dur);
+      k.x = lerp(k.sx, k.tx, u); k.y = lerp(k.sy, k.ty, u); k.z = Math.sin(u * Math.PI) * 42;
+      if (u >= 1) { k.st = 'rest'; k.z = 0; }
+    } else if (k.st === 'pop' && k.t > 0.3) k.st = 'rest';
+    if (sdfAt(k.x, k.y) < 0 && k.st === 'rest') k.dead = true;   // the floor went away under it
+  }
+  for (let i = M.caps.length - 1; i >= 0; i--) {
+    const p = M.caps[i];
+    p.age += dt;
+    if (p.dead || p.age > 12 || sdfAt(p.x, p.y) < 10) M.caps.splice(i, 1);
+  }
+  if (!M.demo && state === 'play') {
+    for (const c of M.cars) Sfx.hum(c.seat, Math.hypot(c.vx, c.vy), !isBot(c) && c.st === 'alive' && drive);
+  }
+}
+
+// ============================================================
+// 4. CPU drivers. They pick a target every so often (a car near an edge, a power-up, a coin),
+//    swing round to the inside of it and charge, boost when lined up, and watch the edge ahead.
+//    Easy ones react late, wander off and rarely boost; Hard ones aim well and time their boosts.
+// ============================================================
+function makeBrain() { return { think: 0, kind: 'pt', ref: null, gx: CX, gy: CY, ex: 0, ey: 0, boost: false, stuck: 0, stuckN: 0, wanderT: 0, node: null, lastNode: null, nodeT: 0, navT: 0, direct: true }; }
+const cpuLevel = c => LEVEL[M.demo || c.human ? 'normal' : M.level];
+const NAV = { x: 0, y: 0 };
+function clearLine(ax, ay, bx, by) { // can a car drive straight from a to b without crossing a gap?
+  const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 16);
+  for (let i = 1; i < n; i++) {
+    if (d * (1 - i / n) < 30) break;   // the very end may be near an edge: that's fine
+    const t = i / n;
+    if (sdfAt(ax + (bx - ax) * t, ay + (by - ay) * t) < 4) return false;
+  }
+  return true;
+}
+function navTarget(c, tx, ty, out) { // around the Donut's hole and between the Islands, one waypoint at a time
+  out.x = tx; out.y = ty;
+  const nodes = M.arena.nodes, B = c.brain;
+  if (!nodes) return out;
+  // Decide "straight there, or via a waypoint?" a few times a second, not every frame: a line that just grazes
+  // an edge would otherwise flip the answer each frame and leave the car shuffling on the spot
+  if (B.navT <= 0) { B.direct = clearLine(c.x, c.y, tx, ty); B.navT = 0.3; }
+  if (B.direct) { B.node = null; return out; }
+  let n = B.node;   // keep heading for the same waypoint until it's reached
+  if (n && (B.nodeT <= 0 || Math.hypot(n[0] - c.x, n[1] - c.y) < 26 || sdfAt(n[0], n[1]) < 20)) n = null;
+  if (!n) {
+    let bc = 1e9, near = null, nd = 1e9;
+    for (const m of nodes) {
+      const d = Math.hypot(m[0] - c.x, m[1] - c.y);
+      if (m === B.lastNode || sdfAt(m[0], m[1]) < 20 || d < 26) continue;
+      if (d < nd) { nd = d; near = m; }
+      if (!clearLine(c.x, c.y, m[0], m[1])) continue;
+      const cost = d + Math.hypot(tx - m[0], ty - m[1]) + (clearLine(m[0], m[1], tx, ty) ? 0 : 600);
+      if (cost < bc) { bc = cost; n = m; }
+    }
+    n = n || near;   // nothing in a clear line: the nearest waypoint (along the bridge it's on)
+    if (B.node && B.node !== n) B.lastNode = B.node;
+    B.node = n; B.nodeT = 1.5;
+  }
+  if (n) { out.x = n[0]; out.y = n[1]; } else M.arena.safe(c.x, c.y, out);
+  return out;
+}
+function cpuThink(c) {
+  const B = c.brain, L = cpuLevel(c), S = STYLE[c.style] || STYLE.Shubu, A = M.arena;
+  B.think = L.react * rand(0.8, 1.3);
+  B.ex = rand(-1, 1) * L.err; B.ey = rand(-1, 1) * L.err;
+  if (B.wanderT > 0) return;
+  let best = null, kind = 'pt', bs = -1e9;
+  for (const o of M.cars) {
+    if (o === c || o.st !== 'alive' || o.ghost > 0) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y), so = sdfAt(o.x, o.y);
+    let sc = S.aggro - d / 360 + (1 - clamp(so / 140, 0, 1)) * 0.8;
+    if (S.guard) sc -= Math.max(0, Math.hypot(o.x - CX, o.y - CY) - 120) / 200;
+    if (o.bubble > 0) sc -= 0.9;
+    if (o.big > 0 && c.big <= 0) sc -= 0.35;
+    if (M.mode.id === 'coin') sc += Math.min(o.coins, 10) * 0.05 - 0.3;
+    if (B.ref === o) sc += 0.3;
+    sc += rand(-0.25, 0.25);
+    if (sc > bs) { bs = sc; best = o; kind = 'car'; }
+  }
+  for (const p of M.caps) {
+    if (p.dead) continue;
+    const d = Math.hypot(p.x - c.x, p.y - c.y), sc = 0.5 * S.power + 0.25 - d / 420 + (B.ref === p ? 0.3 : 0);
+    if (sc > bs) { bs = sc; best = p; kind = 'cap'; }
+  }
+  if (M.mode.id === 'coin') {
+    let nk = null, nd = 1e9;
+    for (const k of M.coins) { if (k.dead || k.st === 'fly') continue; const d = Math.hypot(k.x - c.x, k.y - c.y); if (d < nd) { nd = d; nk = k; } }
+    if (nk) { const sc = 1.05 + (S.power - 1) * 0.12 - nd / 300; if (sc > bs) { bs = sc; best = nk; kind = 'coin'; } }
+  }
+  if (S.guard && kind === 'car' && Math.hypot(best.x - CX, best.y - CY) > 190 && Math.random() < 0.7) { // Comet patrols the middle
+    const a = M.clock * 1.4 + c.seat;
+    A.safe(CX, CY, GR2); floorPoint(GR2.x + Math.cos(a) * 60, GR2.y + Math.sin(a) * 60, 40, GR2);
+    best = null; kind = 'pt'; B.gx = GR2.x; B.gy = GR2.y;
+  }
+  if (Math.random() < L.wander) { randomFloor(60, GR2); best = null; kind = 'pt'; B.gx = GR2.x; B.gy = GR2.y; B.wanderT = rand(0.7, 1.5); }
+  if (!best && kind !== 'pt') kind = 'pt';
+  B.kind = kind; B.ref = best;
+  if (kind === 'car') {
+    const d = Math.hypot(best.x - c.x, best.y - c.y), so = sdfAt(best.x, best.y);
+    B.boost = d < 190 && (so < 120 || (S.boost > 1.5 && d < 140)) && Math.random() < L.boost * S.boost;
+  } else B.boost = kind === 'cap' && Math.random() < L.boost * 0.3 * S.boost;
+  if (kind === 'pt' && !B.wanderT && !S.guard) { A.safe(c.x, c.y, GR2); B.gx = GR2.x; B.gy = GR2.y; }
+}
+function boostSafe(c, dx, dy) { // would a boost this way that hits nothing stay on the floor?
+  const reach = M.arena.ice ? 330 : 190, l = Math.hypot(dx, dy) || 1;
+  for (let k = 20; k <= reach; k += 20) if (sdfAt(c.x + dx / l * k, c.y + dy / l * k) < 10) return false;
+  return true;
+}
+function cpuDrive(c, dt) {
+  const B = c.brain, L = cpuLevel(c), A = M.arena;
+  if ((B.think -= dt) <= 0) cpuThink(c);
+  if (B.wanderT > 0) B.wanderT -= dt;
+  if (B.nodeT > 0) B.nodeT -= dt;
+  if (B.navT > 0) B.navT -= dt;
+  let tx = B.gx, ty = B.gy, charge = false;
+  const o = B.ref;
+  if (B.kind === 'car') {
+    if (!o || o.st !== 'alive' || o.ghost > 0) { B.think = 0; B.kind = 'pt'; A.safe(c.x, c.y, GR2); tx = GR2.x; ty = GR2.y; }
+    else {
+      grad(o.x, o.y, GR);   // the way from the target back into the arena: push it the other way
+      const dx = c.x - o.x, dy = c.y - o.y, d = Math.hypot(dx, dy) || 1, inner = (dx * GR.x + dy * GR.y) / d;
+      if (inner > 0.3 || d < o.r + c.r + 26) { // lined up on the inside of it: charge at where it will be
+        tx = o.x + o.vx * L.lead + B.ex * 0.4; ty = o.y + o.vy * L.lead + B.ey * 0.4; charge = true;
+      } else { // swing round to its inside first, passing beside it rather than through it
+        const back = o.r + c.r + 36;
+        tx = o.x + GR.x * back + B.ex; ty = o.y + GR.y * back + B.ey;
+        const side = (dx * GR.y - dy * GR.x) > 0 ? 1 : -1;
+        tx += GR.y * side * 30; ty -= GR.x * side * 30;
+      }
+    }
+  } else if (B.kind === 'cap' || B.kind === 'coin') {
+    if (!o || o.dead) { B.think = 0; } else { tx = o.x; ty = o.y; }
+  }
+  navTarget(c, tx, ty, NAV);
+  let dx = NAV.x - c.x, dy = NAV.y - c.y, l = Math.hypot(dx, dy);
+  if (l < 8) { dx = 0; dy = 0; } else { dx /= l; dy /= l; }
+  // Watch the edge: look ahead along the way it's moving, and steer back in (and brake) when it gets close
+  const look = L.look * (A.ice ? 2.4 : 1), m = L.margin * (A.ice ? 1.5 : A.margin || 1);   // the middle of a bridge counts as safe
+  const s0 = sdfAt(c.x, c.y), s1 = sdfAt(c.x + c.vx * look, c.y + c.vy * look);
+  const danger = clamp((m - Math.min(s0, s1)) / m, 0, 1.5);
+  if (danger > 0) {
+    grad(c.x, c.y, GR);
+    const w = danger * L.care, sp = Math.max(120, Math.hypot(c.vx, c.vy));   // slow cars barely need to brake
+    dx = dx * Math.max(0, 1 - w) + (GR.x * 1.4 - (c.vx / sp) * 0.6) * w * 1.6;
+    dy = dy * Math.max(0, 1 - w) + (GR.y * 1.4 - (c.vy / sp) * 0.6) * w * 1.6;
+    const k = Math.hypot(dx, dy) || 1; dx /= k; dy /= k;
+  }
+  const spd = L.speed * (B.kind === 'pt' && l < 40 ? l / 40 : 1);
+  c.ix = dx * spd; c.iy = dy * spd;
+  // Boost when lined up with the target. A boost that misses glides a long way (very far on ice), so when
+  // missing would mean flying off the edge, only boost when the hit is close and certain.
+  if (B.boost && c.cd <= 0 && o && !o.dead && danger < 0.3 && (charge || B.kind === 'cap')) {
+    const tdx = o.x - c.x, tdy = o.y - c.y, td = Math.hypot(tdx, tdy) || 1, aim = (tdx * dx + tdy * dy) / td;
+    if (boostSafe(c, dx, dy) ? aim > 0.9 && td < 200 : aim > 0.97 && td < (A.ice ? 60 : 75) && B.kind === 'car') { doBoost(c); B.boost = false; }
+  }
+  // Barely moving while trying to go somewhere (two cars pushing nose to nose): boost through, or back off and go round
+  if (Math.hypot(c.vx, c.vy) < 25 && (l > 40 || Math.hypot(c.ix, c.iy) > 0.5)) {
+    if ((B.stuck += dt) > 1) {
+      B.stuck = 0;
+      B.node = null;
+      if (c.cd <= 0 && Math.random() < 0.3 + L.boost * 0.5 && boostSafe(c, c.ix, c.iy)) doBoost(c);
+      else {
+        if (++B.stuckN > 1) randomFloor(60, GR2); else floorPoint(c.x - c.ix * 90 + rand(-40, 40), c.y - c.iy * 90 + rand(-40, 40), 40, GR2);
+        B.kind = 'pt'; B.ref = null; B.gx = GR2.x; B.gy = GR2.y; B.wanderT = 1;
+      }
+    }
+  } else { B.stuck = 0; if (Math.hypot(c.vx, c.vy) > 80) B.stuckN = 0; }
+}
+
+// ============================================================
+// Effects: sparks, confetti, rings and words that float up (pooled: nothing new is made while playing)
+// ============================================================
+const parts = new Pool(LOW_RES ? 160 : 320, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3, g: 0, conf: false }));
+const rings = new Pool(16, () => ({ x: 0, y: 0, t: 0, max: 1, r0: 0, r1: 0, color: '#fff' }));
+const floaters = new Pool(14, () => ({ x: 0, y: 0, t: 0, text: '', color: '#fff', size: 16 }));
+function sparks(x, y, n, cols, speed = 260) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(0, TAU), s = rand(0.3, 1) * speed;
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.2, 0.5), max: 0.5, color: cols[i % cols.length], size: rand(2, 3.5), g: 0, conf: false });
+  }
+}
+function confettiAt(x, y, cols, n) {
+  for (let i = 0; i < (LOW_RES ? n >> 1 : n); i++) {
+    const p = parts.get(); if (!p) return;
+    const a = rand(-Math.PI, 0), s = rand(90, 330);
+    Object.assign(p, { x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: rand(0.9, 1.6), max: 1.6, color: cols[i % cols.length], size: rand(3, 6), g: 340, conf: true });
+  }
+}
+function ring(x, y, color, r0, r1, max) { const o = rings.get(); if (o) Object.assign(o, { x, y, color, r0, r1, max, t: 0 }); }
+function floater(text, x, y, color, size = 16) { // kept over the arena, clear of the score chips at the sides
+  if (M.demo) return;
+  const o = floaters.get();
+  if (o) Object.assign(o, { text, x: clamp(x, 262, W - 262), y: clamp(y, 36, H - 20), color, size, t: 0 });
+}
+function clearFx() { parts.clear(); rings.clear(); floaters.clear(); }
+function updateFx(dt) {
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    const k = 1 - dt * (p.conf ? 1.6 : 2.4); p.vx *= k; p.vy *= k;
+  }
+  for (const r of rings.items) if (r.active && (r.t += dt) >= r.max) r.active = false;
+  for (const f of floaters.items) if (f.active && (f.t += dt) >= 1.1) f.active = false;
+}
+
+// ============================================================
+// Menus
+// ============================================================
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Bonks, whooshes and cheers on or off.' }; }
+function titleItems() {
+  const m = MODES[setup.mode];
+  return [
+    { id: 'play', label: 'Play', hint: 'Up to 4 players on one screen. CPU drivers fill the empty seats.' },
+    { id: 'quick', label: 'Quick match vs CPUs', hint: `Straight in: you and 3 CPU drivers. ${m.name}, ${arenaLabel(setup.arena)}.` },
+    { id: 'howto', label: 'How to Play', hint: 'Controls for every player, and the rules.' },
+    soundItem(),
+    { id: 'games', label: 'All Games', hint: 'Back to Giggaboo.' },
+  ];
+}
+const cyc = (list, v, d) => list[(list.indexOf(v) + d + list.length) % list.length];
+function setupItems() {
+  const m = MODES[setup.mode], cpus = 4 - humanCount(), A = setup.arena;
+  const ppl = humanCount() === 1 ? 'You' : `${humanCount()} players`;
+  return [
+    { id: 'start', label: 'Start!', hint: `${m.name} on ${arenaLabel(A)}: ${ppl}${cpus ? ` and ${plural(cpus, 'CPU driver')}` : ''}.` },
+    { id: 'mode', label: 'Mode', value: m.name, cycle: d => { setup.mode = (setup.mode + d + MODES.length) % MODES.length; saveProg(); }, hint: m.hint },
+    { id: 'arena', label: 'Arena', value: arenaLabel(A), cycle: d => { setup.arena = cyc(ARENA_PICKS, A, d); saveProg(); },
+      hint: A === 'random' ? 'A surprise arena every match (every round in Last One Rolling).' : arenaById(A).hint },
+    { id: 'len', label: m.lenLabel, value: lenText(m, setup.len[m.id]), cycle: d => { setup.len[m.id] = cyc(m.lens, setup.len[m.id], d); saveProg(); },
+      hint: m.id === 'lor' ? `The first car to win ${setup.len.lor} rounds wins the match.` : `A ${lenText(m, setup.len[m.id])} match. A tie at the end plays 20 more seconds.` },
+    { id: 'level', label: 'CPU drivers', value: LEVEL[setup.level].label, cycle: d => { setup.level = cyc(LEVELS, setup.level, d); saveProg(); },
+      hint: cpus ? LEVEL[setup.level].hint : 'All four seats are players: no CPU drivers this time.' },
+    { id: 'power', label: 'Power-ups', value: setup.power ? 'On' : 'Off', cycle: () => { setup.power = !setup.power; saveProg(); },
+      hint: setup.power ? 'Big, Zoom and Bubble capsules pop up now and then.' : 'No power-ups: just bumping.' },
+    { id: 'back', label: 'Back', hint: 'Back to "Who\'s playing?".' },
+  ];
+}
+function lenText(m, v) { return m.id === 'lor' ? `First to ${v}` : v === 60 ? '1 minute' : v % 60 ? `${v} seconds` : `${v / 60} minutes`; }
+function pauseItems() {
+  return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: 'Restart match' }, { id: 'setup', label: 'Quit to setup' }, soundItem(), { id: 'games', label: 'All Games' }];
+}
+function resultItems() { return [{ id: 'again', label: 'Rematch' }, { id: 'setup', label: 'Change setup' }, { id: 'menu', label: 'Main menu' }]; }
+function lostItems() {
+  const items = [{ id: 'cpu', label: 'Let a CPU drive' }];
+  if (usingTouch() && !seatOfTouch()) items.push({ id: 'touch', label: 'Drive it with touch' });
+  items.push({ id: 'quit', label: 'Quit to setup' });
+  return items;
+}
+// Moves the menu cursor and returns the id of the item chosen this frame (or null)
+function menuInput(items) {
+  const I = Input, p = I.ptr, n = items.length;
+  if (menuSel >= n || menuSel < 0) menuSel = 0;
+  if (I.up) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.down) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if ((p.moved && I.device === 'mouse') || p.clicked) {
+    for (let i = 0; i < n; i++) if (menuRects[i] && inRect(p, menuRects[i]) && menuSel !== i) { menuSel = i; if (!p.clicked) Sfx.tick(); }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clicked = p.clicked && r && inRect(p, r);
+  if (clicked) I.selectBy = { kind: I.device === 'touch' ? 'touch' : 'mouse' };
+  if (it.cycle) {
+    const d = (I.right ? 1 : 0) - (I.left ? 1 : 0) || (I.select || clicked ? 1 : 0);
+    if (d) { it.cycle(d); Sfx.tick(); }
+    return null;
+  }
+  if (I.select || clicked) { Sfx.select(); return it.id; }
+  return null;
+}
+function toTitle(sel) {
+  clearFx();
+  startDemo(); setState('title');
+  if (sel) menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel));
+}
+function openJoin(by) {
+  resetSeats();
+  setState('join'); joinGo = 0;
+  if (by && by.kind !== 'mouse') joinSeat(by);
+}
+function toJoin() { if (!M.demo) startDemo(); for (const s of seats) s.ready = false; joinGo = 0; setState('join'); }
+function toSetup() { if (!M.demo) startDemo(); for (const s of seats) { s.ready = false; s.bot = false; s.lost = false; } assignCpuNames(); fixColors(); joinGo = 0; setState('setup'); }
+function quickMatch(by) {
+  resetSeats();
+  joinSeat(by && by.kind !== 'mouse' ? by : { kind: 'kb', set: 'wasd' });
+  startMatch();
+}
+function pauseGame() { if (state !== 'play') return; setState('paused'); Sfx.blip(); }
+function resumeGame() { setState(lostQueue.length ? 'lost' : 'play'); M.resumeT = 0.8; Sfx.blip(); }
+
+// ============================================================
+// Main update
+// ============================================================
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  for (let i = 0; i < 4; i++) if (joinPop[i] > 0) joinPop[i] = Math.max(0, joinPop[i] - dt * 3);
+  if (Input.mute) toggleSound();
+  const playing = state === 'play';
+  if (state !== 'paused' && state !== 'lost') updateFx(dt);
+  switch (state) {
+    case 'title': {
+      stepMatch(dt);
+      const id = menuInput(titleItems());
+      if (id === 'play') openJoin(Input.selectBy);
+      else if (id === 'quick') quickMatch(Input.selectBy);
+      else if (id === 'howto') setState('howto');
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      stepMatch(dt);
+      if (Input.back || Input.select || Input.ptr.clicked) { toTitleKeep('howto'); Sfx.blip(); }
+      break;
+    case 'join':
+      stepMatch(dt);
+      updateJoin(dt);
+      break;
+    case 'setup': {
+      stepMatch(dt);
+      if (Input.back) { toJoin(); Sfx.blip(); break; }
+      const id = menuInput(setupItems());
+      if (id === 'start') startMatch();
+      else if (id === 'back') toJoin();
+      break;
+    }
+    case 'play': {
+      checkPads();
+      if (state !== 'play') break;
+      let p = Input.pause;
+      for (const t of Input.taps) {
+        if (inRect(t, hitOf(HUD_PAUSE))) p = true;
+        else if (inRect(t, hitOf(HUD_SOUND))) toggleSound();
+      }
+      if (p) { pauseGame(); break; }
+      for (const st of Input.padState.values()) { // a free controller's A takes back a player's car that a CPU is driving
+        if (!st.hit[0] || padDriving(st.index)) continue;
+        const s = seats.find(t => t.human && t.bot);
+        if (!s) break;
+        s.bot = false; s.dev = { kind: 'pad', index: st.index };
+        showToast(`Controller ${st.index + 1} drives ${seatName(s.i)}'s car`); Sfx.join();
+      }
+      stepMatch(dt * timeScale);
+      break;
+    }
+    case 'paused': {
+      let back = false;
+      for (const t of Input.taps) { if (inRect(t, hitOf(HUD_SOUND))) toggleSound(); else if (inRect(t, hitOf(HUD_PAUSE))) back = true; }
+      if (back) { resumeGame(); break; }
+      if (Input.pause || Input.back) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') startMatch();
+      else if (id === 'setup') toSetup();
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'lost': updateLost(); break;
+    case 'result': {
+      stepMatch(dt);
+      M.confT = (M.confT || 0) + dt;
+      if (M.result && M.result.winners.length && M.confT < 2.4 && Math.random() < dt * 5) {
+        const w = M.result.winners[(Math.random() * M.result.winners.length) | 0];
+        confettiAt(rand(200, 760), rand(40, 120), [w.col, '#ffffff', CFG.color.gold], 24);
+      }
+      if (stateT > 0.8) {
+        const id = menuInput(resultItems());
+        if (id === 'again') startMatch();
+        else if (id === 'setup') toSetup();
+        else if (id === 'menu' || Input.back) { Input.back && Sfx.blip(); toTitle('play'); }
+      }
+      break;
+    }
+  }
+  if (playing && state !== 'play') for (let i = 0; i < 4; i++) Sfx.hum(i, 0, false);
+}
+function toTitleKeep(sel) { setState('title'); menuSel = Math.max(0, titleItems().findIndex(i => i.id === sel)); }
+
+// "Who's playing?": every controller, both halves of the keyboard and one touch player can join
+function joinRects(i) {
+  const x = 25 + i * 232, y = 104, w = 214, cx = x + w / 2;
+  return {
+    card: { x, y, w, h: 304 }, cx, y,
+    left: { x: cx - 102, y: y + 86, w: 56, h: 64 }, right: { x: cx + 46, y: y + 86, w: 56, h: 64 },
+    btn: { x: cx - 80, y: y + 236, w: 160, h: 56 }, leave: { x: x + w - 58, y: y + 2, w: 56, h: 56 },
+  };
+}
+const JOIN_BACK = { x: 25, y: 474, w: 150, h: 56 }, JOIN_NEXT = { x: W - 175, y: 474, w: 150, h: 56 };
+function kbJoin(set) { // Space joins (then readies) the W A S D player, Enter the arrow-keys player
+  const s = seatOfKb(set);
+  if (s) { if (!s.ready) { s.ready = true; Sfx.ready(); } return; }
+  joinSeat({ kind: 'kb', set });
+}
+function updateJoin(dt) {
+  const I = Input;
+  for (const st of I.padState.values()) {
+    const s = seatOfPad(st.index);
+    if (st.hit[0]) { if (!s) joinSeat({ kind: 'pad', index: st.index }); else if (!s.ready) { s.ready = true; Sfx.ready(); } }
+    if (st.hit[1]) { if (s) leaveSeat(s); else if (!humanCount()) { toTitle('play'); return; } }
+    if (st.hit[9]) {
+      if (!s && !humanCount()) joinSeat({ kind: 'pad', index: st.index });
+      if (humanCount()) { toSetup(); Sfx.select(); return; }
+    }
+    if (s && (st.step === 3 || st.step === 4)) changeColor(s, st.step === 3 ? -1 : 1);
+  }
+  const P = I.pressed, N = I.navKeys;
+  if (P.has('Escape') || P.has('Backspace')) { toTitle('play'); Sfx.blip(); return; }
+  if (P.has('Space')) kbJoin('wasd');
+  if (P.has('Enter') || P.has('NumpadEnter')) kbJoin('arrows');
+  const both = kbSeats() === 1, ws = seatOfKb('wasd'), ar = seatOfKb('arrows'), one = ws || ar;
+  const kbColor = (s, l, r) => { if (s && N.has(l)) changeColor(s, -1); if (s && N.has(r)) changeColor(s, 1); };
+  if (both) { kbColor(one, 'KeyA', 'KeyD'); kbColor(one, 'ArrowLeft', 'ArrowRight'); }
+  else { kbColor(ws, 'KeyA', 'KeyD'); kbColor(ar, 'ArrowLeft', 'ArrowRight'); }
+  if (I.ptr.clicked) {
+    const p = I.ptr;
+    for (let i = 0; i < 4; i++) {
+      const s = seats[i], R = joinRects(i);
+      if (s.human) {
+        if (inRect(p, R.left)) { changeColor(s, -1); return; }
+        if (inRect(p, R.right)) { changeColor(s, 1); return; }
+        if (inRect(p, R.leave)) { leaveSeat(s); return; }
+        if (!s.ready && inRect(p, R.btn) && s.dev.kind === 'touch') { s.ready = true; Sfx.ready(); return; }
+      } else if (inRect(p, R.card)) {
+        if (usingTouch()) { if (!seatOfTouch()) joinSeat({ kind: 'touch' }, i); else showToast('One touch player per screen: the others can use controllers or the keyboard', 3); }
+        else showToast('Join with a controller (A) or the keyboard (Space or Enter)', 3);
+        return;
+      }
+    }
+    if (inRect(p, hitOf(JOIN_BACK))) { toTitle('play'); Sfx.blip(); return; }
+    if (inRect(p, hitOf(JOIN_NEXT))) { if (humanCount()) { toSetup(); Sfx.select(); } else showToast('Join first: tap a seat, press A, Space or Enter', 3); return; }
+  }
+  if (humanCount() && seats.every(s => !s.human || s.ready)) { if ((joinGo += dt) > 0.6) toSetup(); } else joinGo = 0;
+}
+
+// A controller went away mid-match: reconnect it, take the seat with A on another controller, or let a CPU drive
+function updateLost() {
+  const c = lostQueue[0];
+  if (!c) { setState('play'); return; }
+  for (const st of Input.padState.values()) {
+    if (!st.hit[0] || padDriving(st.index)) continue;
+    c.s.dev = { kind: 'pad', index: st.index }; c.s.lost = false; c.s.bot = false;
+    lostQueue.shift();
+    showToast(`Controller ${st.index + 1} drives ${c.name}'s car`);
+    Sfx.join();
+    if (!lostQueue.length) { setState('play'); M.resumeT = 0.8; }
+    return;
+  }
+  const id = menuInput(lostItems());
+  if (id === 'cpu' || id === 'touch') {
+    if (id === 'cpu') { c.s.bot = true; c.brain = makeBrain(); showToast(`A CPU drives ${c.name}'s car`); }
+    else { c.s.dev = { kind: 'touch' }; showToast(`${c.name}'s car: touch drives it`); }
+    c.s.lost = false;
+    lostQueue.shift();
+    if (!lostQueue.length) { setState('play'); M.resumeT = 0.8; }
+  } else if (id === 'quit') {
+    for (const l of lostQueue) leaveSeat(l.s);
+    lostQueue.length = 0;
+    if (humanCount()) toSetup(); else toJoin();
+  }
+}
+
+// ============================================================
+// Drawing helpers
+// ============================================================
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) { // a neon line: a wide faint stroke under a thin bright one (much cheaper than shadowBlur)
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color, halo = 10) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = halo; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function outlineText(s, x, y, font, color, w = 4) { // a dark edge so it reads over the arena
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(4,5,16,0.85)'; ctx.lineWidth = w; ctx.strokeText(s, x, y);
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,12,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); }
+function card(x, y, w, h, color = CFG.color.title, fill = 'rgba(7,9,26,0.94)') {
+  rrPath(x, y, w, h, 22);
+  ctx.fillStyle = fill; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.65; glowStroke(color, 1.3); ctx.globalAlpha = a;
+}
+function fitText(s, max, font) { // shorten a name to fit
+  ctx.font = font;
+  if (ctx.measureText(s).width <= max) return s;
+  while (s.length > 1 && ctx.measureText(s + '…').width > max) s = s.slice(0, -1);
+  return s + '…';
+}
+function drawButton(r, icon) { // the round-cornered pause and sound buttons, top right
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, hitOf(r));
+  rrPath(r.x + 4, r.y + 4, r.w - 8, r.h - 8, 12);
+  ctx.fillStyle = hover ? 'rgba(164,107,255,0.18)' : 'rgba(20,24,52,0.7)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.55; glowStroke(CFG.color.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = CFG.color.text; ctx.strokeStyle = CFG.color.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath(); // speaker
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function drawPill(r, label, on, color = CFG.color.title) { // a big tappable button (join screen)
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, r);
+  rrPath(r.x, r.y + 4, r.w, r.h - 8, (r.h - 8) / 2);
+  ctx.fillStyle = on || hover ? hexA(color, 0.2) : 'rgba(18,22,50,0.8)'; ctx.fill();
+  ctx.globalAlpha = on || hover ? 1 : 0.6; glowStroke(color, 1.4); ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(label, r.x + r.w / 2, r.y + r.h / 2 + 1, `800 ${fs(17)}px ${SANS}`, CFG.color.text);
+}
+// Small icons: coin, crown, trophy and the power-ups
+function drawCoin(x, y, r, spin = 0) {
+  const w = Math.max(0.25, Math.abs(Math.cos(spin)));
+  ctx.fillStyle = CFG.color.coin;
+  ctx.beginPath(); ctx.ellipse(x, y, r * w, r, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.ellipse(x, y, r * w * 0.62, r * 0.62, 0, 0, TAU); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x - r * w * 0.45, y - r * 0.55, Math.max(1, r * w * 0.25), r * 0.5);
+}
+function drawCrown(x, y, s) {
+  ctx.fillStyle = CFG.color.gold;
+  ctx.beginPath();
+  ctx.moveTo(x - 8 * s, y + 4 * s); ctx.lineTo(x - 9 * s, y - 5 * s); ctx.lineTo(x - 4 * s, y - 1 * s); ctx.lineTo(x, y - 7 * s);
+  ctx.lineTo(x + 4 * s, y - 1 * s); ctx.lineTo(x + 9 * s, y - 5 * s); ctx.lineTo(x + 8 * s, y + 4 * s); ctx.closePath(); ctx.fill();
+}
+function drawTrophy(x, y, s) {
+  const G = CFG.color.gold;
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.strokeStyle = G; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(-16, -10, 8, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+  ctx.beginPath(); ctx.arc(16, -10, 8, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+  ctx.fillStyle = G;
+  ctx.beginPath(); ctx.moveTo(-16, -20); ctx.lineTo(16, -20); ctx.quadraticCurveTo(15, 6, 0, 9); ctx.quadraticCurveTo(-15, 6, -16, -20); ctx.fill();
+  ctx.fillRect(-3, 8, 6, 9); rrPath(-12, 16, 24, 7, 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(-10, -16, 3, 14);
+  ctx.restore();
+}
+function drawPowerIcon(type, x, y, s) {
+  const P = POWERS[type];
+  ctx.strokeStyle = P.color; ctx.fillStyle = P.color; ctx.lineWidth = 2 * s; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (type === 'big') { // a small circle growing into a big one
+    ctx.beginPath(); ctx.arc(x, y, 3 * s, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 7 * s, 0, TAU); ctx.stroke();
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 8.5 * s, y + Math.sin(a) * 8.5 * s); ctx.lineTo(x + Math.cos(a) * 11 * s, y + Math.sin(a) * 11 * s); ctx.stroke(); }
+  } else if (type === 'zoom') { // a lightning bolt
+    ctx.beginPath(); ctx.moveTo(x + 2 * s, y - 9 * s); ctx.lineTo(x - 4 * s, y + 1 * s); ctx.lineTo(x + 1 * s, y + 1 * s);
+    ctx.lineTo(x - 2 * s, y + 9 * s); ctx.lineTo(x + 5 * s, y - 2 * s); ctx.lineTo(x, y - 2 * s); ctx.closePath(); ctx.fill();
+  } else { // a bubble
+    ctx.beginPath(); ctx.arc(x, y, 8 * s, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 5 * s, -2.6, -1.6); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
+// ============================================================
+// Drawing the arena and the cars
+// ============================================================
+function drawArena() {
+  const A = M.arena, L = arenaArt(A);
+  ctx.drawImage(L.c, 0, 0, W, H);
+  if (M.inset > 0.5) { // the floor that's gone goes dark, and the new edge glows
+    const k = M.inset, warn = M.mode.id === 'lor' ? '#ff7a8a' : CFG.color.warn;
+    ctx.globalAlpha = 0.86; ctx.fillStyle = '#04050f'; ctx.beginPath(); A.path(ctx, 0); ctx.fill();
+    ctx.globalAlpha = 0.25 + 0.15 * Math.sin(time * 6); ctx.fillStyle = warn; ctx.beginPath(); A.path(ctx, k - 7); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = warn; ctx.beginPath(); A.path(ctx, k - 2); ctx.fill();
+    ctx.save(); ctx.beginPath(); A.path(ctx, k + 0.5); ctx.clip(); ctx.drawImage(L.c, 0, 0, W, H); ctx.restore();
+  }
+  if (A.railSpan) { // pinball rails and bumpers
+    const span = A.railSpan(M.inset);
+    if (span > 0) for (const side of [-1, 1]) {
+      const x = CX + side * A.HW;
+      ctx.beginPath(); ctx.moveTo(x, CY - span); ctx.lineTo(x, CY + span);
+      ctx.lineCap = 'round'; glowStroke('#ffe0a8', 5); ctx.lineCap = 'butt';
+    }
+    A.bumpers.forEach((b, i) => {
+      const g = M.bumperGlow[i], r = A.bumperR * (1 + g * 0.15);
+      circle(b[0], b[1], r + 8); ctx.fillStyle = hexA(A.color, 0.1 + g * 0.3); ctx.fill();
+      circle(b[0], b[1], r); ctx.fillStyle = g > 0.05 ? hexA('#ffffff', 0.3 + g * 0.5) : '#2a1c3c'; ctx.fill();
+      glowStroke(A.color, 3);
+      circle(b[0], b[1], r * 0.45); ctx.fillStyle = hexA(A.color, 0.5 + g * 0.5); ctx.fill();
+    });
+  }
+  if (A.bar) { // the spinner's bar
+    const ux = Math.cos(M.spin) * A.bar, uy = Math.sin(M.spin) * A.bar;
+    ctx.beginPath(); pathCapsule(ctx, CX - ux, CY - uy, CX + ux, CY + uy, A.barW);
+    ctx.fillStyle = '#251a48'; ctx.fill(); glowStroke(A.color, 2.5);
+    ctx.beginPath(); ctx.moveTo(CX - ux * 0.92, CY - uy * 0.92); ctx.lineTo(CX + ux * 0.92, CY + uy * 0.92);
+    ctx.strokeStyle = hexA('#ffffff', 0.35); ctx.lineWidth = 2; ctx.stroke();
+    circle(CX, CY, 18); ctx.fillStyle = '#1a1236'; ctx.fill(); glowStroke(A.color, 2);
+    circle(CX, CY, 6); ctx.fillStyle = A.color; ctx.fill();
+  }
+}
+function drawPickups() {
+  for (const k of M.coins) {
+    const pop = k.st === 'pop' ? easeOut(Math.min(1, k.t / 0.3)) : 1;
+    ctx.globalAlpha = 0.35; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(k.x + 2, k.y + 4, 8 * pop, 4 * pop, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.18; circle(k.x, k.y - k.z, 15 * pop); ctx.fillStyle = CFG.color.coin; ctx.fill();
+    ctx.globalAlpha = 1;
+    drawCoin(k.x, k.y - k.z - 2 * Math.sin(time * 4 + k.spin), 9 * pop, k.spin);
+  }
+  for (const p of M.caps) { // power-up capsules: a glowing pill with the power's icon
+    const P = POWERS[p.type], pop = easeOut(Math.min(1, p.age / 0.4)), fade = p.age > 10.5 ? 0.4 + 0.6 * Math.abs(Math.sin(time * 10)) : 1;
+    const bob = Math.sin(time * 3 + p.x) * 3;
+    ctx.globalAlpha = 0.3 * fade; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(p.x + 2, p.y + 10, 16 * pop, 5 * pop, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = fade;
+    ctx.save(); ctx.translate(p.x, p.y - 4 + bob); ctx.scale(pop, pop); ctx.rotate(Math.sin(time * 1.5 + p.y) * 0.3);
+    circle(0, 0, 24); ctx.fillStyle = hexA(P.color, 0.12); ctx.fill();
+    rrPath(-20, -13, 40, 26, 13); ctx.fillStyle = 'rgba(12,14,36,0.9)'; ctx.fill(); glowStroke(P.color, 2);
+    drawPowerIcon(p.type, 0, 0, 1);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+}
+function drawTrail(c) {
+  const t = c.trail;
+  if (t.length < 4) return;
+  ctx.beginPath(); ctx.moveTo(t[0], t[1]);
+  for (let i = 2; i < t.length; i += 2) ctx.lineTo(t[i], t[i + 1]);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalAlpha = c.boostT > 0 || c.zoom > 0 ? 0.4 : 0.18; ctx.strokeStyle = c.zoom > 0 ? POWERS.zoom.color : c.col; ctx.lineWidth = c.r * 0.9; ctx.stroke();
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+}
+function drawCar(c) {
+  if (c.st === 'gone') return;
+  const base = CFG.carR;
+  let sc = 1, a = 1, spin = 0, x = c.x, y = c.y;
+  if (c.st === 'fall') { const t = clamp(c.t / CFG.fallTime, 0, 1); sc = 1 - 0.82 * t; a = 1 - 0.65 * t; spin = t * 9; y += t * t * 22; }
+  else if (c.st === 'drop') { const t = clamp(c.t / 0.4, 0, 1); sc = 1.9 - 0.9 * easeOut(t); a = 0.3 + 0.7 * t; }
+  if (c.ghost > 0 && c.st === 'alive') a *= 0.5 + 0.2 * Math.sin(time * 16);
+  const r = c.r * sc;
+  if (c.st !== 'fall') { // shadow
+    ctx.globalAlpha = a * 0.4; ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.ellipse(x + 3, y + 6 + (c.st === 'drop' ? (sc - 1) * 30 : 0), r, r * 0.88, 0, 0, TAU); ctx.fill();
+  }
+  if (c.st === 'drop') { circle(c.x, c.y, 26 + (1 - c.t / 0.4) * 20); ctx.globalAlpha = 0.6; glowStroke(c.col, 2); }
+  ctx.globalAlpha = a;
+  const sp = carArt(c.col), S = sp.s * (r / base);
+  ctx.drawImage(sp.c, x - S / 2, y - S / 2, S, S);
+  // the front light shows which way it faces
+  circle(x + c.hx * (r - 2.5), y + c.hy * (r - 2.5), 2.6 * sc); ctx.fillStyle = '#ffffff'; ctx.fill();
+  drawFace(c, x, y, r, spin);
+  if (c.st === 'alive') {
+    if (c.bubble > 0) { // the Bubble shield
+      const pr = r + 8 + Math.sin(time * 5) * 1.5, fl = c.bubble < 2 ? 0.5 + 0.5 * Math.sin(time * 14) : 1;
+      ctx.globalAlpha = a * fl;
+      circle(x, y, pr); ctx.fillStyle = 'rgba(143,233,255,0.12)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(190,245,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, pr - 4, -2.5, -1.7); ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.stroke();
+    }
+    ctx.globalAlpha = a;
+    if (c.edge < c.r * 0.9) { // a nervous little sweat drop near the edge
+      const sx = x + r * 0.75, sy = y - r * 0.8 + Math.sin(time * 8) * 1.5;
+      ctx.fillStyle = '#9fe8ff';
+      ctx.beginPath(); ctx.moveTo(sx, sy - 6); ctx.quadraticCurveTo(sx + 4.5, sy + 1, sx, sy + 3.5); ctx.quadraticCurveTo(sx - 4.5, sy + 1, sx, sy - 6); ctx.fill();
+    }
+    if (c.dizzy > 0) for (let i = 0; i < 3; i++) { // little stars after a big bump
+      const an = time * 6 + i * 2.1, sx = x + Math.cos(an) * r * 0.8, sy = y - r * 0.55 + Math.sin(an) * r * 0.3;
+      ctx.fillStyle = CFG.color.gold; ctx.beginPath();
+      for (let k = 0; k < 8; k++) { const rr2 = k % 2 ? 1.4 : 3.6, t = k * Math.PI / 4; ctx.lineTo(sx + Math.cos(t) * rr2, sy + Math.sin(t) * rr2); }
+      ctx.fill();
+    }
+    const badge = c.big > 0 ? 'big' : c.zoom > 0 ? 'zoom' : null;
+    if (badge) {
+      const bx = x + r * 0.85, by = y - r * 0.85, left = (c.big > 0 ? c.big : c.zoom);
+      ctx.globalAlpha = a * (left < 1.5 ? 0.5 + 0.5 * Math.sin(time * 14) : 1);
+      circle(bx, by, 10); ctx.fillStyle = 'rgba(10,12,30,0.92)'; ctx.fill();
+      drawPowerIcon(badge, bx, by, 0.75);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFace(c, x, y, r, spin) {
+  // A round glass bubble with the driver's eyes; the eyes look at the nearest car, or where it's going
+  const dr = r * 0.56, dx = x + c.hx * r * 0.05, dy = y + c.hy * r * 0.05;
+  circle(dx, dy, dr); ctx.fillStyle = 'rgba(205,228,255,0.18)'; ctx.fill();
+  ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(235,245,255,0.6)'; ctx.stroke();
+  const falling = c.st === 'fall', squint = c.boostT > 0;
+  const er = dr * (falling ? 0.36 : 0.32), sep = dr * 0.44;
+  const cs = Math.cos(spin), sn = Math.sin(spin);
+  let lx = c.lookX, ly = c.lookY;
+  if (c.dizzy > 0) { lx = Math.cos(time * 14); ly = Math.sin(time * 14); }
+  const ox = c.hx * dr * 0.12, oy = c.hy * dr * 0.12 + dr * 0.04;
+  for (let s = -1; s <= 1; s += 2) {
+    const ex = dx + ox + cs * sep * s, ey = dy + oy + sn * sep * s;
+    ctx.fillStyle = '#ffffff'; ctx.beginPath();
+    if (squint) ctx.ellipse(ex, ey, er, er * 0.55, spin, 0, TAU); else ctx.arc(ex, ey, er, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#141833'; ctx.beginPath();
+    ctx.arc(ex + lx * er * 0.4, ey + ly * er * (squint ? 0.2 : 0.4), er * (falling ? 0.32 : 0.56), 0, TAU); ctx.fill();
+  }
+  if (falling) { circle(dx - sn * dr * 0.05, dy + cs * dr * 0.45, dr * 0.17); ctx.fillStyle = '#141833'; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(dx, dy, dr * 0.74, -2.6, -1.8); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.4; ctx.stroke();
+}
+function drawCarExtras(c) { // name tags, boost rings and "this one's you" markers, over every car
+  if ((c.st !== 'alive' && c.st !== 'drop') || M.demo) return;
+  const human = !isBot(c);
+  if (human && c.st === 'alive') { // the boost ring fills up again after each boost
+    const R = c.r + 6;
+    if (c.cd > 0) {
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath(); ctx.arc(c.x, c.y, R, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - c.cd / c.cdMax));
+      ctx.strokeStyle = hexA(c.col, 0.8); ctx.stroke();
+    } else if (c.ready > 0) {
+      ctx.globalAlpha = c.ready / 0.35; circle(c.x, c.y, R + (0.35 - c.ready) * 22); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+  const intro = M.phase === 'count' || (M.phase === 'live' && M.t < 2.5 && M.round === 1);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (human && intro && !M.demo) { // a bouncing marker over each player's car at the start
+    const by = c.y - c.r - 40 - Math.abs(Math.sin(time * 5)) * 6;
+    outlineText(c.name, c.x, by - 14, `800 ${fs(16)}px ${SANS}`, c.col, 5);
+    ctx.fillStyle = c.col; ctx.beginPath(); ctx.moveTo(c.x - 8, by); ctx.lineTo(c.x + 8, by); ctx.lineTo(c.x, by + 10); ctx.closePath(); ctx.fill();
+  } else {
+    const name = c.name.length > 10 ? c.name.slice(0, 9) + '…' : c.name;
+    ctx.globalAlpha = human ? 0.95 : 0.7;
+    outlineText(name, c.x, c.y - c.r - 13, `${human ? 800 : 600} ${fs(human ? 13 : 12)}px ${SANS}`, human ? c.col : '#c3cbec', 3.5);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawCheers() { // Last One Rolling: players who are out steer a sparkly spot to pop confetti
+  if (M.mode.id !== 'lor' || M.demo) return;
+  for (const c of M.cars) {
+    if (isBot(c) || !c.out || c.st !== 'gone') continue;
+    const x = c.cheerX, y = c.cheerY, p = 1 + Math.sin(time * 6) * 0.12;
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = c.col; ctx.beginPath();
+    for (let k = 0; k < 10; k++) { const rr2 = (k % 2 ? 6 : 14) * p, t = k * Math.PI / 5 - Math.PI / 2; ctx.lineTo(x + Math.cos(t) * rr2, y + Math.sin(t) * rr2); }
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    outlineText(`${c.name}: cheer!`, x, y + 24, `700 ${fs(12)}px ${SANS}`, c.col, 3.5);
+  }
+}
+function drawFx() {
+  for (const r of rings.items) {
+    if (!r.active) continue;
+    const t = r.t / r.max;
+    ctx.globalAlpha = (1 - t) * 0.8; circle(r.x, r.y, lerp(r.r0, r.r1, easeOut(t))); ctx.strokeStyle = r.color; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+  for (const p of parts.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 2);
+    ctx.fillStyle = p.color;
+    if (p.conf) { const w = p.size * Math.abs(Math.sin(p.life * 9 + p.x)); ctx.fillRect(p.x - w / 2, p.y - p.size / 2, Math.max(1, w), p.size); }
+    else ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters.items) {
+    if (!f.active) continue;
+    const t = f.t / 1.1;
+    ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
+    outlineText(f.text, f.x, f.y - easeOut(Math.min(1, t * 1.4)) * 26, `800 ${Math.round(f.size * (t < 0.12 ? 0.7 + t * 2.5 : 1))}px ${SANS}`, f.color, 4);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawWorld() {
+  const shake = M.shake > 0 && !REDUCE_MOTION;
+  if (shake) { ctx.save(); ctx.translate(rand(-1, 1) * M.shake * 18, rand(-1, 1) * M.shake * 18); }
+  drawArena();
+  drawPickups();
+  const order = M.cars.slice().sort((a, b) => (a.st === 'fall' ? 0 : 1) - (b.st === 'fall' ? 0 : 1) || a.y - b.y);
+  for (const c of order) drawTrail(c);
+  for (const c of order) drawCar(c);
+  for (const c of order) drawCarExtras(c);
+  drawCheers();
+  drawFx();
+  if (shake) ctx.restore();
+}
+
+// ============================================================
+// The HUD: the clock, each seat's score in its colour, and the touch controls
+// ============================================================
+const CHIP_W = 216, CHIP_H = 56;
+const chipAt = i => ({ x: i % 2 ? W - 14 - CHIP_W : 14, y: 72 + (i >> 1) * 64, w: CHIP_W, h: CHIP_H });
+function deviceHint(c) {
+  if (isBot(c)) return c.human ? 'CPU is driving' : `CPU · ${cpuLevel(c).label}`;
+  const d = c.s.dev, N = padNames();
+  if (d.kind === 'pad') return `Controller ${d.index + 1} · ${N.a} boost`;
+  if (d.kind === 'touch') return 'Touch';
+  if (kbSeats() === 1) return 'Keys · Space boost';
+  return d.set === 'wasd' ? 'W A S D · Space' : 'Arrows · Right Shift';
+}
+function drawChip(c, i) {
+  const r = chipAt(i), out = M.mode.id === 'lor' && c.out, top = leaders(), lead = score(c) > 0 && top.includes(c);
+  ctx.globalAlpha = out ? 0.5 : 1;
+  rrPath(r.x, r.y, r.w, r.h, 14); ctx.fillStyle = 'rgba(8,10,28,0.86)'; ctx.fill();
+  ctx.globalAlpha *= lead ? 0.9 : 0.55; glowStroke(lead ? CFG.color.gold : c.col, 1.3); ctx.globalAlpha = out ? 0.5 : 1;
+  // a little car in its colour
+  const sp = carArt(c.col), S = sp.s * 0.62;
+  ctx.drawImage(sp.c, r.x + 28 - S / 2, r.y + 28 - S / 2, S, S);
+  if (lead) drawCrown(r.x + 28, r.y + 10, 0.9);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const touch = usingTouch(), nameF = `800 ${fs(15)}px ${SANS}`;
+  text(fitText(c.name, 112, nameF), r.x + 50, touch ? r.y + 28 : r.y + 21, nameF, c.col);
+  if (!touch) text(fitText(out ? 'Out this round' : deviceHint(c), 116, `600 11px ${SANS}`), r.x + 50, r.y + 40, `600 11px ${SANS}`, CFG.color.dim);
+  else if (out) text('Out', r.x + 50, r.y + 44, `600 ${fs(12)}px ${SANS}`, CFG.color.dim);
+  ctx.textAlign = 'right';
+  const rx = r.x + r.w - 14, cy = r.y + r.h / 2;
+  if (M.mode.id === 'lor') { // round wins as dots
+    const n = M.len, gap = n > 3 ? 13 : 16;
+    for (let k = 0; k < n; k++) {
+      circle(rx - 5 - (n - 1 - k) * gap, cy, 5);
+      if (k < c.wins) { ctx.fillStyle = c.col; ctx.fill(); } else { ctx.strokeStyle = 'rgba(141,152,196,0.5)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    }
+  } else if (M.mode.id === 'coin') {
+    text(String(c.coins), rx, cy + 1, `800 24px ${MONO}`, CFG.color.text);
+    ctx.font = `800 24px ${MONO}`;
+    drawCoin(rx - ctx.measureText(String(c.coins)).width - 14, cy, 8, 0);
+  } else text(String(c.points), rx, cy + 1, `800 26px ${MONO}`, CFG.color.text);
+  ctx.globalAlpha = 1;
+}
+function drawHUD() {
+  const C = CFG.color, m = M.mode;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  // top left: the clock (or the round)
+  if (m.id === 'lor') {
+    glowText(`Round ${M.round}`, 18, 28, `800 26px ${SANS}`, C.text, 6);
+    text(`First to ${M.len} round wins`, 18, 54, `600 ${fs(12)}px ${SANS}`, C.dim);
+  } else {
+    const t = M.phase === 'count' ? M.left : Math.max(0, M.left), low = t <= 10 && M.phase === 'live';
+    ctx.globalAlpha = low ? 0.75 + 0.25 * Math.sin(time * 10) : 1;
+    glowText(clockText(t), 18, 28, `800 30px ${MONO}`, M.sudden ? C.warn : low ? C.bad : C.text, 6);
+    ctx.globalAlpha = 1;
+    text(M.sudden ? 'SUDDEN BUMP' : m.name.toUpperCase(), 18, 55, `800 ${fs(12)}px ${SANS}`, M.sudden ? C.warn : C.dim);
+  }
+  M.cars.forEach((c, i) => drawChip(c, i));
+  drawButton(HUD_SOUND, 'sound');
+  drawButton(HUD_PAUSE, 'pause');
+  if (!M.demo && seatOfTouch()) drawTouchControls();
+}
+function drawTouchControls() {
+  const c = M.cars.find(k => k.s.dev && k.s.dev.kind === 'touch' && !k.s.bot), C = CFG.color;
+  if (!c) return;
+  // the thumb stick (it appears wherever the left thumb goes down)
+  if (Touch.stickId !== null) {
+    circle(Touch.ox, Touch.oy, STICK_R); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill();
+    ctx.globalAlpha = 0.5; glowStroke(c.col, 1.5); ctx.globalAlpha = 1;
+    const kx = Touch.ox + Touch.x * STICK_R, ky = Touch.oy + Touch.y * STICK_R;
+    circle(kx, ky, 24); ctx.fillStyle = hexA(c.col, 0.35); ctx.fill(); glowStroke(c.col, 2);
+  } else {
+    ctx.globalAlpha = 0.5;
+    circle(124, 440, STICK_R); ctx.fillStyle = 'rgba(255,255,255,0.04)'; ctx.fill(); glowStroke(C.dim, 1.2);
+    circle(124, 440, 22); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    text(M.mode.id === 'lor' && c.out ? 'Drag to move your cheer' : 'Drag here to drive', 124, 512, `600 ${fs(14)}px ${SANS}`, C.dim);
+  }
+  // BOOST (any tap on the right half boosts)
+  const b = BOOST_BTN, ready = c.cd <= 0 && c.st === 'alive', pressed = Touch.boostT > 0;
+  const cheer = M.mode.id === 'lor' && c.out;
+  circle(b.x, b.y, b.r * (pressed ? 0.94 : 1)); ctx.fillStyle = ready || cheer ? hexA(c.col, pressed ? 0.4 : 0.22) : 'rgba(30,34,64,0.6)'; ctx.fill();
+  ctx.globalAlpha = ready || cheer ? 1 : 0.5; glowStroke(c.col, 2.5); ctx.globalAlpha = 1;
+  if (!ready && c.cd > 0) {
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - c.cd / c.cdMax));
+    ctx.strokeStyle = hexA(c.col, 0.9); ctx.lineWidth = 5; ctx.stroke();
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  text(cheer ? 'CHEER' : 'BOOST', b.x, b.y + 1, `800 ${cheer ? 19 : 20}px ${SANS}`, ready || cheer ? C.text : C.dim);
+}
+function drawBanners() {
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (M.phase === 'count') { // 3, 2, 1, GO!
+    const n = Math.ceil(3 - M.phaseT), f = 1 - ((3 - M.phaseT) % 1);
+    const s = REDUCE_MOTION ? 1 : 1.35 - 0.35 * easeOut(Math.min(1, f * 3));
+    ctx.save(); ctx.translate(CX, CY - 10); ctx.scale(s, s);
+    glowText(String(Math.max(1, n)), 0, 0, `800 110px ${SANS}`, C.text, 16);
+    ctx.restore();
+    // the mode (or round) in a small panel at the bottom edge, below where the cars start
+    rrPath(CX - 150, 468, 300, 58, 16); ctx.fillStyle = 'rgba(6,8,22,0.88)'; ctx.fill();
+    ctx.globalAlpha = 0.6; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+    if (M.round === 1 || M.mode.id !== 'lor') {
+      text(M.mode.name, CX, 487, `800 ${fs(20)}px ${SANS}`, C.title);
+      text(M.mode.short, CX, 511, `600 ${fs(14)}px ${SANS}`, C.text);
+    } else {
+      text(`Round ${M.round}`, CX, 487, `800 ${fs(20)}px ${SANS}`, C.title);
+      text(`First to ${M.len} round wins`, CX, 511, `600 ${fs(14)}px ${SANS}`, C.text);
+    }
+    if (M.round === 1 && M.arenaPick === 'random') outlineText(M.arena.name, CX, CY - 92, `700 ${fs(16)}px ${SANS}`, M.arena.color, 4);
+  } else if (M.phase === 'live' && M.phaseT < 0.8) {
+    ctx.globalAlpha = 1 - M.phaseT / 0.8;
+    glowText('GO!', CX, CY - 10, `800 ${REDUCE_MOTION ? 100 : 100 + M.phaseT * 60}px ${SANS}`, C.good, 16);
+    ctx.globalAlpha = 1;
+  } else if (M.resumeT > 0 && state === 'play') {
+    ctx.globalAlpha = Math.min(1, M.resumeT * 2);
+    glowText('GO!', CX, CY - 10, `800 80px ${SANS}`, C.good, 14);
+    ctx.globalAlpha = 1;
+  }
+  const b = M.banner;
+  if (b) {
+    const t = 1 - b.t / b.max, a = Math.min(1, b.t * 3, t * 8);
+    ctx.globalAlpha = a;
+    ctx.font = `800 34px ${SANS}`;
+    const w = Math.max(ctx.measureText(b.text).width, b.sub ? (ctx.font = `600 ${fs(14)}px ${SANS}`, ctx.measureText(b.sub).width) : 0) + 60;
+    rrPath(CX - w / 2, 126, w, b.sub ? 82 : 58, 20); ctx.fillStyle = 'rgba(6,8,22,0.85)'; ctx.fill();
+    ctx.globalAlpha = a * 0.7; glowStroke(b.color, 1.4); ctx.globalAlpha = a;
+    glowText(b.text, CX, 155, `800 34px ${SANS}`, b.color, 8);
+    if (b.sub) text(b.sub, CX, 189, `600 ${fs(14)}px ${SANS}`, C.text);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ============================================================
+// Screens
+// ============================================================
+function drawMenu(items, y0, gap = 48, w = 360, enabled = true) {
+  menuRects.length = 0;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const h = Math.min(40, gap - 4), x = W / 2 - w / 2, C = CFG.color;
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, sel = enabled && i === menuSel;
+    menuRects.push({ x, y: y - Math.max(h, gap) / 2, w, h: Math.max(h, gap) }); // taps between rows still land on one
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = hexA(C.title, 0.14); ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * (enabled ? 1 : 0.4);
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      text(it.label, x + w * 0.28, y, `700 19px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, x + w * 0.72, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else text(it.label, W / 2, y, `700 20px ${SANS}`, col);
+    ctx.globalAlpha = a;
+  });
+}
+function menuHelp(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingPad()) return `↑ ↓ choose   ·   ${N.a} select${side}`;
+  if (usingTouch()) return it && it.value !== undefined ? 'Tap again to change' : 'Tap a choice';
+  if (Input.device === 'mouse') return 'Click a choice';
+  return `↑ ↓ choose   ·   Enter select${side}`;
+}
+// The title's shade and logo never change, so they are drawn once and copied
+function buildTitle() {
+  const L = layer(W, H), g = L.g, C = CFG.color;
+  const shade = g.createRadialGradient(W / 2, H / 2, 70, W / 2, H / 2, 500);
+  shade.addColorStop(0, 'rgba(4,5,14,0.86)'); shade.addColorStop(1, 'rgba(4,5,14,0.45)');
+  g.fillStyle = shade; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = `800 62px ${SANS}`; g.strokeStyle = C.title;
+  g.globalAlpha = 0.22; g.lineWidth = 12; g.strokeText('NEON BUMPERS', W / 2, 66);
+  g.globalAlpha = 0.45; g.lineWidth = 4; g.strokeText('NEON BUMPERS', W / 2, 66);
+  g.globalAlpha = 1; g.fillStyle = C.title; g.fillText('NEON BUMPERS', W / 2, 66);
+  g.font = `500 16px ${SANS}`; g.fillStyle = C.dim; g.fillText('glowing bumper cars for 1 to 4 players', W / 2, 108);
+  return L;
+}
+function drawTitle() {
+  drawWorld();
+  ctx.drawImage((art.title || (art.title = buildTitle())).c, 0, 0, W, H);
+  const C = CFG.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const items = titleItems(), y0 = 156, gap = 46;
+  drawMenu(items, y0, gap, 360);
+  const it = items[menuSel] || items[0];
+  outlineText(it.hint, W / 2, y0 + items.length * gap + 2, `500 ${fs(15)}px ${SANS}`, C.dim, 3);
+  outlineText(menuHelp(it), W / 2, y0 + items.length * gap + 26, `500 ${fs(13)}px ${SANS}`, C.faint, 3);
+  // footer: controllers, credits, Player 1's record
+  const yb = H - 22, n = Input.pads.length;
+  if (n || !usingTouch()) { // phones only mention controllers once one is connected
+    circle(30, yb, 4); ctx.fillStyle = n ? C.good : C.warn; ctx.fill();
+    ctx.textAlign = 'left';
+    const f = `600 ${fs(12)}px ${SANS}`;
+    outlineText(!navigator.getGamepads ? 'Controllers unavailable here' : n > 1 ? `${n} controllers connected` : n ? fitText(shortId(Input.pad.id), 200, f) : 'Connect a controller, press any button',
+      42, yb, f, C.dim, 3);
+  }
+  ctx.textAlign = 'center';
+  drawCreditsLink(text, yb, `500 12px ${SANS}`, C.dim);
+  outlineText(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 12px ${SANS}`, '#ff9ee0', 3);
+  ctx.textAlign = 'right';
+  outlineText(`Wins ${prog.wins}  ·  Matches ${prog.played}`, W - 24, yb, `600 ${fs(12)}px ${MONO}`, C.dim, 3);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) outlineText(usingTouch() ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fs(11)}px ${SANS}`, C.faint, 3);
+}
+function drawHowTo() {
+  drawWorld();
+  overlay(0.92);
+  const N = padNames(), C = CFG.color, touch = usingTouch();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', W / 2, 30, `800 28px ${SANS}`, C.title);
+  const rows = [
+    ['Join', N.a, 'Space (W A S D) · Enter (arrows)', 'Tap Join on a seat'],
+    ['Drive', 'Left stick or D-pad', 'W A S D · arrow keys', 'Drag on the left half'],
+    ['Boost', `${N.a} or ${N.rb}`, 'Space · Right Shift or /', 'Tap the right half'],
+    ['Pause', `${N.start} or R2`, 'Esc or P', '‖ button, top right'],
+    ['Sound', N.select, 'M', 'Speaker button'],
+    ['Menus', `D-pad, ${N.a} choose, ${N.b} back`, 'Arrows, Enter, Esc', 'Tap a choice'],
+  ];
+  const cx = [150, 166, 386, 684], heads = ['CONTROLLERS', 'KEYBOARD', 'TOUCH'];
+  const subs = ['each one is a player', 'two players share it', 'one player'];
+  const active = usingPad() ? 0 : touch ? 2 : 1;
+  const colR = [386, 684, 940];
+  rrPath(cx[active + 1] - 10, 50, colR[active] - cx[active + 1] - 4, 196, 12);
+  ctx.fillStyle = hexA(C.title, 0.09); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
+  const rowF = `600 ${fs(14)}px ${SANS}`;
+  ctx.textAlign = 'left';
+  heads.forEach((h, i) => {
+    text(h, cx[i + 1], 66, `800 ${fs(12)}px ${SANS}`, i === active ? C.title : C.faint);
+    text(subs[i], cx[i + 1], 84, `600 ${fs(12)}px ${SANS}`, i === active ? C.dim : C.faint);
+  });
+  rows.forEach((r, i) => {
+    const y = 110 + i * 22;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, rowF, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 4; j++) text(r[j], cx[j], y, rowF, j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(50, 256, W - 100, 1);
+  // the three modes
+  const colX = [50, 360, 670];
+  MODES.forEach((m, i) => {
+    ctx.textAlign = 'left';
+    text(m.name.toUpperCase(), colX[i], 278, `800 ${fs(13)}px ${SANS}`, C.title);
+    m.rules.forEach((s, j) => text(s, colX[i], 302 + j * 21, `500 ${fs(14)}px ${SANS}`, j < 2 ? C.text : C.dim));
+  });
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(50, 434, W - 100, 1);
+  // power-ups
+  ctx.textAlign = 'left';
+  text('POWER-UPS', 50, 456, `800 ${fs(13)}px ${SANS}`, C.title);
+  const power = (id, x, y) => { // icon, name and what it does; returns where the next one can start
+    const P = POWERS[id], f1 = `700 ${fs(14)}px ${SANS}`, f2 = `500 ${fs(14)}px ${SANS}`;
+    drawPowerIcon(id, x + 10, y, 1);
+    ctx.textAlign = 'left';
+    text(`${P.name}:`, x + 26, y, f1, P.color);
+    ctx.font = f1; const wn = ctx.measureText(`${P.name}: `).width;
+    text(P.hint, x + 26 + wn, y, f2, C.text);
+    ctx.font = f2; return x + 26 + wn + ctx.measureText(P.hint).width + 28;
+  };
+  power('zoom', power('big', 164, 456), 456);
+  power('bubble', 164, 480);
+  ctx.textAlign = 'center';
+  text('Boost into a car to knock it far. Bumps from a faster car hit harder.', W / 2, 506, `500 ${fs(14)}px ${SANS}`, C.dim);
+  text(usingPad() ? `${N.b}: back` : touch ? 'Tap to go back' : 'Esc or click: back', W / 2, 528, `600 ${fs(13)}px ${SANS}`, C.faint);
+}
+function drawJoin() {
+  drawWorld();
+  overlay(0.92);
+  const C = CFG.color, N = padNames(), touch = usingTouch();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText("WHO'S PLAYING?", W / 2, 42, `800 40px ${SANS}`, C.title);
+  text('Up to 4 players. Empty seats get a CPU driver.', W / 2, 80, `500 ${fs(15)}px ${SANS}`, C.dim);
+  for (let i = 0; i < 4; i++) {
+    const s = seats[i], R = joinRects(i), col = CAR_COLORS[s.color], cx = R.cx, y = R.y, pop = joinPop[i];
+    rrPath(R.card.x, R.card.y, R.card.w, R.card.h, 20);
+    ctx.fillStyle = s.human ? hexA(col, 0.09) : 'rgba(10,12,30,0.86)'; ctx.fill();
+    ctx.globalAlpha = s.human ? 0.9 : 0.35; glowStroke(s.human ? col : C.dim, s.human ? 1.6 : 1); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    if (s.human) {
+      outlineText(fitText(seatName(i), 150, `800 ${fs(19)}px ${SANS}`), cx, y + 32, `800 ${fs(19)}px ${SANS}`, col, 4);
+      text(`${COLOR_NAMES[s.color].toUpperCase()} CAR`, cx, y + 56, `800 ${fs(11)}px ${SANS}`, C.faint);
+    } else {
+      text(s.cpu, cx, y + 32, `700 ${fs(18)}px ${SANS}`, C.dim);
+      text('CPU DRIVER', cx, y + 56, `800 ${fs(11)}px ${SANS}`, C.faint);
+    }
+    // the car (bigger for a human), with arrows to change its colour
+    const sp = carArt(col), k = (s.human ? 1.75 : 1.3) * (1 + pop * 0.25), S = sp.s * k;
+    ctx.globalAlpha = s.human ? 1 : 0.55;
+    ctx.drawImage(sp.c, cx - S / 2, y + 118 - S / 2, S, S);
+    const fake = { hx: 0, hy: 1, lookX: Math.sin(time * 1.3 + i), lookY: 0.4, st: 'alive', boostT: 0, dizzy: 0 };
+    drawFace(fake, cx, y + 118, CFG.carR * k, 0);
+    ctx.globalAlpha = 1;
+    if (s.human) {
+      for (const [r, d] of [[R.left, -1], [R.right, 1]]) {
+        const ax = r.x + r.w / 2, ay = r.y + r.h / 2, hov = Input.device === 'mouse' && inRect(Input.ptr, r);
+        ctx.beginPath(); ctx.moveTo(ax - d * 6, ay - 12); ctx.lineTo(ax + d * 8, ay); ctx.lineTo(ax - d * 6, ay + 12);
+        ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = hov ? C.text : hexA(col, 0.85); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      text(devLabel(s), cx, y + 192, `700 ${fs(15)}px ${SANS}`, C.text);
+      const d = s.dev;
+      const again = d.kind === 'pad' ? `Press ${N.a} when ready` : d.kind === 'touch' ? '' : `Press ${d.set === 'wasd' ? 'Space' : 'Enter'} when ready`;
+      if (s.ready) glowText('Ready!', cx, y + 264, `800 ${fs(22)}px ${SANS}`, C.good, 6);
+      else if (d.kind === 'touch') drawPill(R.btn, 'Ready', false, col);
+      else {
+        text(again, cx, y + 230, `600 ${fs(14)}px ${SANS}`, C.warn);
+        text(d.kind === 'pad' ? `${N.b}: leave  ·  ← → colour` : kbSeats() === 1 ? 'A D or ← →: colour' : d.set === 'wasd' ? 'A D: colour' : '← →: colour', cx, y + 256, `500 ${fs(13)}px ${SANS}`, C.dim);
+      }
+      // leave (mouse and touch)
+      if (Input.device === 'mouse' || touch) {
+        const L = R.leave, lx = L.x + L.w / 2, ly = L.y + L.h / 2, hov = Input.device === 'mouse' && inRect(Input.ptr, L);
+        circle(lx, ly, 13); ctx.fillStyle = hov ? 'rgba(255,122,138,0.3)' : 'rgba(255,255,255,0.06)'; ctx.fill();
+        ctx.strokeStyle = hov ? C.text : C.dim; ctx.lineWidth = 2; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(lx - 5, ly - 5); ctx.lineTo(lx + 5, ly + 5); ctx.moveTo(lx + 5, ly - 5); ctx.lineTo(lx - 5, ly + 5); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+    } else {
+      text(`${STYLE[s.cpu] ? STYLE[s.cpu].blurb : ''}`, cx, y + 178, `500 ${fs(13)}px ${SANS}`, C.faint);
+      if (touch && !seatOfTouch()) drawPill(R.btn, 'Join', false, C.title);
+      else {
+        const lines = touch ? ['Join with a controller', 'or the keyboard'] : Input.pads.length ? [`Press ${N.a} to join`, 'or Space / Enter'] : ['Press Space or Enter', `or ${N.a} on a controller`];
+        lines.forEach((l, j) => text(l, cx, y + 236 + j * 22, `600 ${fs(14)}px ${SANS}`, j ? C.dim : C.text));
+      }
+    }
+  }
+  // what to do next
+  ctx.textAlign = 'center';
+  const n = humanCount(), allReady = n && seats.every(s => !s.human || s.ready);
+  const msg = !n ? (touch ? 'Tap Join to take a seat' : 'Each player joins with their own controller, or shares the keyboard')
+    : allReady ? "Everyone's ready!" : usingPad() ? `Everyone in? Press ${N.start} to go` : touch ? 'Tap Ready, or Next when everyone is in' : 'Everyone in? Press again when ready, or Next';
+  text(msg, W / 2, 432, `700 ${fs(16)}px ${SANS}`, allReady ? C.good : C.text);
+  text(touch ? 'Phones: one touch player. Controllers can join too.' : 'Keyboard: Space joins the W A S D player, Enter joins the arrow-keys player.', W / 2, 456, `500 ${fs(13)}px ${SANS}`, C.faint);
+  if (usingPad()) text(`${N.b} on an empty controller: back`, W / 2, 508, `500 ${fs(13)}px ${SANS}`, C.faint);
+  else if (!touch && Input.device !== 'mouse') text('Esc: back', W / 2, 508, `500 ${fs(13)}px ${SANS}`, C.faint);
+  if (touch || Input.device === 'mouse') {
+    drawPill(JOIN_BACK, '‹ Back', false, C.dim);
+    ctx.globalAlpha = n ? 1 : 0.45; drawPill(JOIN_NEXT, 'Next ›', !!n, C.title); ctx.globalAlpha = 1;
+  }
+}
+function drawSetup() {
+  drawWorld();
+  overlay(0.92);
+  const C = CFG.color, items = setupItems(), m = MODES[setup.mode], touch = usingTouch();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('MATCH SETUP', W / 2, 36, `800 34px ${SANS}`, C.title);
+  // the line-up
+  seats.forEach((s, i) => {
+    const x = W / 2 + (i - 1.5) * 196, col = CAR_COLORS[s.color], sp = carArt(col), S = sp.s * 0.7;
+    ctx.drawImage(sp.c, x - 58 - S / 2, 88 - S / 2, S, S);
+    ctx.textAlign = 'left';
+    text(fitText(seatName(i), 118, `800 ${fs(15)}px ${SANS}`), x - 40, 80, `800 ${fs(15)}px ${SANS}`, col);
+    text(s.human ? devLabel(s) : 'CPU driver', x - 40, 100, `600 ${fs(12)}px ${SANS}`, C.dim);
+  });
+  ctx.textAlign = 'center';
+  const y0 = 152, gap = 42;
+  drawMenu(items, y0, gap, 360);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 ${fs(14)}px ${SANS}`, C.dim);
+  text(menuHelp(it), W / 2, y0 + items.length * gap + 28, `500 ${fs(13)}px ${SANS}`, C.faint);
+  // left: the mode's rules
+  ctx.textAlign = 'left';
+  text(m.name.toUpperCase(), 24, 150, `800 ${fs(14)}px ${SANS}`, C.title);
+  m.rules.forEach((s, j) => text(s, 24, 176 + j * 22, `500 ${fs(14)}px ${SANS}`, j < 2 ? C.text : C.dim));
+  // right: the arena
+  const px = 684, py = 140, pw = 252, ph = 244;
+  rrPath(px, py, pw, ph, 16); ctx.fillStyle = 'rgba(6,8,22,0.9)'; ctx.fill();
+  if (setup.arena === 'random') {
+    ctx.globalAlpha = 0.6; glowStroke(C.dim, 1); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    glowText('?', px + pw / 2, py + ph / 2 - 10, `800 80px ${SANS}`, ARENAS[Math.floor(time * 1.5) % ARENAS.length].color, 12);
+    text('A surprise arena', px + pw / 2, py + ph - 26, `600 ${fs(14)}px ${SANS}`, C.dim);
+  } else {
+    const A = arenaById(setup.arena), L = arenaArt(A);
+    ctx.save(); rrPath(px, py, pw, ph, 16); ctx.clip();
+    const dh = ph - 32, dw = dh * 500 / 488;
+    ctx.drawImage(L.c, 230 * rs, 52 * rs, 500 * rs, 488 * rs, px + (pw - dw) / 2, py + 4, dw, dh);
+    ctx.restore();
+    ctx.globalAlpha = 0.7; rrPath(px, py, pw, ph, 16); glowStroke(A.color, 1); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    text(A.name, px + pw / 2, py + ph - 14, `800 ${fs(14)}px ${SANS}`, A.color);
+  }
+}
+function drawPause() {
+  overlay(0.55);
+  const C = CFG.color, items = pauseItems(), N = padNames();
+  card(W / 2 - 230, 60, 460, 420);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 110, `800 44px ${SANS}`, C.text);
+  const info = M.mode.id === 'lor' ? `${M.mode.name}  ·  round ${M.round}  ·  ${M.arena.name}` : `${M.mode.name}  ·  ${clockText(M.left)} left  ·  ${M.arena.name}`;
+  text(info, W / 2, 150, `600 ${fs(15)}px ${SANS}`, C.dim);
+  drawMenu(items, 202, 46, 340);
+  text(usingPad() ? `${N.start} or ${N.b}: resume   ·   ${N.select}: sound` : usingTouch() ? 'Tap an option' : Input.device === 'mouse' ? 'Click an option   ·   Esc: resume' : 'Esc: resume   ·   M: sound',
+    W / 2, 452, `500 ${fs(13)}px ${SANS}`, C.faint);
+  if (usingTouch()) { drawButton(HUD_SOUND, 'sound'); drawButton(HUD_PAUSE, 'pause'); }
+}
+function drawLost() {
+  overlay(0.6);
+  const C = CFG.color, c = lostQueue[0], N = padNames();
+  if (!c) return;
+  card(W / 2 - 290, 70, 580, 400, C.warn);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(`Controller ${c.s.dev.index + 1} disconnected`, W / 2, 120, `800 30px ${SANS}`, C.warn, 8);
+  text(`It was driving ${c.name}'s car.`, W / 2, 158, `600 ${fs(16)}px ${SANS}`, c.col);
+  text(`Reconnect it and press ${N.a}, or press ${N.a} on another controller`, W / 2, 192, `500 ${fs(15)}px ${SANS}`, C.text);
+  text('to take the seat, or let a CPU drive.', W / 2, 214, `500 ${fs(15)}px ${SANS}`, C.text);
+  const items = lostItems();
+  drawMenu(items, 276, 48, 340);
+  text(menuHelp(items[menuSel] || items[0]), W / 2, 438, `500 ${fs(13)}px ${SANS}`, C.faint);
+}
+function drawResult() {
+  overlay(Math.min(0.72, stateT * 1.6));
+  const C = CFG.color, R = M.result, items = resultItems();
+  if (!R) return;
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  const head = R.draw ? "It's a draw!" : R.winners.length > 1 ? 'Shared win!' : `${R.winners[0].name} wins!`;
+  const hc = R.draw ? C.warn : R.winners.length > 1 ? C.gold : R.winners[0].col;
+  card(W / 2 - 330, 8, 660, 528, hc);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(head, W / 2, 90, `800 40px ${SANS}`, hc, 10);   // below the leaderboard message at the top
+  text(`${M.mode.name}  ·  ${M.arena.name}${M.mode.id === 'lor' ? '' : `  ·  ${lenText(M.mode, M.len)}`}`, W / 2, 124, `600 ${fs(15)}px ${SANS}`, C.dim);
+  // the podium: 1st in the middle, 2nd on the left, 3rd on the right, 4th beside it
+  const spots = [W / 2 - 63, W / 2 - 198, W / 2 + 72, W / 2 + 199];
+  const heights = { 1: 78, 2: 56, 3: 38, 4: 22 }, base = 332;
+  R.order.forEach((c, i) => {
+    const x = spots[i], h = heights[c.rank] || 22, top = base - h, k = clamp((stateT - 0.15 * i) * 3, 0, 1);
+    ctx.globalAlpha = Math.min(1, stateT * 3);
+    rrPath(x - 58, top, 116, h + 10, 10);
+    const g = ctx.createLinearGradient(0, top, 0, base);
+    g.addColorStop(0, hexA(c.col, 0.38)); g.addColorStop(1, hexA(c.col, 0.06));
+    ctx.fillStyle = g; ctx.fill(); ctx.globalAlpha *= 0.8; glowStroke(c.col, 1.2); ctx.globalAlpha = Math.min(1, stateT * 3);
+    if (h > 30) text(String(c.rank), x, top + h / 2 + 4, `800 ${h > 60 ? 28 : 22}px ${SANS}`, hexA('#ffffff', 0.75));
+    // the car on top, bouncing in
+    const cy = top - 30 - (REDUCE_MOTION ? 0 : (1 - easeOut(k)) * 40), sp = carArt(c.col), S = sp.s * 1.3;
+    ctx.globalAlpha *= k;
+    ctx.drawImage(sp.c, x - S / 2, cy - S / 2, S, S);
+    const winner = R.winners.includes(c);
+    const fake = { hx: 0, hy: 1, lookX: 0, lookY: winner ? -0.6 : 0.5, st: 'alive', boostT: winner && Math.sin(time * 3) > 0.6 ? 1 : 0, dizzy: 0 };
+    drawFace(fake, x, cy, CFG.carR * 1.3, 0);
+    if (winner) drawTrophy(x, cy - 58 - (REDUCE_MOTION ? 0 : Math.sin(time * 3) * 3), 0.9);
+    ctx.globalAlpha = Math.min(1, stateT * 3);
+    text(fitText(c.name, 120, `800 ${fs(15)}px ${SANS}`), x, base + 22, `800 ${fs(15)}px ${SANS}`, c.col);
+    const v = score(c), what = M.mode.id === 'bump' ? plural(v, 'point') : M.mode.id === 'lor' ? plural(v, 'round') : plural(v, 'coin');
+    text(what, x, base + 42, `700 ${fs(14)}px ${SANS}`, C.text);
+  });
+  // Player 1's record
+  if (M.p1 >= 0) {
+    const c = M.cars[M.p1];
+    text(`${c.name}: ${plural(c.kos, 'knock-out')} this match  ·  ${plural(prog.wins, 'win')} in ${prog.played} ${prog.played === 1 ? 'match' : 'matches'}`,
+      W / 2, 402, `600 ${fs(14)}px ${SANS}`, C.dim);
+  }
+  drawMenu(items, 438, 38, 300, stateT > 0.8);
+  ctx.globalAlpha = 1;
+}
+// Toasts sit in free space: never over the top centre (the "Playing as ..." message shows there)
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.font = `600 ${fs(14)}px ${SANS}`;
+  const spot = state === 'play' ? { x: 125, y: 236, max: 200 } : state === 'title' ? { x: 0, y: 26, max: 260 }
+    : state === 'paused' || state === 'lost' ? { x: W / 2, y: 512, max: 600 } : state === 'result' ? { x: 76, y: 270, max: 120 }
+    : state === 'join' ? { x: W / 2, y: 502, max: 540 } : { x: W / 2, y: H - 24, max: 600 };
+  const lines = [];
+  for (const word of toast.text.split(' ')) {
+    const last = lines.length - 1, joined = last >= 0 ? `${lines[last]} ${word}` : word;
+    if (last >= 0 && ctx.measureText(joined).width <= spot.max) lines[last] = joined; else lines.push(word);
+  }
+  let w = 0;
+  for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+  w += 28;
+  const lh = fs(14) + 5, h = lines.length * lh + 10, x = state === 'title' ? 24 + w / 2 : spot.x;
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  rrPath(x - w / 2, spot.y - h / 2, w, h, 14);
+  ctx.fillStyle = 'rgba(10,14,32,0.94)'; ctx.fill();
+  lines.forEach((l, i) => text(l, x, spot.y + (i - (lines.length - 1) / 2) * lh, `600 ${fs(14)}px ${SANS}`, CFG.color.text));
+  ctx.globalAlpha = 1;
+}
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'join') drawJoin();
+  else if (state === 'setup') drawSetup();
+  else {
+    drawWorld();
+    drawHUD();
+    if (state === 'play') drawBanners();
+    if (state === 'paused') drawPause();
+    else if (state === 'lost') drawLost();
+    else if (state === 'result') drawResult();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps`, W - 12, H - 4, `600 12px ${MONO}`, CFG.color.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05; // after a hiccup, don't jump far ahead
+  Input.poll(dt);
+  update(dt);
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pauseGame(); });
+addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+startDemo();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's website: "Akash" is underlined with a small globe badge,
+// and a click or tap on the credits line on the title screen opens the website in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'AK Games  ·  Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  const gx = bx + badge / 2, gr = badge / 2 - 1; // a small globe: the link opens a website
+  ctx.save();
+  ctx.strokeStyle = LINK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(gx, y, gr, 0, Math.PI * 2);
+  ctx.moveTo(gx - gr, y); ctx.lineTo(gx + gr, y);
+  ctx.moveTo(gx, y - gr); ctx.quadraticCurveTo(gx + gr * 0.95, y, gx, y + gr); ctx.quadraticCurveTo(gx - gr * 0.95, y, gx, y - gr);
+  ctx.stroke();
+  ctx.restore();
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-bumpers', title: 'Neon Bumpers', label: 'Matches won', kind: 'total', color: '#a46bff' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1, msg = '';
+    if (ZUZU_BOARD.kind !== 'total') msg = '★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : '');
+    else if (!before) msg = '★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard';
+    else if (rank < before) msg = '★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title;
+    zuzuOffer(msg, board.players[name].v);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+// Sharing: when a player on a mouse, touch screen or keyboard sets a new best (and now and then for running
+// totals), a Share button joins the message. It opens the device's own share sheet, or copies the link, with
+// the game's name and the score, never a player's name. The game itself sends nothing anywhere. The button
+// goes away after 7 seconds or as soon as the player taps anywhere else, so it never catches a tap meant
+// for the game, and players on a controller don't see it.
+var zuzuHandsAt = 0, zuzuShareAt = Date.now();
+function zuzuOffer(msg, total) {
+  var now = Date.now(), says = ZUZU_BOARD.title + '  ·  ' + ZUZU_BOARD.label + ': ' + total.toLocaleString();
+  var share = now - zuzuHandsAt < 120000 && /^https?:$/.test(location.protocol) &&
+    (ZUZU_BOARD.kind === 'total' ? now - zuzuShareAt > 240000 : !!msg);
+  if (share) zuzuShareAt = now;
+  if (!msg && share) msg = '★ ' + says;
+  if (msg) zuzuToast(msg, share ? says + (ZUZU_BOARD.kind === 'total' ? '. Come and play! Free, no ads.' : '. Can you beat it? Free to play, no ads.') : '');
+}
+function zuzuShare(text) {
+  var url = String(location.href).split('#')[0].split('?')[0].replace(/index\.html$/, '');
+  try {
+    if (navigator.share) { navigator.share({ title: ZUZU_BOARD.title + ' on Giggaboo', text: text, url: url }).catch(function () {}); return; }
+  } catch (e) { /* no share sheet: copy the link instead */ }
+  var shown = function () { zuzuToast(url); };
+  try { navigator.clipboard.writeText(text + ' ' + url).then(function () { zuzuToast('Link copied. Paste it to a friend!'); }, shown); } catch (e) { shown(); }
+}
+function zuzuToast(text, share) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'display:flex;align-items:center;gap:12px;padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);' +
+        'border:2px solid #ffd166;color:#fff4d6;font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
+        'white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = '';
+    var words = document.createElement('span');
+    words.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    words.textContent = text;
+    el.appendChild(words);
+    if (share) {
+      var btn = document.createElement('button'), busy = false;
+      btn.type = 'button';
+      btn.textContent = 'Share';
+      btn.style.cssText = 'flex:none;margin:-4px -12px -4px 0;padding:7px 18px;border:0;border-radius:999px;cursor:pointer;' +
+        'pointer-events:auto;background:#ffd166;color:#14102a;font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      var stop = function (e) { e.stopPropagation(); };
+      var go = function (e) {
+        e.stopPropagation(); e.preventDefault();
+        if (busy) return;
+        busy = true; setTimeout(function () { busy = false; }, 1000);
+        zuzuShare(share);
+      };
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('mousedown', stop);
+      btn.addEventListener('touchstart', stop);
+      btn.addEventListener('pointerup', go);
+      btn.addEventListener('click', go);
+      el.appendChild(btn);
+    }
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () {
+      el.style.opacity = '0';
+      var b = el.querySelector('button');
+      if (b) b.parentNode.removeChild(b);
+    }, share ? 7000 : 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  addEventListener('pointerdown', function (e) {
+    if (e.isTrusted === false) return;
+    zuzuHandsAt = Date.now();
+    var el = document.getElementById('zuzu-toast'), b = el && el.querySelector('button');
+    if (b && !el.contains(e.target)) b.parentNode.removeChild(b); // playing on: the Share button steps aside
+  }, true);
+  addEventListener('keydown', function (e) { if (e.isTrusted !== false) zuzuHandsAt = Date.now(); }, true);
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

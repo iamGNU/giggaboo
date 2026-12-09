@@ -29,6 +29,7 @@ const HOOKS = {
   'neon-sand': 'Glowing Falling-Sand Toy',
   'neon-doodle': 'Glowing Neon Drawing Toy',
   'neon-pop': 'Endless Bubble Wrap to Pop',
+  'neon-pets': 'A Cosy Virtual Pet to Look After',
   'neon-merge': 'Drop and Merge Puzzle',
   'neon-jigsaw': 'Relaxing Jigsaw Puzzles',
   'neon-match': 'Match-3 Gems with a Zen Mode',
@@ -51,6 +52,7 @@ const HOOKS = {
   'neon-zombies': 'Kid-Friendly Zombie Shooter',
   'neon-blaster': 'First-Person Blaster Ride',
   'neon-run': 'Endless Runner with a Cruise Mode',
+  'neon-hop': 'Bouncy Neon Platformer',
   'neon-bricks': 'Brick Breaker with Power-Ups',
   'neon-swarm': 'Twin-Stick Arena Shooter',
   'neon-breach': 'First-Person Robot Shooter',
@@ -60,6 +62,7 @@ const HOOKS = {
   'neon-cricket': 'Arcade Cricket Under the Lights',
   'neon-hockey': 'Air Hockey vs the CPU or a Friend',
   'neon-golf': 'Mini Golf Under the Stars',
+  'neon-bumpers': 'Bumper Cars for 1 to 4 Players',
   'neon-kick': '5-a-Side Football and Penalties',
   'neon-drive': 'Neon Road Racing',
 };
