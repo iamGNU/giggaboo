@@ -2,7 +2,7 @@
 
 **Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
-A first-person adventure for all ages. The Gloom has made the whole town sleepy, and goofy glowing zombies wander the streets. Your glow blasters don't hurt anyone: they cure zombies back into happy townsfolk, who thank you and drop coins. There's no gore and nothing scary.
+A first-person adventure for all ages. The Gloom has made the whole town sleepy, and spooky glowing zombies shamble through the dark streets. Your glow blasters don't hurt anyone: they cure zombies back into happy townsfolk, who thank you and drop coins. It's spooky but never gory: no blood, no jump scares, and base camp is always a safe, friendly place.
 
 It's one HTML file: no install, no downloads, no internet, and no 3D library. It uses a raycasting renderer on a plain 2D canvas, so it runs smoothly on old laptops.
 
@@ -71,17 +71,33 @@ Time slows while the blaster wheel is open. On a controller or a touch screen, a
 
 ## Zombies
 
-| Zombie | What it does |
-|---|---|
-| Shuffler | Slow and sleepy. Wants a hug |
-| Jogger | Quick! Keep glowing |
-| Spitter | Keeps its distance and lobs purple goo. It puffs up first, so you can dodge or zap the goo |
-| Chonk | Big, bouncy and takes a lot of glow |
-| Gloomling | Tiny, and comes in packs |
-| Baker Bigbun | Boss of the mall. Throws dough and calls sleepy friends |
-| The Gloom King | Final boss. At two thirds and one third it raises a Gloom Shield and calls Gloomlings: cure them to pop the shield |
+Every zombie has its own trick, and every trick has a warning first (a pose, a sound and a pulsing ring), so you can see it coming. The first time you meet a new kind, a banner tells you how to beat it. **How to Play** shows them all.
 
-A hug or a splat of goo drains your **Glow Shield**, which refills after a few seconds. If it runs out you get **too sleepy** and wake up at the last lit lantern (checkpoint). You keep your coins and cured zombies. On **Calm** the shield never drains, and on **Brave** zombies are quicker.
+| Zombie | Where it starts | What it does |
+|---|---|---|
+| Shuffler | Maple Lane | Slow. Its hug grabs you, and you're slowed for a moment |
+| Jogger | Bumblebee Park | Shrieks, then dashes at you |
+| Spitter | Page-Turner Library | Keeps its distance and lobs purple goo. It puffs up first, so you can dodge or zap the goo. Goo that misses leaves a sticky puddle that slows you |
+| Chonk | Lantern Harbour | Big and takes a lot of glow. Up close it raises its fists, then stomps: a shockwave rolls along the ground, so back away |
+| Gloomling | Gloom Tower | Tiny, comes in packs and zig-zags |
+| Bloater | Maple Lane | Slow and round. Up close it swells, then puffs a cloud of sleepy gas that slows you. It lets its gas out when cured too, so cure it from far away |
+| Leaper | Bumblebee Park | Crouches, then pounces to where you're standing. Step aside, then glow it while it's dizzy |
+| Lurker | Page-Turner Library | Nearly invisible in the dark: only its glowing eyes show. A hit, lightning or getting close shows it |
+| Bin-Lid | Marshmallow Mall | Holds up a dustbin lid that soaks up 7 glow, then clangs off. Bubbles and confetti break it fast |
+| Howler | Lantern Harbour | Hangs back, then howls: every zombie near it wakes up in a frenzy (quicker, with red eyes). Cure it first |
+| Blinker | Twinkle Funfair | Flickers out, then pops up right beside you. Keep turning |
+| Baker Bigbun | Marshmallow Mall | Boss. Throws dough and calls sleepy friends |
+| The Gloom King | Gloom Tower | Final boss. At two thirds and one third it raises a Gloom Shield and calls Gloomlings: cure them to pop the shield |
+
+**Gloom-touched** zombies show up from the library on, more often the deeper you go. They have red eyes and trail dark smoke, are a bit tougher and quicker, and drop double coins.
+
+Zombies sent after you in waves claw their way up out of the ground.
+
+A hug, a splat of goo, sleepy gas or a stomp drains your **Glow Shield**, which refills after a few seconds. If it runs out you get **too sleepy** and wake up at the last lit lantern (checkpoint). You keep your coins and cured zombies. On **Calm** the shield never drains and slowdowns are gentler, and on **Brave** zombies are quicker.
+
+## Atmosphere
+
+The town is dark and misty under a pale moon. Storm clouds roll past, lightning flashes now and then (thunder follows a moment later), and some street lamps flicker or have gone out. Indoors, the lights buzz and blink. Wind, distant howls and creaks play in the background over a creepy music box, and your heart beats faster when a zombie gets close. Far-off zombies are dark shapes with glowing eyes until they come near. Turn on **Reduce motion** in your system settings to turn off the flashes.
 
 ## Leaderboard
 

@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Neon Zombies: Kid-Friendly Zombie Shooter | Giggaboo</title>
 <!-- Search and link previews: written by tools/make-previews.mjs -->
-<meta name="description" content="A first-person adventure: glow blasters cure goofy zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town. Free, no ads, plays in your browser.">
+<meta name="description" content="A first-person adventure: glow blasters cure spooky zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town. Free, no ads, plays in your browser.">
 <link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-zombies/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Giggaboo">
 <meta property="og:title" content="Neon Zombies: Kid-Friendly Zombie Shooter">
-<meta property="og:description" content="A first-person adventure: glow blasters cure goofy zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town. Free, no ads, plays in your browser.">
+<meta property="og:description" content="A first-person adventure: glow blasters cure spooky zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town. Free, no ads, plays in your browser.">
 <meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-zombies/">
 <meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-zombies.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Neon Zombies: Kid-Friendly Zombie Shooter. Free on Giggaboo.">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Zombies","description":"A first-person adventure: glow blasters cure goofy zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town.","url":"https://iamgnu.github.io/giggaboo/neon-zombies/","image":"https://iamgnu.github.io/giggaboo/previews/neon-zombies.jpg","genre":"Adventure","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Zombies","description":"A first-person adventure: glow blasters cure spooky zombies back into happy townsfolk. Earn coins, buy bigger blasters and light up the whole town.","url":"https://iamgnu.github.io/giggaboo/neon-zombies/","image":"https://iamgnu.github.io/giggaboo/previews/neon-zombies.jpg","genre":"Adventure","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
 <!-- end of search and link previews -->
 <meta name="author" content="Akash (developer), Claude Code (co-developer)">
 <meta name="theme-color" content="#05070f">
@@ -121,7 +121,7 @@ const CFG = {
   player: { radius: 0.22, speed: 3.1, sprint: 1.5, shield: 100, turnPad: 3.0, turnKeys: 2.6, mouse: 0.0024, regenDelay: 4, regen: 7, safeT: 2.5 },
   touch: { look: 0.0065, stick: 60, knob: 26, deadzone: 0.12, sprintAt: 0.9, slop: 10, hold: 0.32 },
   assistPad: 1.7, assistMouse: 1.15,
-  maxDist: 20,
+  maxDist: 17,
   useReach: 1.35,
   magnet: [1.6, 2.6, 3.6, 5],        // coin pull radius by Magnet tier
   color: {
@@ -141,16 +141,38 @@ const SENS_LABEL = { low: 'Low', normal: 'Normal', high: 'High' };
 const SENS_MULT = { low: 0.7, normal: 1, high: 1.35 };
 
 // Zombies. cure: glow needed to cure one (a Glow Pistol hit gives 1). coins: what it drops when cured.
+// Abilities: grab (a hug slows you), sprint (shrieks, then dashes), puddle (goo leaves sticky puddles), stomp (a
+// shockwave along the ground), skitter (zig-zags), gas (sleepy gas up close, and when cured), leap (crouches, then
+// pounces), stealth (nearly invisible in the dark), armor (a lid that soaks up glow), howl (sends zombies near it
+// into a frenzy), blink (vanishes and reappears beside you). keep: stays this far away.
 const ZTYPE = {
-  shuffler:  { name: 'Shuffler', cure: 3, speed: 0.95, radius: 0.3, size: 0.98, hug: 10, hugRange: 0.85, hugCd: 1.2, coins: 5, color: '#8ff0a4', sight: 9 },
-  jogger:    { name: 'Jogger', cure: 3, speed: 2.25, radius: 0.28, size: 1.02, hug: 8, hugRange: 0.85, hugCd: 1.2, coins: 6, color: '#ffb347', sight: 11 },
-  spitter:   { name: 'Spitter', cure: 4, speed: 1.0, radius: 0.3, size: 0.92, keep: 5, gooCd: 3.4, goo: 12, coins: 8, color: '#ff7ad9', sight: 11 },
-  chonk:     { name: 'Chonk', cure: 10, speed: 0.75, radius: 0.46, size: 1.34, hug: 16, hugRange: 1.05, hugCd: 1.5, coins: 15, color: '#5db8ff', sight: 9 },
-  gloomling: { name: 'Gloomling', cure: 2, speed: 1.5, radius: 0.24, size: 0.7, hug: 6, hugRange: 0.75, hugCd: 1.1, coins: 2, color: '#c58bff', sight: 14 },
+  shuffler:  { name: 'Shuffler', cure: 3, speed: 0.95, radius: 0.3, size: 0.98, hug: 10, hugRange: 0.85, hugCd: 1.2, coins: 5, color: '#8ff0a4', sight: 9, grab: 1 },
+  jogger:    { name: 'Jogger', cure: 3, speed: 2.0, radius: 0.28, size: 1.02, hug: 8, hugRange: 0.85, hugCd: 1.2, coins: 6, color: '#ffb347', sight: 11, sprint: 1 },
+  spitter:   { name: 'Spitter', cure: 4, speed: 1.0, radius: 0.3, size: 0.92, keep: 5, gooCd: 3.4, goo: 12, coins: 8, color: '#ff7ad9', sight: 11, puddle: 1 },
+  chonk:     { name: 'Chonk', cure: 10, speed: 0.75, radius: 0.46, size: 1.34, hug: 16, hugRange: 1.05, hugCd: 1.5, coins: 15, color: '#5db8ff', sight: 9, stomp: 12 },
+  gloomling: { name: 'Gloomling', cure: 2, speed: 1.5, radius: 0.24, size: 0.7, hug: 6, hugRange: 0.75, hugCd: 1.1, coins: 2, color: '#c58bff', sight: 14, skitter: 1 },
+  bloater:   { name: 'Bloater', cure: 6, speed: 0.6, radius: 0.42, size: 1.2, gas: 1.9, coins: 12, color: '#b7ff3b', sight: 9 },
+  leaper:    { name: 'Leaper', cure: 4, speed: 1.3, radius: 0.28, size: 0.95, hug: 12, hugRange: 0.85, hugCd: 1.2, coins: 9, color: '#ffe14d', sight: 11, leap: 1 },
+  lurker:    { name: 'Lurker', cure: 4, speed: 1.2, radius: 0.28, size: 1.05, hug: 12, hugRange: 0.85, hugCd: 1.2, coins: 9, color: '#7dffcf', sight: 10, stealth: 1 },
+  binlid:    { name: 'Bin-Lid', cure: 4, speed: 0.95, radius: 0.32, size: 1.02, hug: 12, hugRange: 0.9, hugCd: 1.3, coins: 10, color: '#c8d0e0', sight: 9, armor: 7 },
+  howler:    { name: 'Howler', cure: 5, speed: 0.95, radius: 0.3, size: 1.05, keep: 6, coins: 12, color: '#ff5d5d', sight: 12, howl: 1 },
+  blinker:   { name: 'Blinker', cure: 5, speed: 1.05, radius: 0.28, size: 1.0, hug: 12, hugRange: 0.85, hugCd: 1.2, coins: 11, color: '#9d7bff', sight: 11, blink: 1 },
   baker:     { name: 'Baker Bigbun', cure: 150, speed: 0.55, radius: 0.78, size: 2.1, hug: 14, hugRange: 1.4, hugCd: 1.6, gooCd: 3.6, goo: 12, fan: 3, coins: 200, color: '#ffd27a', sight: 16, boss: 'BAKER BIGBUN', helpers: 3 },
   king:      { name: 'The Gloom King', cure: 240, speed: 0.45, radius: 0.9, size: 2.5, hug: 14, hugRange: 1.5, hugCd: 1.6, gooCd: 3.0, goo: 12, fan: 5, coins: 400, color: '#b26bff', sight: 18, boss: 'THE GLOOM KING', guards: 4 },
 };
-const LETTER_Z = { s: 'shuffler', j: 'jogger', o: 'spitter', c: 'chonk', b: 'baker', g: 'king' };
+const LETTER_Z = { s: 'shuffler', j: 'jogger', o: 'spitter', c: 'chonk', b: 'baker', g: 'king', B: 'bloater', d: 'leaper', m: 'lurker', K: 'binlid', h: 'howler', w: 'blinker' };
+// The first time you meet each new kind (and a Gloom-touched one): a banner with how to beat it
+const MEET = {
+  bloater: ['NEW ZOMBIE: BLOATER', 'It puffs sleepy gas up close. Cure it from far away!'],
+  leaper: ['NEW ZOMBIE: LEAPER', 'It crouches, then pounces. Step aside, and glow it while it\'s dizzy!'],
+  lurker: ['NEW ZOMBIE: LURKER', 'It hides in the dark. Watch for glowing eyes!'],
+  binlid: ['NEW ZOMBIE: BIN-LID', 'Its lid soaks up glow until it clangs off. Bubbles break it fast!'],
+  howler: ['NEW ZOMBIE: HOWLER', 'Its howl sends zombies into a frenzy. Cure it first!'],
+  blinker: ['NEW ZOMBIE: BLINKER', 'It flickers, then pops up right beside you. Keep turning!'],
+  elite: ['GLOOM-TOUCHED!', 'Red eyes and dark smoke: tougher and quicker, and double coins.'],
+};
+// How many zombies are Gloom-touched, area by area
+const ELITE = [0, 0, 0.08, 0.1, 0.12, 0.15, 0.18, 0.2];
 
 // The blasters. kind: hit (one bolt), spread (pellets), lob (bubble that bursts), cone (continuous chill),
 // beam (continuous, through every zombie in line), rail (charge, pierces), boom (one huge burst).
@@ -215,7 +237,8 @@ const DECO = { l: { name: 'lamp', r: 0.16 }, t: { name: 'tree', r: 0.34 }, u: { 
 
 // The town, area by area. Map letters:
 //   walls: see WALLS · . floor · p start · e exit gate · f checkpoint lantern · * secret star · a ammo crate
-//   s shuffler · j jogger · o spitter · c chonk · b Baker Bigbun · g the Gloom King
+//   s shuffler · j jogger · o spitter · c chonk · B bloater · d leaper · m lurker · K bin-lid · h howler · w blinker
+//   b Baker Bigbun · g the Gloom King
 //   r survivor · n named survivor (area.named) · k gate key · v switch · q carousel · z backup spot for waves
 //   l lamp · t tree · u bench · x crates · y balloons · i hydrant
 // Zombie letters only say how many of each kind start in each part of the area: every visit they start on
@@ -237,7 +260,7 @@ const AREAS = [
       'A........tt............A..f..A',
       'AAAA..p..tt..AAAAAA.....s....A',
       'A............A....A..........A',
-      'A..l.........A..r.A....s..l..A',
+      'A..l.........A..r.A....B..l..A',
       'A............A....A..........A',
       'A..i...a.....AA..AA.........eA',
       'A..t........s...........tt...A',
@@ -247,13 +270,13 @@ const AREAS = [
     ] },
   { name: 'Bumblebee Park', icon: 'tree', par: 240, sky: ['#061a2c', '#1d5260'], floor: ['#0d2219', '#163a2a'], grid: '93,255,158', walls: { '#': '#9cff2e' },
     goals: [{ t: 'rescue', n: 3, text: 'Rescue 3 survivors' }],
-    wake: { secs: 8, waves: ['sj', 'jss'] },
+    wake: { secs: 8, waves: ['sj', 'jsd'] },
     radio: { start: "Tuktuk's radio: Joggers in the park! Joggers are quick, so keep glowing.", exit: "Tuktuk's radio: Everyone's safe. Head for the gate!" },
     map: [
       '##################################',
       '#p....t.....H.......t.......H..*.#',
       '#...........H...j.......t...H....#',
-      '#..t...s....H.............j.H..r.#',
+      '#..t...s....H.............d.H..r.#',
       '#...........HHHHH..HHHHH....H....#',
       '#....HHHH...............s........#',
       '#....H*.H.....t....t.........HHHH#',
@@ -262,10 +285,10 @@ const AREAS = [
       '#..s............H.r.H.....j..H...#',
       '#.......t.......H...H........HH.H#',
       '#..............HHH.HHH...........#',
-      '#.l....j..............s......f...#',
+      '#.l....j..............B......f...#',
       '#.........HHHH...t........l......#',
       '#..t......H..H.......HHHHH.......#',
-      '#.........H.rH...j...H...H...j...#',
+      '#.........H.rH...d...H...H...j...#',
       '#..s......H..H.......H.*.H.......#',
       '#.........HH.H.........s.....t..e#',
       '#.....l..........a...............#',
@@ -274,13 +297,13 @@ const AREAS = [
   { name: 'Page-Turner Library', icon: 'book', par: 300, indoor: true, sky: ['#120a1c', '#2c1a3c'], floor: ['#1e140e', '#33231a'], grid: '255,190,110', walls: { T: '#ff8a3d' },
     named: 'Shubu',
     goals: [{ t: 'key', text: 'Find the gate key' }, { t: 'rescue', n: 1, text: 'Rescue Shubu' }],
-    wake: { secs: 10, waves: ['sso', 'sjo', 'ss'] },
+    wake: { secs: 10, waves: ['smo', 'sjo', 'ms'] },
     radio: { start: "Tuktuk's radio: Shubu is stuck in the library archive! The gate key is in the reading room.", g1: "Tuktuk's radio: The archive is open. Find Shubu!", exit: "Shubu: Thank you, Ranger! The exit's this way!" },
     map: [
       'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
       'T....L.....L.....L.....L......*T',
       'T.p..L..s..L.....L..o..L.......T',
-      'T....L.....L..s..L.....L...s...T',
+      'T....L.....L..m..L.....L...s...T',
       'T....L.....L.....L.....L.......T',
       'T..........................f...T',
       'T......o........s..............T',
@@ -289,13 +312,13 @@ const AREAS = [
       'T..k..L...s...o......L...o.....T',
       'T.....L..............L.........T',
       'T.....LLLL.LLLL..LLLLL.........T',
-      'T..s.........a..........s......T',
-      'T*........o...........s........T',
+      'T..m.........a..........s......T',
+      'T*........o...........B........T',
       'TLLLLLLLLLLLLLL|LLLLLLLLLLLLLLLT',
       'T....L.........................T',
       'T....L....s.......L.L.....o....T',
       'T.n..L............L.L..........T',
-      'T....L.......o....L.L....s.....T',
+      'T....L.......o....L.L....m.....T',
       'T..........................e...T',
       'T*.............s...............T',
       'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
@@ -306,18 +329,18 @@ const AREAS = [
     map: [
       'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
       'M........M..........M...........*M',
-      'M..s.....M....o.....M.....s......M',
+      'M..s.....M....o.....M.....K......M',
       'M........M..........M............M',
       'M.v......M....s.....M............M',
       'M........MMMM....MMMM.......o....M',
       'M..o...........p.............s...M',
-      'M.......s.....................v..M',
+      'M.......m.....................v..M',
       'MMMMMM..MMMMMM....MMMMMM..MMMMMMMM',
       'M....M..M....M....M....M..M......M',
       'M.*..M..M.a..M....M..s.M..M..o...M',
       'M....M..M....M....M....M..M......M',
       'M....M..MM.MMM....MMM.MM..MMM.MMMM',
-      'M......s..........f..........s...M',
+      'M......K..........f..........s...M',
       'MMMMMMMMMMMMMM======MMMMMMMMMMMMMM',
       'M................................M',
       'M....t......................t....M',
@@ -331,25 +354,25 @@ const AREAS = [
     ] },
   { name: 'Lantern Harbour', icon: 'anchor', par: 330, sky: ['#040c22', '#15345e'], floor: ['#161420', '#26222e'], grid: '255,210,63', walls: { A: '#3be8ff', T: '#ff7ad9' },
     goals: [{ t: 'cureZone', zone: [16, 9, 22, 12], text: 'Cure the zombies on the pier' }, { t: 'rescue', n: 2, text: 'Rescue 2 sailors' }],
-    wake: { secs: 10, waves: ['ssj', 'cso'] },
-    radio: { start: "Tuktuk's radio: Chonks on the docks! Big softies, but a Chonk takes a lot of glow.", g1: "Tuktuk's radio: The pier is clear. Two sailors still need a hand!", exit: "Tuktuk's radio: Ahoy! The harbour lights are back on." },
+    wake: { secs: 10, waves: ['shj', 'cso'] },
+    radio: { start: "Tuktuk's radio: Chonks on the docks! Back away when one stomps, and watch out for Howlers.", g1: "Tuktuk's radio: The pier is clear. Two sailors still need a hand!", exit: "Tuktuk's radio: Ahoy! The harbour lights are back on." },
     map: [
       'AAAAAAAAAATTTTTTTTTTAAAAAAAAAAAAAAA',
       'A..p.......l.........l..........*.A',
-      'A.......s........c.........s......A',
+      'A.......K........c.........s......A',
       'A...CCC.....CC........CCC....f....A',
-      'A...CCC..o..CC...s....CCC..c......A',
+      'A...CCC..o..CC...h....CCC..c......A',
       'A.........................o.......A',
       'A.l.....l........l........l.....l.A',
       '~~~~~..~~~~~~~~~~~..~~~~~~~~~..~~~~',
       '~~~~~..~~~~~~~~~~~..~~~~~~~~~..~~~~',
       '~~.......~~~~~~~.......~~~~~.....~~',
       '~~...c...~~~~~~~...s...~~~~~..r..~~',
-      '~~.s...s.~~*~~~~.o...s.~~~~~.....~~',
+      '~~.s...B.~~*~~~~.o...s.~~~~~.....~~',
       '~~.......~~.~~~~..c....~~~~~~~..~~~',
       '~~~~..~~~~~.~~~~~~..~~~~~~~~~~..~~~',
       '~~~~..~~~~~.......................~',
-      '~~~~..~~~~~..s.........c......s...~',
+      '~~~~..~~~~~..s.........c......h...~',
       '~~.........CC.........CC..........~',
       '~~.r..o....CC...a.....CC....e.....~',
       '~~...........s.................*..~',
@@ -358,8 +381,8 @@ const AREAS = [
   { name: 'Twinkle Funfair', icon: 'wheel', par: 360, sky: ['#14062c', '#4c1c5e'], floor: ['#170d26', '#28143e'], grid: '255,122,217', walls: {},
     named: 'Aryan',
     goals: [{ t: 'switch', n: 1, text: 'Switch on the carousel' }, { t: 'hold', secs: 45, text: 'Hold the carousel' }, { t: 'rescue', n: 1, text: 'Rescue Aryan' }],
-    waves: [{ at: 0, z: 'sssj' }, { at: 9, z: 'ssjo' }, { at: 18, z: 'sjjso' }, { at: 27, z: 'ssocj' }, { at: 36, z: 'sjsjo' }],
-    wake: { secs: 10, waves: ['sjo', 'jsj', 'ss'] },
+    waves: [{ at: 0, z: 'sssj' }, { at: 9, z: 'swjo' }, { at: 18, z: 'sjdso' }, { at: 27, z: 'swocj' }, { at: 36, z: 'hjsjw' }],
+    wake: { secs: 10, waves: ['sjw', 'jsd', 'sw'] },
     radio: { start: "Tuktuk's radio: The funfair is packed! Switch the carousel on and keep it glowing.", g1: "Tuktuk's radio: Here come the zombies! Stay by the carousel until the music stops.", g2: "Tuktuk's radio: Aryan is hiding in the striped tent!", exit: "Aryan: Woo-hoo! Thanks, Ranger!" },
     map: [
       'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF',
@@ -367,13 +390,13 @@ const AREAS = [
       'F..s......................o.......F',
       'F....FFF.......FFFFFF.......FFF...F',
       'F....FFF.......F....F.......FFF...F',
-      'F..z.FFF...j...F.n..F...s...FFF...F',
+      'F..z.FFF...j...F.n..F...w...FFF...F',
       'F..............FF.FFF.............F',
       'F......y...................y......F',
       'F.................................F',
       'F..........l...........l..........F',
       'F..s..............................F',
-      'F.z..........................s...zF',
+      'F.z..........................d...zF',
       'F................q...v...........*F',
       'F.......j.........................F',
       'F..........l...........l..........F',
@@ -381,7 +404,7 @@ const AREAS = [
       'F....FFF.......................o..F',
       'F....FFF..y.....FFFF.....y........F',
       'F....FFF........F..F..............F',
-      'F..s............F.aF.....s....FFF.F',
+      'F..w............F.aF.....s....FFF.F',
       'F.......z.......FF.F..........F.e.F',
       'F................p.....z......F...F',
       'F*................................F',
@@ -393,10 +416,10 @@ const AREAS = [
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
       'X.p...X.......X.........X........*X',
-      'X.....X..s....X...o.....X..s......X',
+      'X.....X..s....X...o.....X..B......X',
       'X.....X.......X.........X.........X',
       'X.....XXXX.XXXX.........XXXX.XXX..X',
-      'X..s....................s.........X',
+      'X..s....................K.........X',
       'X..........CC.....CC........o.....X',
       'XXXX.XXXXX.CC.....CC..XXXXXXXX.XXXX',
       'X......X..............X.......c...X',
@@ -404,14 +427,14 @@ const AREAS = [
       'X......X..............X.......X...X',
       'X......XXX.XXXXXXXXXXXX..XXXXXX...X',
       'X.......................f.........X',
-      'X..o.......s.......o..........s...X',
+      'X..h.......m.......o..........s...X',
       'XXXXXXXXXXXX|XXXXXXXXXXXXXXXXXXXXXX',
       'X.....X.......X.......X...........X',
-      'X..v..X...s...X...o...X.....c.....X',
+      'X..v..X...K...X...o...X.....c.....X',
       'X.....X.......X.......X...........X',
       'X.....XX.XXX..XXX.XX..XXX.XXX..v..X',
       'X..s......................a.......X',
-      'X*....j.........s.........j.......X',
+      'X*....w.........s.........d.......X',
       'XXXXXXXXXXXXXXXX======XXXXXXXXXXXXX',
       'X................e...............*X',
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
@@ -431,16 +454,16 @@ const AREAS = [
       'G*............e..............G',
       'GGGGGGGGGGGG======GGGGGGGGGGGG',
       'G.......G............G.......G',
-      'G..o....G...s....s...G....o..G',
+      'G..o....G...m....s...G....h..G',
       'G.......G............G.......G',
       'G.v.....GGGG..f...GGGG.....v.G',
       'G............................G',
       'G...c.........a.........c....G',
       'GGGGGG...GGGGGGGGGGGG...GGGGGG',
       'G............................G',
-      'G..s.....s..........s....s...G',
+      'G..K.....s..........w....B...G',
       'G............................G',
-      'G.....j......p.........j.....G',
+      'G.....d......p.........j.....G',
       'G*..........................*G',
       'GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
     ] },
@@ -448,13 +471,19 @@ const AREAS = [
 const STAR_COINS = 30, RESCUE_COINS = 25;
 const WAKE_R = 3; // how close you stay to a survivor for the wake-up ring to fill
 const GROANS = {
-  shuffler: ['mmmrrr… snacks?', 'hugs?', 'sleepy…', 'zzz… cookies?', 'mrrr… pancakes?', 'nap time…'],
-  jogger: ['jog jog jog…', 'hup, hup…', 'mrrr… marathon?', 'zoom zoom…'],
-  spitter: ['ptooey!', 'goo-goo?', 'mmm… bubbles?'],
-  chonk: ['biiig hug!', 'mmmmrrr…', 'snack time?'],
-  gloomling: ['gloo?', 'mip!'],
-  baker: ['Who wants a bun?', 'Muffins for everyone!', 'Mmm… doughy!'],
-  king: ['Sleepy time forever!', 'Mmm… gloomy!', 'Nap with me!'],
+  shuffler: ['grrrr…', 'hhhhhh…', '…sleeeep…', '…join us…', 'mmmrrrgh…', '…so… tired…'],
+  jogger: ['hhh… hhh… hhh…', 'RRRAAAH!', "…can't… stop…", 'heh… heh…'],
+  spitter: ['hhkkk… PTOO!', 'glrrrk…', '…gooo…'],
+  chonk: ['GRRRRR…', '…huuungry…', 'RRRAAAH!'],
+  gloomling: ['hissss…', 'kkkk!', 'hee hee…'],
+  bloater: ['…blurrrp…', 'hhhhfff…', '…so… full…'],
+  leaper: ['hrrk… hrrk…', 'kkkhhh…', '…pounce…'],
+  lurker: ['…over… here…', 'shhhh…', '…behind… you…'],
+  binlid: ['…clang… clang…', 'grrrr…', '…my… lid…'],
+  howler: ['aaawooo…', '…hrrrr…', '…wake… UP…'],
+  blinker: ['…here…', '…now… there…', 'hee… hee…'],
+  baker: ['Muffins… for… everyone…', 'Stay… for… supper…', 'Mmm… so… doughy…'],
+  king: ['Sleep… forever…', 'The Gloom… is… everywhere…', 'Join… my… court…'],
 };
 const THANKS = ['Thanks!', 'Thank you!', 'Yay!', 'I feel great!', 'Woo-hoo!', 'Hooray!'];
 
@@ -506,7 +535,7 @@ class Pool {
 // ============================================================
 const canvas = document.getElementById('game');
 let ctx = canvas.getContext('2d', { alpha: false });
-let rs = 1, gloomGrad = null, hurtGrad = null, vignette = null;
+let rs = 1, gloomGrad = null, hurtGrad = null, vignette = null, gasGrad = null;
 
 function resize() {
   const s = Math.min(innerWidth / W, innerHeight / H);
@@ -519,8 +548,10 @@ function resize() {
   // Hugs make the edges glow a soft purple, never red
   hurtGrad = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.9);
   hurtGrad.addColorStop(0, 'rgba(190,120,255,0)'); hurtGrad.addColorStop(1, 'rgba(190,120,255,0.7)');
-  vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 1.05);
-  vignette.addColorStop(0, 'rgba(0,0,0,0)'); vignette.addColorStop(1, 'rgba(4,2,14,0.45)');
+  gasGrad = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, H * 0.95);
+  gasGrad.addColorStop(0, 'rgba(170,230,60,0.12)'); gasGrad.addColorStop(1, 'rgba(120,190,30,0.75)');
+  vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, H * 1.0);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)'); vignette.addColorStop(0.6, 'rgba(3,2,10,0.35)'); vignette.addColorStop(1, 'rgba(2,1,8,0.82)');
 }
 function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; }
 function rr(g, x, y, w, h, r) { // a rounded rectangle path (roundRect where the browser has it)
@@ -554,20 +585,7 @@ function tinted(src, color, a) {
 }
 
 // ---------------- Characters ----------------
-// Faces: big googly eyes (sleepy lids for zombies), a goofy mouth and pink cheeks.
-function eyes(g, x, y, r, look, sleepy, skin) {
-  for (const s of [-1, 1]) {
-    const ex = x + s * r * 1.15;
-    circ(g, ex, y, r); fo(g, '#ffffff', 3);
-    const lx = look === 'cross' ? -s * r * 0.35 : look * r * 0.35;
-    circ(g, ex + lx, y + r * 0.2, r * 0.42); g.fillStyle = '#1a1030'; g.fill();
-    circ(g, ex + lx + r * 0.15, y + r * 0.02, r * 0.14); g.fillStyle = '#ffffff'; g.fill();
-    if (sleepy) { // a droopy eyelid over the top
-      g.beginPath(); g.arc(ex, y, r + 0.5, Math.PI * 1.02, Math.PI * 1.98); g.closePath();
-      g.fillStyle = skin; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
-    }
-  }
-}
+// The townsfolk's friendly faces: pink cheeks and a smile (or an "o" when they need help).
 function cheeks(g, x, y, d, r) { g.globalAlpha = 0.55; for (const s of [-1, 1]) { circ(g, x + s * d, y, r); g.fillStyle = '#ff8cbe'; g.fill(); } g.globalAlpha = 1; }
 function mouth(g, x, y, w, kind) {
   g.strokeStyle = INK; g.lineWidth = 3.5; g.lineCap = 'round';
@@ -578,128 +596,317 @@ function mouth(g, x, y, w, kind) {
   else { g.moveTo(x - w / 2, y); g.quadraticCurveTo(x - w / 4, y + 5, x, y); g.quadraticCurveTo(x + w / 4, y - 5, x + w / 2, y); g.stroke(); } // wavy
   g.lineCap = 'butt';
 }
-// One zombie, front view, feet at the bottom of a 128×128 picture. f: the walk frame (0/1), up: arms raised.
-function zombieArt(type, f, up) { // drawn at 1.5x so they stay sharp up close
-  const { c, g } = mkCanvas(192, 192); g.scale(1.5, 1.5);
-  const T = ZTYPE[type];
-  const Z = {
-    shuffler: { skin: '#a6f0b0', top: '#7fb6ff', top2: '#cfe4ff', legs: '#5f86d6', bw: 44, bh: 42, hr: 23, look: 'cross', sleepy: true, mouth: 'wavy' },
-    jogger:   { skin: '#d5f58a', top: '#ff9a3d', top2: '#ffd8a8', legs: '#3a4a8a', bw: 34, bh: 46, hr: 21, look: 1, sleepy: true, mouth: 'o' },
-    spitter:  { skin: '#e9b3ff', top: '#ff7ad9', top2: '#ffd0f0', legs: '#7a3a8a', bw: 46, bh: 34, hr: 25, look: -1, sleepy: false, mouth: 'o' },
-    chonk:    { skin: '#9ee8ff', top: '#4d7dff', top2: '#ffe066', legs: '#2c3c8a', bw: 76, bh: 50, hr: 24, look: 'cross', sleepy: true, mouth: 'grin' },
-    gloomling:{ skin: '#c58bff', top: '#9a5cf0', top2: '#e2c8ff', legs: '#6a3ab0', bw: 40, bh: 26, hr: 20, look: 0, sleepy: false, mouth: 'smile' },
-  }[type];
-  const cx = 64, ground = 125, legH = type === 'gloomling' ? 6 : 14;
-  const bodyB = ground - legH, bodyT = bodyB - Z.bh, headY = bodyT - Z.hr * 0.7;
-  // legs (one steps forward each frame)
-  if (type !== 'gloomling') for (const s of [-1, 1]) {
-    const lift = (s === (f ? 1 : -1)) ? 4 : 0;
-    rr(g, cx + s * Z.bw * 0.22 - 7, bodyB - 4 - lift, 14, legH + 4, 5); fo(g, Z.legs, 3);
-    rr(g, cx + s * Z.bw * 0.22 - 9, ground - 6 - lift, 18, 7, 3); fo(g, '#2a2440', 3); // shoes
-  }
-  // arms reaching forward: drawn behind the body, hands up front
-  const armY = bodyT + 10, reach = up ? -30 : -10;
+// ---------------- Zombie faces and bodies: spooky, never gory ----------------
+// Where each zombie's eyes are in its 128 × 128 picture (for the glowing eyes drawn over it in the dark)
+const EYES = {};
+function teeth(g, x0, x1, y, n, h, dir, col = '#e9e4c4') { // a row of crooked teeth along y, pointing down (dir 1) or up (-1)
+  const w = (x1 - x0) / n;
+  g.beginPath();
+  for (let i = 0; i < n; i++) { const a = x0 + i * w, hh = h * (0.65 + ((i * 7) % 5) * 0.12); g.moveTo(a, y); g.lineTo(a + w * 0.5, y + dir * hh); g.lineTo(a + w, y); }
+  g.fillStyle = col; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.4; g.stroke();
+}
+// Sunken eye sockets with small glowing eyes, a heavy brow and a jagged mouth
+function zface(g, cx, hy, hr, Z, up) {
+  const ex = hr * 0.4, ey = hy - hr * 0.1;
   for (const s of [-1, 1]) {
-    const bob = (s === (f ? 1 : -1)) ? -5 : 3;
-    g.beginPath(); g.moveTo(cx + s * Z.bw * 0.42, armY); g.lineTo(cx + s * (Z.bw * 0.5 + 10), armY + reach + bob);
-    g.strokeStyle = INK; g.lineWidth = 15; g.lineCap = 'round'; g.stroke();
-    g.strokeStyle = Z.top; g.lineWidth = 9; g.stroke(); g.lineCap = 'butt';
-    circ(g, cx + s * (Z.bw * 0.5 + 10), armY + reach + bob - 3, 7); fo(g, Z.skin, 3);
+    ell(g, cx + s * ex, ey + (s > 0 ? 1.5 : 0), hr * 0.3, hr * (s > 0 ? 0.27 : 0.23)); g.fillStyle = '#0c0614'; g.fill(); // the socket
+    circ(g, cx + s * ex + (Z.look || 0) * hr * 0.06, ey + (s > 0 ? 1.5 : 0), hr * 0.12); g.fillStyle = Z.eye; g.fill();
+    circ(g, cx + s * ex + (Z.look || 0) * hr * 0.06, ey + (s > 0 ? 1.5 : 0), hr * 0.055); g.fillStyle = '#ffffff'; g.fill();
+    g.beginPath(); g.moveTo(cx + s * ex * 1.9, ey - hr * 0.3); g.lineTo(cx + s * ex * 0.35, ey - hr * 0.16); // the brow, angled down to the middle
+    g.strokeStyle = INK; g.lineWidth = 3.2; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
   }
-  // body
-  if (type === 'chonk' || type === 'gloomling') { ell(g, cx, bodyB - Z.bh / 2, Z.bw / 2, Z.bh / 2 + 4); fo(g, Z.top); }
-  else { rr(g, cx - Z.bw / 2, bodyT, Z.bw, Z.bh + 2, 16); fo(g, Z.top); }
+  g.fillStyle = '#1a0e22'; for (const s of [-1, 1]) { ell(g, cx + s * hr * 0.09, hy + hr * 0.2, hr * 0.05, hr * 0.08); g.fill(); } // nose holes
+  const my = hy + hr * 0.5, mw = hr * (Z.mouth === 'tusks' ? 0.9 : 0.62);
+  const open = Z.mouth === 'scream' ? 0.5 : Z.mouth === 'slack' ? 0.38 : Z.mouth === 'drool' ? 0.32 : 0.14;
+  const mh = hr * (up ? open + 0.22 : open);
+  g.beginPath(); // a lopsided open mouth
+  g.moveTo(cx - mw / 2, my); g.quadraticCurveTo(cx - mw * 0.1, my - mh * 0.35, cx + mw / 2, my + 1.5);
+  g.quadraticCurveTo(cx + mw * 0.2, my + mh * 1.2, cx - mw / 2, my); g.closePath();
+  g.fillStyle = '#16060e'; g.fill(); g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke();
   g.save(); g.clip();
-  if (type === 'shuffler') { g.fillStyle = Z.top2; for (let i = 0; i < 4; i++) g.fillRect(cx - Z.bw / 2, bodyT + 6 + i * 11, Z.bw, 4); } // pyjama stripes
-  if (type === 'jogger') { g.fillStyle = Z.top2; g.fillRect(cx - 3, bodyT, 6, Z.bh); g.fillRect(cx - Z.bw / 2, bodyT + 24, Z.bw, 4); }
-  if (type === 'spitter') { g.fillStyle = Z.top2; for (let i = 0; i < 5; i++) { circ(g, cx - 16 + i * 8, bodyT + 10 + (i % 2) * 12, 3.5); g.fill(); } }
-  if (type === 'chonk') { g.fillStyle = Z.top2; ell(g, cx, bodyB - Z.bh / 2 + 6, Z.bw * 0.28, Z.bh * 0.32); g.fill(); }
+  teeth(g, cx - mw / 2, cx + mw / 2, my - mh * 0.15, Z.mouth === 'tusks' ? 4 : 6, hr * 0.16, 1);
+  if (Z.mouth !== 'slack') teeth(g, cx - mw * 0.4, cx + mw * 0.4, my + mh * 0.95, 5, hr * 0.13, -1);
   g.restore();
-  if (type === 'chonk') { ell(g, cx, bodyB - Z.bh / 2, Z.bw / 2, Z.bh / 2 + 4); g.strokeStyle = INK; g.lineWidth = 4; g.stroke(); }
-  // head
-  const puff = type === 'spitter' && up;
-  circ(g, cx, headY, Z.hr); fo(g, Z.skin);
-  if (puff) { for (const s of [-1, 1]) { circ(g, cx + s * Z.hr * 0.7, headY + Z.hr * 0.45, Z.hr * 0.42); fo(g, Z.skin, 3); } }
-  eyes(g, cx, headY - 3, Z.hr * 0.36, Z.look, Z.sleepy, Z.skin);
-  cheeks(g, cx, headY + Z.hr * 0.42, Z.hr * 0.72, 4.5);
-  mouth(g, cx, headY + Z.hr * 0.5, Z.hr * 0.6, puff ? 'o' : Z.mouth);
-  // hats
-  const top = headY - Z.hr;
-  if (type === 'shuffler') { // a floppy night cap with a pompom
-    g.beginPath(); g.moveTo(cx - Z.hr * 0.9, top + 8); g.quadraticCurveTo(cx - 2, top - 26, cx + 26, top - 6); g.quadraticCurveTo(cx + 6, top - 2, cx + Z.hr * 0.9, top + 8); g.closePath(); fo(g, '#8a5cff');
-    rr(g, cx - Z.hr * 0.95, top + 3, Z.hr * 1.9, 9, 4); fo(g, '#e2d4ff', 3);
-    circ(g, cx + 27, top - 5, 6); fo(g, '#fff4b8', 3);
-  } else if (type === 'jogger') { // sweatband
-    rr(g, cx - Z.hr - 1, headY - Z.hr * 0.62, Z.hr * 2 + 2, 9, 4); fo(g, '#ff4d6d', 3);
-    g.fillStyle = '#ffffff'; g.fillRect(cx - 4, headY - Z.hr * 0.62 + 2, 8, 5);
-  } else if (type === 'spitter') { // beret
-    ell(g, cx - 3, top + 4, Z.hr * 0.95, 9); fo(g, '#ff4fa8', 3);
-    circ(g, cx - 3, top - 5, 3.5); fo(g, '#ff4fa8', 2);
-  } else if (type === 'chonk') { // tiny party hat
-    g.beginPath(); g.moveTo(cx - 11, top + 4); g.lineTo(cx + 3, top - 22); g.lineTo(cx + 13, top + 4); g.closePath(); fo(g, '#ffe066', 3);
-    g.fillStyle = '#ff5f9e'; g.fillRect(cx - 5, top - 6, 12, 4);
-    circ(g, cx + 3, top - 23, 4); fo(g, '#ff5f9e', 2);
-  } else if (type === 'gloomling') { // a wobbly antenna
-    g.beginPath(); g.moveTo(cx, top + 2); g.quadraticCurveTo(cx + 8, top - 10, cx + 2, top - 16); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
-    circ(g, cx + 2, top - 17, 4.5); fo(g, '#ffe066', 2);
+  if (Z.mouth === 'tusks') for (const s of [-1, 1]) { g.beginPath(); g.moveTo(cx + s * mw * 0.32, my + 3); g.lineTo(cx + s * mw * 0.4, my - hr * 0.3); g.lineTo(cx + s * mw * 0.18, my + 2); g.closePath(); fo(g, '#e9e4c4', 1.6); }
+  if (Z.mouth === 'drool') { // purple goo dribbling from the mouth
+    g.strokeStyle = '#d27aff'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx + mw * 0.15, my + mh * 0.6); g.quadraticCurveTo(cx + mw * 0.2, my + mh + 6, cx + mw * 0.1, my + mh + 12); g.stroke();
+    circ(g, cx + mw * 0.1, my + mh + 13, 2.8); g.fillStyle = '#d27aff'; g.fill(); g.lineCap = 'butt';
   }
+  // stitches across one cheek
+  g.strokeStyle = 'rgba(20,10,30,0.8)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(cx - hr * 0.85, hy + hr * 0.05); g.lineTo(cx - hr * 0.5, hy + hr * 0.42);
+  for (let k = 0; k < 3; k++) { const t = 0.2 + k * 0.3, x = cx - hr * 0.85 + hr * 0.35 * t, y = hy + hr * 0.05 + hr * 0.37 * t; g.moveTo(x - 3, y + 2.2); g.lineTo(x + 3, y - 2.2); }
+  g.stroke();
+}
+// A clawed hand: a knobbly palm with three long fingers spread toward you
+function claw(g, x, y, r, ang, skin) {
+  for (let k = -1; k <= 1; k++) {
+    const a = ang + k * 0.45, x1 = x + Math.cos(a) * r * 2.1, y1 = y + Math.sin(a) * r * 2.1;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a - 0.3) * r * 1.4, y + Math.sin(a - 0.3) * r * 1.4, x1, y1);
+    g.strokeStyle = INK; g.lineWidth = r * 0.95 + 2.5; g.lineCap = 'round'; g.stroke();
+    g.strokeStyle = skin; g.lineWidth = r * 0.95; g.stroke();
+    circ(g, x1, y1, r * 0.28); g.fillStyle = '#20141e'; g.fill(); // a dark nail
+  }
+  g.lineCap = 'butt';
+  circ(g, x, y, r); fo(g, skin, 2.5);
+}
+function torn(g, x0, x1, y, n, d) { // a ragged hem: a zig-zag edge from x1 back to x0
+  const w = (x1 - x0) / n;
+  for (let i = n; i >= 0; i--) g.lineTo(x0 + i * w, y + (i % 2 ? d : -d * 0.3) * (0.6 + ((i * 5) % 3) * 0.25));
+}
+// One zombie, front view, feet at the bottom of a 128 × 128 picture (drawn at 1.5x so they stay sharp up close).
+// f: the walk frame (0/1), lurching from side to side; up: the attack pose (arms high, mouth wide).
+// bare: the Bin-Lid once its lid has clanged off.
+const ZLOOK = {
+  shuffler: { skin: '#9dbb8a', skin2: '#6c8a62', top: '#4b5d8c', top2: '#7f91c2', legs: '#36426a', bw: 44, bh: 42, hr: 22, eye: '#c8ff5a', tilt: 0.16, hunch: 7, mouth: 'slack', look: -1 },
+  jogger:   { skin: '#b6bd7c', skin2: '#848c58', top: '#a14e1e', top2: '#e0a060', legs: '#262f5c', bw: 34, bh: 46, hr: 20, eye: '#ffb347', tilt: -0.05, hunch: 10, mouth: 'scream', look: 1 },
+  spitter:  { skin: '#b796c6', skin2: '#86679a', top: '#74295c', top2: '#c46aa4', legs: '#44264f', bw: 46, bh: 34, hr: 24, eye: '#ff7ad9', tilt: 0.09, hunch: 5, mouth: 'drool', look: 0 },
+  chonk:    { skin: '#86a8b7', skin2: '#5c7a88', top: '#2c4278', top2: '#8e8a62', legs: '#212c5c', bw: 76, bh: 52, hr: 19, eye: '#5db8ff', tilt: 0, hunch: -6, mouth: 'tusks', look: 0 },
+  bloater:  { skin: '#a9c46a', skin2: '#7a9446', top: '#56662a', top2: '#c8d880', legs: '#3a3a22', bw: 70, bh: 56, hr: 16, eye: '#d8ff3b', tilt: 0.06, hunch: 0, mouth: 'slack', look: 0, legH: 8 },
+  leaper:   { skin: '#c9c08a', skin2: '#958c5c', top: '#34343f', top2: '#ffe14d', legs: '#24242e', bw: 34, bh: 34, hr: 18, eye: '#ffe14d', tilt: 0, hunch: 6, mouth: 'scream', look: 0, legH: 10 },
+  lurker:   { skin: '#b8c8c0', skin2: '#7e938a', top: '#1a202c', top2: '#2c3848', legs: '#141a24', bw: 40, bh: 58, hr: 18, eye: '#7dffcf', tilt: 0.24, hunch: 4, mouth: 'slack', look: -1, legH: 0 },
+  binlid:   { skin: '#a0b496', skin2: '#6e8466', top: '#5a4a32', top2: '#d0a050', legs: '#3a3024', bw: 44, bh: 42, hr: 21, eye: '#ff9e3d', tilt: -0.08, hunch: 6, mouth: 'teeth', look: 1 },
+  howler:   { skin: '#c0a8a0', skin2: '#8c726c', top: '#4a2030', top2: '#a05060', legs: '#2a1820', bw: 36, bh: 46, hr: 19, eye: '#ff5d5d', tilt: -0.08, hunch: -4, mouth: 'scream', look: 0 },
+  blinker:  { skin: '#c8b8ff', skin2: '#9080d0', top: '#4a3a8a', top2: '#8a7ad0', legs: '#4a3a8a', bw: 40, bh: 42, hr: 20, eye: '#f0e8ff', tilt: 0.12, hunch: 4, mouth: 'slack', look: 0, legH: 0 },
+};
+function zombieArt(type, f, up, bare) {
+  const { c, g } = mkCanvas(192, 192); g.scale(1.5, 1.5);
+  if (type === 'gloomling') return gloomlingArt(c, g, f, up);
+  const Z = ZLOOK[type], cx = 64, ground = 125, legH = Z.legH ?? 14, ghost = type === 'blinker';
+  const bodyB = ghost ? 98 : ground - legH - (type === 'lurker' ? 2 : 0), bodyT = bodyB - Z.bh;
+  const howl = type === 'howler' && up, tilt = howl ? -0.42 : Z.tilt;
+  const neckY = bodyT + 2, headY = bodyT - Z.hr * 0.62 + Z.hunch - (type === 'howler' ? 5 : 0) + (type === 'bloater' ? 4 : 0);
+  const lurch = (f ? 1 : -1) * (type === 'leaper' ? 0.02 : 0.05);
+  g.save(); g.translate(cx, ground); g.rotate(lurch); g.translate(-cx, -ground); // the whole body sways as it lurches along
+  if (ghost) g.globalAlpha = 0.86;
+  // legs
+  if (type === 'leaper') { // crouched: knees bent out wide, ready to spring
+    for (const s of [-1, 1]) {
+      const hx = cx + s * 9, hy = bodyB - 2, kx = cx + s * (up ? 20 : 26), ky = bodyB + (up ? 4 : 2), fx = cx + s * (up ? 16 : 20), fy = ground - 2;
+      g.beginPath(); g.moveTo(hx, hy); g.lineTo(kx, ky); g.lineTo(fx, fy); g.strokeStyle = INK; g.lineWidth = 12; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(); g.strokeStyle = Z.legs; g.lineWidth = 7; g.stroke(); g.lineCap = 'butt';
+      ell(g, fx + s * 2, ground - 3, 8, 3.6); fo(g, Z.skin2, 2.5);
+    }
+  } else if (type === 'blinker') { // no legs: wisps trailing away into nothing
+    for (let k = -1; k <= 1; k++) {
+      const sw = (f ? 1 : -1) * 4;
+      g.beginPath(); g.moveTo(cx + k * 12 - 8, bodyB - 2); g.quadraticCurveTo(cx + k * 14 + sw, bodyB + 12, cx + k * 9 - sw, ground - 4 - Math.abs(k) * 6);
+      g.quadraticCurveTo(cx + k * 10 + sw * 0.5, bodyB + 10, cx + k * 12 + 8, bodyB - 2); g.closePath(); fo(g, Z.top2, 2.5);
+    }
+  } else if (type !== 'lurker') {
+    for (const s of [-1, 1]) {
+      const lift = (s === (f ? 1 : -1)) ? 5 : 0, lx = cx + s * Z.bw * (type === 'bloater' ? 0.24 : 0.2);
+      rr(g, lx - 6, bodyB - 4 - lift, 12, legH + 4, 4); fo(g, Z.legs, 3);
+      if (s < 0) { rr(g, lx - 9, ground - 6 - lift, 18, 7, 3); fo(g, '#241e30', 3); }
+      else { ell(g, lx + 1, ground - 3 - lift, 8, 3.8); fo(g, Z.skin2, 2.5); }
+    }
+  }
+  // the body
+  g.beginPath();
+  if (type === 'chonk') { g.moveTo(cx - Z.bw / 2, bodyT + 18); g.quadraticCurveTo(cx - Z.bw / 2, bodyT, cx, bodyT - 2); g.quadraticCurveTo(cx + Z.bw / 2, bodyT, cx + Z.bw / 2, bodyT + 18); g.lineTo(cx + Z.bw / 2 - 2, bodyB); torn(g, cx - Z.bw / 2 + 2, cx + Z.bw / 2 - 2, bodyB + 2, 9, 5); }
+  else if (type === 'bloater') { const k = up ? 1.12 : 1; g.ellipse(cx, bodyB - Z.bh / 2, (Z.bw / 2) * k, (Z.bh / 2) * k, 0, 0, TAU); }
+  else if (type === 'lurker') { // a long, ragged cloak down to the ground
+    g.moveTo(cx - Z.bw * 0.36, bodyT); g.lineTo(cx + Z.bw * 0.36, bodyT); g.quadraticCurveTo(cx + Z.bw * 0.5, bodyT + 6, cx + Z.bw * 0.62, bodyB); torn(g, cx - Z.bw * 0.62, cx + Z.bw * 0.62, bodyB + 1, 9, 6); g.quadraticCurveTo(cx - Z.bw * 0.5, bodyT + 6, cx - Z.bw * 0.36, bodyT);
+  }
+  else { g.moveTo(cx - Z.bw / 2 + 6, bodyT); g.lineTo(cx + Z.bw / 2 - 6, bodyT); g.quadraticCurveTo(cx + Z.bw / 2, bodyT, cx + Z.bw / 2, bodyT + 8); g.lineTo(cx + Z.bw / 2 - 1, bodyB); torn(g, cx - Z.bw / 2 + 1, cx + Z.bw / 2 - 1, bodyB + 2, 7, 5); g.lineTo(cx - Z.bw / 2, bodyT + 8); g.quadraticCurveTo(cx - Z.bw / 2, bodyT, cx - Z.bw / 2 + 6, bodyT); }
+  g.closePath(); fo(g, Z.top);
+  g.save(); g.clip();
+  if (type === 'shuffler') { g.fillStyle = Z.top2; for (let i = 0; i < 4; i++) g.fillRect(cx - Z.bw / 2, bodyT + 6 + i * 11, Z.bw, 3.5); } // faded pyjama stripes
+  if (type === 'jogger') { g.fillStyle = Z.top2; g.fillRect(cx - 2, bodyT, 4, Z.bh); g.fillRect(cx - Z.bw / 2, bodyT + 26, Z.bw, 3); }
+  if (type === 'spitter') { g.fillStyle = Z.top2; for (let i = 0; i < 5; i++) { circ(g, cx - 16 + i * 8, bodyT + 12 + (i % 2) * 12, 3); g.fill(); } }
+  if (type === 'chonk') { ell(g, cx, bodyB - Z.bh * 0.42, Z.bw * 0.27, Z.bh * 0.3); g.fillStyle = Z.top2; g.fill(); } // a belly through the torn shirt
+  if (type === 'bloater') { // a stretched, swollen belly with glowing bubbles of gas inside
+    ell(g, cx, bodyB - Z.bh * 0.38, Z.bw * 0.34, Z.bh * 0.34); g.fillStyle = Z.skin; g.fill();
+    g.fillStyle = up ? '#eaff7a' : '#c8f040';
+    for (const [x, y, r] of [[-12, -22, 5], [8, -14, 6.5], [-4, -6, 4], [14, -26, 3.5], [-18, -10, 3]]) { g.globalAlpha = 0.75; circ(g, cx + x, bodyB + y, r * (up ? 1.2 : 1)); g.fill(); }
+    g.globalAlpha = 1;
+  }
+  if (type === 'leaper') { g.fillStyle = Z.top2; g.fillRect(cx - Z.bw / 2, bodyT + 12, Z.bw, 3); g.fillRect(cx - Z.bw / 2, bodyT + 18, Z.bw, 3); } // hoodie stripes
+  if (type === 'lurker') { g.strokeStyle = Z.top2; g.lineWidth = 2; g.beginPath(); for (const x of [-10, 0, 10]) { g.moveTo(cx + x, bodyT + 4); g.lineTo(cx + x * 1.6, bodyB); } g.stroke(); } // folds in the cloak
+  if (type === 'binlid') { g.fillStyle = Z.top2; g.fillRect(cx - 12, bodyT, 4, Z.bh); g.fillRect(cx + 8, bodyT, 4, Z.bh); rr(g, cx - 10, bodyT + 14, 20, 14, 2); g.fill(); } // overalls with a bib
+  if (type === 'howler') { g.fillStyle = Z.top2; g.beginPath(); g.moveTo(cx - 6, bodyT); g.lineTo(cx, bodyT + 16); g.lineTo(cx + 6, bodyT); g.fill(); } // a torn collar
+  if (type === 'blinker') { const gr = g.createLinearGradient(0, bodyT, 0, bodyB); gr.addColorStop(0, 'rgba(255,255,255,0.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(cx - Z.bw, bodyT, Z.bw * 2, Z.bh); }
+  g.fillStyle = 'rgba(8,4,16,0.55)'; g.fillRect(cx - Z.bw / 2 - 10, bodyT - 4, Z.bw * 0.16 + 10, Z.bh + 10); // shadow down one side
+  g.restore();
+  if (type !== 'bloater' && type !== 'lurker' && type !== 'blinker') { // a patch with big stitches, and a ragged hole
+    rr(g, cx + Z.bw * 0.12, bodyT + Z.bh * 0.45, 11, 10, 1.5); fo(g, Z.top2, 2);
+    g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath(); for (let k = 0; k < 3; k++) { const x = cx + Z.bw * 0.12 + 2 + k * 3.5; g.moveTo(x, bodyT + Z.bh * 0.45 - 2); g.lineTo(x, bodyT + Z.bh * 0.45 + 2); } g.stroke();
+    const rx = cx - Z.bw * 0.22, ry = bodyT + Z.bh * 0.5, rw = Z.bw * 0.09;
+    g.beginPath(); g.moveTo(rx - rw, ry - 5); g.lineTo(rx - rw * 0.2, ry - 2); g.lineTo(rx + rw * 0.4, ry - 7); g.lineTo(rx + rw, ry - 1); g.lineTo(rx + rw * 0.5, ry + 3); g.lineTo(rx + rw * 0.9, ry + 7); g.lineTo(rx - rw * 0.3, ry + 4); g.lineTo(rx - rw * 0.9, ry + 6); g.closePath();
+    g.fillStyle = '#0c0614'; g.fill();
+  }
+  // the head, hunched forward and tilted, with a sunken shadow down one side
+  g.save(); g.translate(cx, neckY); g.rotate(tilt); g.translate(-cx, -neckY);
+  if (type === 'leaper') { circ(g, cx, headY - 1, Z.hr * 1.32); fo(g, Z.top, 3); } // the hood, behind the head
+  if (type === 'howler' || type === 'lurker') { // long, wild hair
+    g.strokeStyle = '#1a1018'; g.lineCap = 'round';
+    for (let k = 0; k < 11; k++) {
+      const a = Math.PI * (0.95 + k * 0.11), x = cx + Math.cos(a) * Z.hr * 0.95, y = headY + Math.sin(a) * Z.hr * 0.95;
+      const len = type === 'lurker' ? 26 + (k % 3) * 8 : 12 + (k % 2) * 6, ang = type === 'lurker' ? Math.PI / 2 + (k - 5) * 0.06 : a;
+      g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(ang) * len * 0.5 + (k % 2 ? 3 : -3), y + Math.sin(ang) * len * 0.5, x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
+    }
+    g.lineCap = 'butt';
+  }
+  rr(g, cx - 5, headY + Z.hr * 0.6, 10, neckY - headY - Z.hr * 0.4 + (type === 'howler' ? 4 : 0), 3); fo(g, Z.skin2, 2.5);
+  g.beginPath(); // a skull-ish head: a round top and a narrower jaw
+  g.moveTo(cx - Z.hr, headY); g.arc(cx, headY, Z.hr, Math.PI, 0); g.quadraticCurveTo(cx + Z.hr, headY + Z.hr * 0.75, cx + Z.hr * 0.45, headY + Z.hr * 0.98);
+  g.lineTo(cx - Z.hr * 0.45, headY + Z.hr * 0.98); g.quadraticCurveTo(cx - Z.hr, headY + Z.hr * 0.75, cx - Z.hr, headY); g.closePath();
+  fo(g, Z.skin);
+  g.save(); g.clip(); ell(g, cx + Z.hr * 0.95, headY + Z.hr * 0.2, Z.hr * 0.5, Z.hr * 1.2); g.fillStyle = Z.skin2; g.fill(); g.restore();
+  zface(g, cx, headY, Z.hr, Z, up);
+  if (!EYES[type] && !up) EYES[type] = [-1, 1].map(s => { // where the eyes are, in the picture (with the tilt)
+    let x = cx + s * Z.hr * 0.4, y = headY - Z.hr * 0.1;
+    const dx = x - cx, dy = y - neckY; x = cx + dx * Math.cos(tilt) - dy * Math.sin(tilt); y = neckY + dx * Math.sin(tilt) + dy * Math.cos(tilt);
+    return [x, y];
+  });
+  const top = headY - Z.hr;
+  if (type === 'shuffler') { // a tattered night cap, drooping down the side
+    g.beginPath(); g.moveTo(cx - Z.hr * 0.95, top + 9); g.quadraticCurveTo(cx - 4, top - 18, cx + 22, top - 4); g.quadraticCurveTo(cx + 30, top + 6, cx + 27, top + 18);
+    g.lineTo(cx + 22, top + 10); g.lineTo(cx + 19, top + 16); g.lineTo(cx + 14, top + 6); g.lineTo(cx + Z.hr * 0.9, top + 9); g.closePath(); fo(g, '#3c2f6a', 3);
+    circ(g, cx + 27, top + 20, 4); fo(g, '#8c8aa0', 2);
+  } else if (type === 'jogger') { // wild hair and a torn sweatband
+    g.strokeStyle = '#2a1e1a'; g.lineWidth = 3.2; g.lineCap = 'round'; g.beginPath();
+    for (let k = 0; k < 7; k++) { const a = Math.PI * (1.1 + k * 0.13), x = cx + Math.cos(a) * Z.hr, y = headY + Math.sin(a) * Z.hr; g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 9 + (k % 2 ? 3 : -3), y + Math.sin(a) * 9); }
+    g.stroke(); g.lineCap = 'butt';
+    rr(g, cx - Z.hr - 1, headY - Z.hr * 0.66, Z.hr * 1.5, 7, 3); fo(g, '#a8243c', 2.5);
+    g.beginPath(); g.moveTo(cx + Z.hr * 0.45, headY - Z.hr * 0.6); g.lineTo(cx + Z.hr * 0.75, headY - Z.hr * 0.3); g.strokeStyle = '#a8243c'; g.lineWidth = 4; g.stroke(); // the loose end
+  } else if (type === 'spitter') { // a squashed, tattered beret and a swollen throat
+    ell(g, cx - 4, top + 4, Z.hr * 0.95, 8); fo(g, '#7a1e58', 3);
+    g.beginPath(); g.moveTo(cx + Z.hr * 0.6, top + 8); g.lineTo(cx + Z.hr * 0.85, top + 14); g.lineTo(cx + Z.hr * 0.5, top + 10); g.fillStyle = '#7a1e58'; g.fill();
+    ell(g, cx, headY + Z.hr * (up ? 1.28 : 1.18), Z.hr * (up ? 0.5 : 0.34), Z.hr * (up ? 0.3 : 0.19)); fo(g, up ? '#e8a8ff' : Z.skin2, 2.5); // the goo sac under the chin swells before it spits
+  } else if (type === 'chonk') { // stitches across the top of the head
+    g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - Z.hr * 0.7, top + 6); g.quadraticCurveTo(cx, top + 2, cx + Z.hr * 0.7, top + 6);
+    for (let k = 0; k < 5; k++) { const x = cx - Z.hr * 0.56 + k * Z.hr * 0.28; g.moveTo(x, top + 1); g.lineTo(x, top + 9); } g.stroke();
+  } else if (type === 'leaper') { // the rim of the hood round the face
+    g.beginPath(); g.arc(cx, headY - 1, Z.hr * 1.2, Math.PI * 1.08, Math.PI * 1.92); g.strokeStyle = INK; g.lineWidth = 7; g.stroke(); g.strokeStyle = Z.top; g.lineWidth = 4; g.stroke();
+  } else if (type === 'binlid') { // a saggy knitted hat
+    g.beginPath(); g.moveTo(cx - Z.hr * 0.98, top + 10); g.quadraticCurveTo(cx - Z.hr * 0.9, top - 8, cx + 4, top - 6); g.quadraticCurveTo(cx + Z.hr, top - 4, cx + Z.hr * 0.98, top + 10); g.closePath(); fo(g, '#3a4a5a', 3);
+    rr(g, cx - Z.hr, top + 6, Z.hr * 2, 7, 3); fo(g, '#4e6070', 2.5);
+  } else if (type === 'bloater') { // a few wisps of hair and a glowing pimple of gas
+    g.strokeStyle = '#2a2418'; g.lineWidth = 2; g.beginPath(); for (const x of [-5, 0, 5]) { g.moveTo(cx + x, top + 1); g.quadraticCurveTo(cx + x + 4, top - 7, cx + x + 1, top - 10); } g.stroke();
+  }
+  g.restore();
+  // arms reaching for you: one higher than the other, clawed hands
+  const armY = bodyT + 9, big = type === 'chonk' || type === 'bloater', hrr = type === 'chonk' ? 9.5 : type === 'bloater' ? 7.5 : 6.5;
+  const shield = type === 'binlid' && !bare;
+  for (const s of [-1, 1]) {
+    if (shield && s < 0) continue; // that hand is behind the lid
+    const bob = (s === (f ? 1 : -1)) ? -5 : 3, hi = s < 0 ? -6 : 0, low = type === 'leaper' && !up ? 30 : type === 'lurker' ? 14 : 0;
+    const reach = type === 'leaper' || type === 'lurker' ? 8 : 0;
+    const hx = cx + s * (Z.bw * 0.5 + (type === 'chonk' ? 3 : type === 'bloater' ? -2 : 14) + reach), hy = up ? armY - 40 + hi : armY - 3 + bob + hi + low;
+    const ex = cx + s * (Z.bw * 0.5 + (big ? 10 : 15) + reach), ey = armY + 12 + (up ? -16 : 0) + low * 0.4;
+    const sx = cx + s * Z.bw * (type === 'bloater' ? 0.36 : 0.42), sy = type === 'bloater' ? bodyT + 18 : armY;
+    g.beginPath(); g.moveTo(sx, sy); g.quadraticCurveTo(ex, ey, hx, hy);
+    g.strokeStyle = INK; g.lineWidth = big ? 17 : 11; g.lineCap = 'round'; g.stroke();
+    g.strokeStyle = Z.skin2; g.lineWidth = big ? 11 : 6.5; g.stroke();
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + s * Z.bw * 0.1, sy + 5 + (up ? -6 : 0)); // a short, ragged sleeve
+    g.strokeStyle = INK; g.lineWidth = big ? 19 : 13; g.stroke(); g.strokeStyle = Z.top; g.lineWidth = big ? 13 : 8; g.stroke(); g.lineCap = 'butt';
+    claw(g, hx, hy, hrr, (low > 20 ? Math.PI / 2 : -Math.PI / 2) + s * 0.5, Z.skin);
+  }
+  if (shield) { // a dented dustbin lid held up in front, with a glowing rim
+    const lx = cx - 6, ly = bodyT + Z.bh * 0.42 + (up ? -10 : 0);
+    ell(g, lx, ly, 29, 27); const lg = g.createRadialGradient(lx - 8, ly - 10, 4, lx, ly, 30); lg.addColorStop(0, '#d8dde8'); lg.addColorStop(1, '#6e7688'); g.fillStyle = lg; g.fill(); g.strokeStyle = INK; g.lineWidth = 4; g.stroke();
+    ell(g, lx, ly, 24, 22); g.strokeStyle = 'rgba(40,46,60,0.6)'; g.lineWidth = 2; g.stroke();
+    rr(g, lx - 9, ly - 3, 18, 6, 3); fo(g, '#4a5262', 2);
+    g.strokeStyle = 'rgba(30,34,46,0.7)'; g.lineWidth = 2.5; g.beginPath(); g.arc(lx + 12, ly + 9, 6, 3.6, 5.4); g.moveTo(lx - 15, ly - 8); g.arc(lx - 11, ly - 6, 5, 3.3, 5); g.stroke(); // dents
+  }
+  g.restore();
   return c;
 }
-// The bosses, on bigger pictures (256 × 256)
+// The Gloomling: a little imp of living shadow with spiky edges, big glowing eyes and a wide, toothy grin
+function gloomlingArt(c, g, f, up) {
+  const cx = 64, cy = 98 + (f ? -3 : 0), r = 22;
+  g.beginPath();
+  for (let i = 0; i <= 22; i++) {
+    const a = (i / 22) * TAU, spike = i % 2 ? 1 : 1.32 + ((i * 7) % 3) * 0.08;
+    const rx = r * spike * 1.1, ry = r * spike * (a > 0 && a < Math.PI ? 0.75 : 1); // flatter underneath
+    const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+    if (i) g.lineTo(x, y); else g.moveTo(x, y);
+  }
+  g.closePath(); fo(g, '#24123a', 3.5);
+  g.save(); g.clip(); ell(g, cx - 8, cy - 10, r * 0.8, r * 0.55); g.fillStyle = 'rgba(150,90,220,0.35)'; g.fill(); g.restore();
+  for (const s of [-1, 1]) { // little hooked claws
+    const x = cx + s * r * 1.15, y = cy + 8 + (f && s > 0 ? -4 : 0);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + s * 10, y - 4 - (up ? 10 : 0), x + s * 8, y - 12 - (up ? 10 : 0)); g.strokeStyle = INK; g.lineWidth = 6; g.lineCap = 'round'; g.stroke(); g.strokeStyle = '#3a2058'; g.lineWidth = 3; g.stroke(); g.lineCap = 'butt';
+  }
+  for (const [x, y, rr2] of [[-9, -6, 7.5], [9, -7, 8.5], [1, -18, 3.5]]) { // two big eyes and a small one
+    ell(g, cx + x, cy + y, rr2, rr2 * 0.8); g.fillStyle = '#e9c8ff'; g.fill();
+    ell(g, cx + x + 1, cy + y, rr2 * 0.38, rr2 * 0.6); g.fillStyle = '#16061e'; g.fill();
+  }
+  const mw = up ? 30 : 26, my = cy + 6;
+  g.beginPath(); g.moveTo(cx - mw / 2, my); g.quadraticCurveTo(cx, my + (up ? 18 : 12), cx + mw / 2, my); g.quadraticCurveTo(cx, my + 4, cx - mw / 2, my); g.closePath();
+  g.fillStyle = '#0c0410'; g.fill(); g.save(); g.clip(); teeth(g, cx - mw / 2, cx + mw / 2, my + 1, 8, 5, 1, '#f2e8ff'); g.restore();
+  EYES.gloomling = EYES.gloomling || [[cx - 9, cy - 6], [cx + 9, cy - 7]];
+  return c;
+}
+// The bosses, on bigger pictures (256 × 256, drawn at 2x)
 function bakerArt(f, up) {
   const { c, g } = mkCanvas(256, 256);
   g.scale(2, 2);
-  const cx = 64, skin = '#ffe0b0';
-  for (const s of [-1, 1]) { const lift = (s === (f ? 1 : -1)) ? 3 : 0; rr(g, cx + s * 16 - 8, 108 - lift, 16, 16, 5); fo(g, '#5a4a7a', 3); }
-  // arms (the rolling pin goes up before a throw)
+  const cx = 64, skin = '#d9c6a2', skin2 = '#a8957a';
+  for (const s of [-1, 1]) { const lift = (s === (f ? 1 : -1)) ? 3 : 0; rr(g, cx + s * 16 - 8, 108 - lift, 16, 16, 5); fo(g, '#3a3050', 3); }
+  // arms (the rolling pin goes up before a throw), with clawed fingers
   for (const s of [-1, 1]) {
     const hy = up ? 30 : 66 + ((s === (f ? 1 : -1)) ? -4 : 3), hx = cx + s * (up ? 30 : 44);
     g.beginPath(); g.moveTo(cx + s * 30, 62); g.lineTo(hx, hy);
-    g.strokeStyle = INK; g.lineWidth = 15; g.lineCap = 'round'; g.stroke(); g.strokeStyle = '#ffffff'; g.lineWidth = 9; g.stroke(); g.lineCap = 'butt';
-    circ(g, hx, hy, 7); fo(g, skin, 3);
+    g.strokeStyle = INK; g.lineWidth = 15; g.lineCap = 'round'; g.stroke(); g.strokeStyle = '#cfc8b8'; g.lineWidth = 9; g.stroke(); g.lineCap = 'butt';
+    claw(g, hx, hy, 6, -Math.PI / 2 + s * 0.6, skin);
   }
   const pinY = up ? 26 : 66;
-  rr(g, cx - 50, pinY - 5, 100, 10, 5); fo(g, '#d99a5a', 3);
-  for (const s of [-1, 1]) { rr(g, cx + s * 54 - 5, pinY - 3, 10, 6, 3); fo(g, '#b5733a', 2); }
-  ell(g, cx, 84, 40, 30); fo(g, '#fff8ec');                       // big round baker's coat
-  rr(g, cx - 22, 70, 44, 40, 12); fo(g, '#ffffff', 3);            // apron
-  g.fillStyle = '#ffe9b8'; for (const [x, y] of [[-10, 82], [6, 90], [12, 76], [-4, 98]]) { circ(g, cx + x, y, 3.5); g.fill(); } // flour
-  circ(g, cx, 42, 22); fo(g, skin);
-  eyes(g, cx, 38, 8, 'cross', true, skin);
-  cheeks(g, cx, 50, 16, 4.5);
-  g.beginPath(); g.moveTo(cx - 14, 52); g.quadraticCurveTo(cx - 7, 46, cx, 51); g.quadraticCurveTo(cx + 7, 46, cx + 14, 52); g.quadraticCurveTo(cx, 58, cx - 14, 52); fo(g, '#8a5a3a', 3); // moustache
-  mouth(g, cx, 57, 10, up ? 'o' : 'smile');
-  // the tall chef's hat
-  for (const [x, y, r] of [[-14, 10, 11], [0, 4, 13], [14, 10, 11]]) { circ(g, cx + x, y + 4, r); fo(g, '#ffffff', 3); }
-  rr(g, cx - 18, 14, 36, 12, 4); fo(g, '#ffffff', 3);
+  rr(g, cx - 50, pinY - 5, 100, 10, 5); fo(g, '#8a5a32', 3);
+  for (const s of [-1, 1]) { rr(g, cx + s * 54 - 5, pinY - 3, 10, 6, 3); fo(g, '#5e3a1e', 2); }
+  g.beginPath(); g.ellipse(cx, 84, 40, 30, 0, 0, TAU); fo(g, '#cfc8b8'); // a grubby baker's coat
+  g.beginPath(); g.moveTo(cx - 22, 70); g.lineTo(cx + 22, 70); g.lineTo(cx + 22, 104); torn(g, cx - 22, cx + 22, 110, 7, 4); g.closePath(); fo(g, '#b8b0a0', 3); // a torn apron
+  g.fillStyle = 'rgba(70,60,50,0.45)'; for (const [x, y, r] of [[-10, 82, 5], [6, 92, 4], [12, 76, 3.5], [-4, 100, 3]]) { circ(g, cx + x, y, r); g.fill(); } // old stains
+  const Z = { eye: '#ffd23f', mouth: 'scream', look: 0 };
+  g.beginPath(); g.arc(cx, 42, 22, 0, TAU); fo(g, skin);
+  g.save(); g.clip(); ell(g, cx + 20, 46, 11, 26); g.fillStyle = skin2; g.fill(); g.restore();
+  zface(g, cx, 42, 22, Z, up);
+  g.beginPath(); g.moveTo(cx - 6, 47.5); g.quadraticCurveTo(cx - 14, 46, cx - 19, 54); g.quadraticCurveTo(cx - 13, 49, cx - 2, 50); g.closePath(); fo(g, '#3a2a1e', 2); // a thin, droopy moustache
+  g.beginPath(); g.moveTo(cx + 6, 47.5); g.quadraticCurveTo(cx + 14, 46, cx + 19, 54); g.quadraticCurveTo(cx + 13, 49, cx + 2, 50); g.closePath(); fo(g, '#3a2a1e', 2);
+  // a tall, crumpled chef's hat, bent over to one side
+  g.save(); g.translate(cx, 22); g.rotate(0.22);
+  for (const [x, y, r] of [[-14, -12, 11], [0, -18, 13], [14, -12, 11]]) { circ(g, x, y + 4, r); fo(g, '#bdb6a6', 3); }
+  rr(g, -18, -8, 36, 12, 4); fo(g, '#bdb6a6', 3);
+  g.restore();
+  EYES.baker = EYES.baker || [[cx - 8.8, 39.8], [cx + 8.8, 41.3]];
   return c;
 }
 function kingArt(f, up) {
   const { c, g } = mkCanvas(256, 256);
   g.scale(2, 2);
   const cx = 64, sq = up ? 1.08 : 1, wob = f ? 2 : -2;
-  // the jelly body, with drips along the bottom
+  // a body of living shadow, with drips along the bottom
   g.beginPath();
   g.moveTo(cx - 52 * sq, 120);
   g.bezierCurveTo(cx - 60 * sq, 70, cx - 40, 26 + wob, cx, 26 + wob);
   g.bezierCurveTo(cx + 40, 26 + wob, cx + 60 * sq, 70, cx + 52 * sq, 120);
-  for (let i = 0; i < 6; i++) { const x1 = cx + 52 * sq - (i + 1) * (104 * sq / 6), xm = (x1 + (x1 + 104 * sq / 6)) / 2; g.quadraticCurveTo(xm, 128 + (i % 2) * 3, x1, 120); }
-  g.closePath(); fo(g, '#a86bff', 4);
-  ell(g, cx - 22, 52, 10, 16); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fill(); // shine
-  // tiny arms waving
+  for (let i = 0; i < 6; i++) { const x1 = cx + 52 * sq - (i + 1) * (104 * sq / 6), xm = (x1 + (x1 + 104 * sq / 6)) / 2; g.quadraticCurveTo(xm, 130 + (i % 2) * 4, x1, 120); }
+  g.closePath(); fo(g, '#2a1446', 4);
+  g.save(); g.clip(); ell(g, cx - 20, 50, 22, 30); g.fillStyle = 'rgba(178,107,255,0.25)'; g.fill(); g.restore();
+  // long, thin arms with claws
   for (const s of [-1, 1]) {
-    const hy = up ? 50 : 84 + ((s === (f ? 1 : -1)) ? -6 : 2);
-    g.beginPath(); g.moveTo(cx + s * 48, 92); g.quadraticCurveTo(cx + s * 64, 80, cx + s * 62, hy);
-    g.strokeStyle = INK; g.lineWidth = 13; g.lineCap = 'round'; g.stroke(); g.strokeStyle = '#a86bff'; g.lineWidth = 7; g.stroke(); g.lineCap = 'butt';
+    const hy = up ? 40 : 80 + ((s === (f ? 1 : -1)) ? -6 : 2), hx = cx + s * 56;
+    g.beginPath(); g.moveTo(cx + s * 46, 92); g.quadraticCurveTo(cx + s * 70, 86, hx, hy);
+    g.strokeStyle = INK; g.lineWidth = 11; g.lineCap = 'round'; g.stroke(); g.strokeStyle = '#3a1e5e'; g.lineWidth = 6; g.stroke(); g.lineCap = 'butt';
+    claw(g, hx, hy, 5, -Math.PI / 2 + s * 0.5, '#3a1e5e');
   }
-  eyes(g, cx, 66, 12, 'cross', !up, '#a86bff');
-  cheeks(g, cx, 84, 26, 6);
-  mouth(g, cx, 90, 30, up ? 'o' : 'grin');
-  // the crown, slightly crooked
-  g.save(); g.translate(cx + 4, 28 + wob); g.rotate(0.12);
-  g.beginPath(); g.moveTo(-22, 8); g.lineTo(-22, -10); g.lineTo(-11, -2); g.lineTo(0, -16); g.lineTo(11, -2); g.lineTo(22, -10); g.lineTo(22, 8); g.closePath(); fo(g, '#ffd23f', 3);
-  for (const [x, col] of [[-12, '#5dff9e'], [0, '#ff5f9e'], [12, '#3be8ff']]) { circ(g, x, 2, 3.2); fo(g, col, 2); }
+  // many glowing eyes, and a huge jagged grin
+  const eyes = [[-16, 60, 7], [16, 58, 8], [-30, 76, 4], [32, 74, 4.5], [0, 44, 4], [-6, 82, 3]];
+  for (const [x, y, r] of eyes) {
+    ell(g, cx + x, y, r * 1.3, r); g.fillStyle = '#0a0412'; g.fill();
+    ell(g, cx + x, y, r * 0.7, r * 0.55); g.fillStyle = up ? '#ff9ef0' : '#e2a8ff'; g.fill();
+    circ(g, cx + x, y, r * 0.22); g.fillStyle = '#ffffff'; g.fill();
+  }
+  const mw = up ? 52 : 46, my = 92;
+  g.beginPath(); g.moveTo(cx - mw / 2, my); g.quadraticCurveTo(cx, my + (up ? 26 : 18), cx + mw / 2, my); g.quadraticCurveTo(cx, my + 6, cx - mw / 2, my); g.closePath();
+  g.fillStyle = '#08020c'; g.fill(); g.save(); g.clip(); teeth(g, cx - mw / 2, cx + mw / 2, my + 2, 11, 7, 1, '#f2e8ff'); teeth(g, cx - mw * 0.35, cx + mw * 0.35, my + (up ? 22 : 15), 7, 5, -1, '#f2e8ff'); g.restore();
+  // a spiky crown, tipped over to one side
+  g.save(); g.translate(cx + 6, 26 + wob); g.rotate(0.2);
+  g.beginPath(); g.moveTo(-24, 8); g.lineTo(-24, -14); g.lineTo(-14, -2); g.lineTo(-6, -20); g.lineTo(2, -4); g.lineTo(10, -22); g.lineTo(16, -2); g.lineTo(24, -14); g.lineTo(24, 8); g.closePath(); fo(g, '#b8901e', 3);
+  for (const [x, col] of [[-12, '#5dff9e'], [2, '#ff5f9e'], [14, '#3be8ff']]) { circ(g, x, 2, 3); fo(g, col, 2); }
   g.restore();
+  EYES.king = EYES.king || eyes.slice(0, 2).map(([x, y]) => [cx + x, y]);
   return c;
 }
 // A cured townsperson (or a survivor waiting for help). v: look, f: wave frame, help: both arms up.
@@ -741,17 +948,21 @@ function coinArt(k) { // k: how edge-on it is as it spins
 function art(w, h, draw, glowCol, blur = 10) { const { c, g } = mkCanvas(w, h); draw(g); return glowCol ? glowed(c, glowCol, blur) : c; }
 const SPR = {};
 function buildArt() {
-  for (const t of ['shuffler', 'jogger', 'spitter', 'chonk', 'gloomling']) {
+  for (const t in ZTYPE) {
+    if (ZTYPE[t].boss) continue;
     const col = ZTYPE[t].color;
     SPR[t] = [0, 1, 2].map(i => glowed(zombieArt(t, i % 2, i === 2), col, 15));
   }
+  SPR.binlid_bare = [0, 1, 2].map(i => glowed(zombieArt('binlid', i % 2, i === 2, true), ZTYPE.binlid.color, 15));
   SPR.baker = [0, 1, 2].map(i => glowed(bakerArt(i % 2, i === 2), ZTYPE.baker.color, 14));
   SPR.king = [0, 1, 2].map(i => glowed(kingArt(i % 2, i === 2), ZTYPE.king.color, 16));
-  SPR.flash = {};
-  for (const t in ZTYPE) SPR.flash[t] = SPR[t].map(c => tinted(c, '#d8ff8a', 0.55));
+  SPR.flash = {}; SPR.dark = {};
+  for (const t of [...Object.keys(ZTYPE), 'binlid_bare']) { SPR.flash[t] = SPR[t].map(c => tinted(c, '#d8ff8a', 0.55)); SPR.dark[t] = SPR[t].map(c => tinted(c, '#05030c', 0.93)); }
+  EYES.binlid_bare = EYES.binlid;
   SPR.folk = FOLK.map((F, v) => [0, 1].map(f => glowed(folkArt(v, f, false), '#fff6c8', 12)));
   SPR.help = FOLK.map((F, v) => [0, 1].map(f => glowed(folkArt(v, f, true), '#ffe066', 15)));
   SPR.coin = [1, 0.72, 0.3, 0.72].map(coinArt);
+  SPR.puff = art(64, 64, g => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(190,240,80,0.55)'); gr.addColorStop(0.6, 'rgba(150,210,50,0.25)'); gr.addColorStop(1, 'rgba(120,180,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
   SPR.star = art(96, 96, g => { starPath(g, 48, 48, 38, 17); g.fillStyle = '#ffd23f'; g.fill(); g.strokeStyle = '#fff6c8'; g.lineWidth = 4; g.stroke(); starPath(g, 48, 48, 18, 8); g.fillStyle = '#fffbe0'; g.fill(); }, '#ffd23f', 16);
   SPR.starFound = art(96, 96, g => { starPath(g, 48, 48, 38, 17); g.strokeStyle = 'rgba(255,210,63,0.45)'; g.lineWidth = 4; g.setLineDash([8, 6]); g.stroke(); });
   SPR.key = art(96, 96, g => {
@@ -818,17 +1029,35 @@ function buildArt() {
     if (on) for (let i = 0; i < 12; i++) { circ(g, 16 + i * 20, 87, 3); g.fillStyle = '#ffffff'; g.fill(); }
     circ(g, 128, 16, 8); fo(g, on ? '#9cff2e' : '#5a5480', 3);
   }, on ? '#ffd23f' : null, 16);
-  SPR.lamp = art(128, 256, g => {
-    rr(g, 60, 70, 8, 186, 3); fo(g, '#2a3060', 3);
-    rr(g, 50, 248, 28, 8, 3); fo(g, '#2a3060', 2);
-    g.beginPath(); g.moveTo(44, 70); g.lineTo(84, 70); g.lineTo(76, 40); g.lineTo(52, 40); g.closePath(); fo(g, '#fff0b8', 3);
-    rr(g, 46, 32, 36, 10, 4); fo(g, '#2a3060', 3);
-  }, '#ffd27a', 22);
-  SPR.treeArt = [['#3ddc84', '#9cff2e'], ['#ff7ad9', '#ffc2ec'], ['#3be8ff', '#b9f6ff']].map(([a, b]) => art(256, 256, g => {
-    rr(g, 116, 150, 24, 106, 8); fo(g, '#6a4a3a');
-    for (const [x, y, r] of [[128, 92, 64], [84, 120, 42], [172, 120, 42], [128, 52, 44]]) { circ(g, x, y, r); fo(g, a, 5); }
-    g.fillStyle = b; for (const [x, y] of [[100, 80], [150, 70], [128, 120], [170, 128], [86, 130], [140, 40]]) { circ(g, x, y, 6); g.fill(); }
-  }, a, 12));
+  const lampArt = on => art(128, 256, g => {
+    rr(g, 60, 70, 8, 186, 3); fo(g, '#1c2040', 3);
+    rr(g, 50, 248, 28, 8, 3); fo(g, '#1c2040', 2);
+    g.beginPath(); g.moveTo(44, 70); g.lineTo(84, 70); g.lineTo(76, 40); g.lineTo(52, 40); g.closePath(); fo(g, on ? '#f4ffd8' : '#2a2e3a', 3);
+    rr(g, 46, 32, 36, 10, 4); fo(g, '#1c2040', 3);
+    g.beginPath(); g.moveTo(56, 44); g.lineTo(64, 58); g.lineTo(60, 66); g.strokeStyle = on ? 'rgba(60,70,50,0.5)' : 'rgba(150,160,190,0.35)'; g.lineWidth = 1.5; g.stroke(); // a crack in the glass
+  }, on ? '#d8ffb0' : null, 22);
+  SPR.lamp = lampArt(true); SPR.lampOff = lampArt(false);
+  // bare, twisted trees with a faint neon edge (one tint per area)
+  SPR.treeArt = ['#5dff9e', '#ff7ad9', '#3be8ff'].map((tint, kind) => art(256, 256, g => {
+    let sd = 7 + kind * 31; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const segs = [];
+    const branch = (x, y, ang, len, wd, depth) => {
+      const ex = x + Math.cos(ang) * len, ey = y + Math.sin(ang) * len, mx2 = (x + ex) / 2 + (r() - 0.5) * len * 0.35, my2 = (y + ey) / 2;
+      segs.push([x, y, mx2, my2, ex, ey, wd]);
+      if (depth <= 0 || len < 10) return;
+      const n = depth > 2 ? 2 : 2 + (r() < 0.4 ? 1 : 0);
+      for (let k = 0; k < n; k++) branch(ex, ey, ang + (k - (n - 1) / 2) * (0.5 + r() * 0.35) + (r() - 0.5) * 0.3, len * (0.62 + r() * 0.15), wd * 0.66, depth - 1);
+    };
+    branch(128, 256, -Math.PI / 2 + (r() - 0.5) * 0.2, 78, 26, 4);
+    for (const pass of [0, 1]) for (const [x, y, qx, qy, ex, ey, wd] of segs) {
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(qx, qy, ex, ey);
+      g.strokeStyle = pass ? '#1d1626' : INK; g.lineWidth = pass ? Math.max(1, wd - 5) : wd + 3; g.stroke();
+    }
+    g.globalAlpha = 0.45;
+    for (const [x, y, qx, qy, ex, ey, wd] of segs) { g.beginPath(); g.moveTo(x - wd * 0.25, y); g.quadraticCurveTo(qx - wd * 0.25, qy, ex - wd * 0.25, ey); g.strokeStyle = tint; g.lineWidth = Math.max(1, wd * 0.12); g.stroke(); }
+    g.globalAlpha = 1;
+  }, tint, 8));
   SPR.bench = art(256, 128, g => {
     for (const x of [44, 200]) { rr(g, x, 70, 12, 56, 3); fo(g, '#3a3f6a', 3); }
     rr(g, 26, 66, 204, 14, 5); fo(g, '#ff8a3d', 3);
@@ -862,7 +1091,7 @@ let treeKind = 0;
 
 // ---------------- Sky and wall colours for the current area ----------------
 const FOG_LEVELS = 32;
-const FOG_RGB = [44, 26, 78];
+const FOG_RGB = [9, 7, 20];       // far away fades to near-black
 let SKY = null, WPAL = {};
 const SKY_W = 2400, SKY_H = 300;
 function buildAreaArt(a) {
@@ -889,27 +1118,54 @@ function buildAreaArt(a) {
   // the sky (outdoors) or ceiling (indoors), all the way round
   const { c, g } = mkCanvas(SKY_W, SKY_H);
   const gr = g.createLinearGradient(0, 0, 0, SKY_H);
-  gr.addColorStop(0, A.sky[0]); gr.addColorStop(1, A.sky[1]);
+  gr.addColorStop(0, mix(A.sky[0], '#000000', 0.55)); gr.addColorStop(0.7, mix(A.sky[1], '#000000', 0.45)); gr.addColorStop(1, mix(A.sky[1], '#1a2a1a', 0.5));
   g.fillStyle = gr; g.fillRect(0, 0, SKY_W, SKY_H);
   let seed = a * 97 + 13;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   if (!A.indoor) {
-    for (let i = 0; i < 260; i++) { g.globalAlpha = 0.3 + rnd() * 0.7; g.fillStyle = rnd() < 0.2 ? '#ffe6a8' : '#ffffff'; const s = rnd() < 0.1 ? 2.5 : 1.5; g.fillRect(rnd() * SKY_W, rnd() * SKY_H * 0.8, s, s); }
+    for (let i = 0; i < 140; i++) { g.globalAlpha = 0.15 + rnd() * 0.45; g.fillStyle = '#dfe6ff'; const s = rnd() < 0.08 ? 2 : 1.2; g.fillRect(rnd() * SKY_W, rnd() * SKY_H * 0.7, s, s); }
     g.globalAlpha = 1;
-    const mx = SKY_W * 0.3, my = 70; // a friendly moon
-    g.shadowColor = '#fff6c8'; g.shadowBlur = 30; circ(g, mx, my, 34); g.fillStyle = '#fff6d8'; g.fill(); g.shadowBlur = 0;
-    g.fillStyle = 'rgba(200,190,150,0.5)'; for (const [x, y, r] of [[-10, -8, 7], [12, 6, 5], [-4, 14, 4]]) { circ(g, mx + x, my + y, r); g.fill(); }
-    // far-away rooftops along the horizon, with a few lit windows
+    const mx = SKY_W * 0.3, my = 74; // a big, pale moon with a sickly glow
+    const halo = g.createRadialGradient(mx, my, 30, mx, my, 150);
+    halo.addColorStop(0, 'rgba(200,255,190,0.28)'); halo.addColorStop(1, 'rgba(200,255,190,0)');
+    g.fillStyle = halo; g.fillRect(mx - 150, my - 150, 300, 300);
+    circ(g, mx, my, 44); g.fillStyle = '#dfe9c8'; g.fill();
+    g.fillStyle = 'rgba(120,140,100,0.45)'; for (const [x, y, r] of [[-14, -10, 9], [15, 8, 7], [-5, 18, 5], [10, -18, 4], [-22, 10, 4]]) { circ(g, mx + x, my + y, r); g.fill(); }
+    // storm clouds, some across the moon, lit along their tops near it
+    for (let i = 0; i < 26; i++) {
+      const cx = i < 3 ? mx - 80 + i * 70 + rnd() * 30 : rnd() * SKY_W, cy = i < 3 ? my + 14 + rnd() * 26 : 20 + rnd() * 150, w = 90 + rnd() * 220, h = i < 3 ? 8 + rnd() * 6 : 14 + rnd() * 18;
+      const near = Math.max(0, 1 - Math.hypot(cx - mx, cy - my) / 260);
+      for (let k = 0; k < 5; k++) {
+        const ox = (k - 2) * w * 0.2 + rnd() * 20, oy = rnd() * h * 0.6, r = h * (0.8 + rnd() * 0.7);
+        ell(g, cx + ox, cy + oy, w * 0.22, r); g.fillStyle = `rgba(14,12,26,${0.75 + rnd() * 0.2})`; g.fill();
+        if (near > 0) { ell(g, cx + ox, cy + oy - r * 0.35, w * 0.2, r * 0.55); g.fillStyle = `rgba(190,220,170,${0.12 * near})`; g.fill(); }
+      }
+    }
+    // the dark skyline: rooftops, chimneys, spires and bare trees, with only a few lit windows
     for (let x = 0; x < SKY_W;) {
-      const w = 40 + rnd() * 90, h = 30 + rnd() * 80;
-      g.fillStyle = '#0d0a22'; g.globalAlpha = 0.9; g.fillRect(x, SKY_H - h, w, h);
-      g.fillStyle = rnd() < 0.5 ? '#ffd27a' : '#7ff3ff';
-      for (let k = 0; k < 6; k++) { g.globalAlpha = 0.4 + rnd() * 0.4; g.fillRect(x + 6 + rnd() * (w - 16), SKY_H - h + 8 + rnd() * (h - 16), 5, 6); }
+      const w = 40 + rnd() * 90, h = 30 + rnd() * 80, top = SKY_H - h, kind = rnd();
+      g.globalAlpha = 1; g.fillStyle = '#05040b';
+      g.fillRect(x, top, w, h);
+      if (kind < 0.18) { g.beginPath(); g.moveTo(x + w * 0.3, top); g.lineTo(x + w * 0.5, top - 30 - rnd() * 40); g.lineTo(x + w * 0.7, top); g.fill(); } // a spire
+      else if (kind < 0.5) g.fillRect(x + w * (0.15 + rnd() * 0.6), top - 12 - rnd() * 10, 7, 20); // a chimney
+      else if (kind < 0.62) { // a bare tree
+        g.strokeStyle = '#05040b'; g.lineCap = 'round';
+        const tx = x + w * 0.5, ty = top;
+        const branch = (bx, by, ang, len, wd) => { if (len < 5) return; const ex = bx + Math.cos(ang) * len, ey = by + Math.sin(ang) * len; g.lineWidth = wd; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); branch(ex, ey, ang - 0.5 - rnd() * 0.3, len * 0.68, wd * 0.65); branch(ex, ey, ang + 0.4 + rnd() * 0.3, len * 0.62, wd * 0.65); };
+        branch(tx, ty + 4, -Math.PI / 2 + (rnd() - 0.5) * 0.3, 26 + rnd() * 14, 6);
+      }
+      g.fillStyle = rnd() < 0.6 ? '#ffb347' : '#b8ff9a';
+      const lit = rnd() < 0.55 ? 1 + Math.floor(rnd() * 2) : 0;
+      for (let k = 0; k < lit; k++) { g.globalAlpha = 0.35 + rnd() * 0.35; g.fillRect(x + 6 + rnd() * (w - 16), top + 8 + rnd() * (h - 16), 5, 6); }
       x += w + rnd() * 30;
     }
     g.globalAlpha = 1;
-  } else { // indoors: soft ceiling lights in rows
-    for (let i = 0; i < 24; i++) { const x = (i + 0.5) * (SKY_W / 24); g.globalAlpha = 0.35; g.fillStyle = A.grid ? `rgb(${A.grid})` : '#fff'; rr(g, x - 30, 40 + (i % 2) * 60, 60, 10, 5); g.fill(); }
+    // a low haze along the horizon
+    const hz = g.createLinearGradient(0, SKY_H - 60, 0, SKY_H);
+    hz.addColorStop(0, 'rgba(60,70,70,0)'); hz.addColorStop(1, 'rgba(60,70,70,0.35)');
+    g.fillStyle = hz; g.fillRect(0, SKY_H - 60, SKY_W, 60);
+  } else { // indoors: dim ceiling lights in rows, a few of them dead
+    for (let i = 0; i < 24; i++) { const x = (i + 0.5) * (SKY_W / 24); g.globalAlpha = rnd() < 0.3 ? 0.06 : 0.2; g.fillStyle = A.grid ? `rgb(${A.grid})` : '#fff'; rr(g, x - 30, 40 + (i % 2) * 60, 60, 10, 5); g.fill(); }
     g.globalAlpha = 1;
   }
   SKY = c;
@@ -995,16 +1251,87 @@ const Sfx = {
     this.noise(0.08, 0.2, 4000, 'highpass'); this.tone(400, 1400, 0.09, 'sine', 0.16);
     (big ? [523, 659, 784, 1047, 1319] : [784, 1047]).forEach((f, i) => this.tone(f, f, 0.12, 'square', 0.05, 0.06 + i * 0.07));
   },
-  groan(type) { // a goofy, wobbly "mmmrrr"
+  groan(type) { // a deep, raspy groan that sinks at the end
     if (!this.ok('groan', 0.6)) return;
     const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain();
-    const f = type === 'chonk' || type === 'baker' || type === 'king' ? 110 : type === 'gloomling' ? 330 : 170;
-    o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 1.25, t + 0.5);
-    l.frequency.value = 7; lg.gain.value = f * 0.06; l.connect(lg); lg.connect(o.frequency);
-    const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 700;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    const big = type === 'chonk' || type === 'baker' || type === 'king' || type === 'bloater';
+    const f = big ? 68 : type === 'gloomling' ? 210 : type === 'howler' ? 150 : 105, dur = big ? 1.1 : 0.85;
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 1.12, t + dur * 0.3); o.frequency.linearRampToValueAtTime(f * 0.72, t + dur);
+    l.frequency.value = 11; lg.gain.value = f * 0.08; l.connect(lg); lg.connect(o.frequency); // the rasp
+    const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 520;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.075, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(flt); flt.connect(g); g.connect(this.master);
-    o.start(t); l.start(t); o.stop(t + 0.65); l.stop(t + 0.65);
+    o.start(t); l.start(t); o.stop(t + dur + 0.05); l.stop(t + dur + 0.05);
+    this.noise(dur * 0.8, 0.035, 700, 'bandpass'); // a breathy hiss under it
+  },
+  // The spooky town: thunder, a buzz as the lights flicker, far-off howls, creaks and a heartbeat
+  thunder() { if (this.ok()) { this.noise(0.35, 0.22, 2600); this.noise(2.4, 0.42, 160); this.tone(55, 38, 1.6, 'sine', 0.2, 0.05); } },
+  // The zombies' abilities: every one has its own sound, so you can hear what's coming
+  rise() { if (this.ok('rise', 0.25)) { this.noise(0.6, 0.12, 380); this.tone(70, 50, 0.5, 'sawtooth', 0.03); } },
+  shriek() { if (this.ok('shriek', 0.3)) { this.tone(900, 1500, 0.18, 'sawtooth', 0.035); this.tone(1400, 900, 0.22, 'square', 0.02, 0.12); this.noise(0.3, 0.05, 3000, 'highpass'); } },
+  stompUp() { if (this.ok('stompup', 0.3)) { this.tone(90, 140, 0.7, 'sawtooth', 0.05); this.noise(0.6, 0.05, 500); } },
+  stomp() { if (this.ok('stomp', 0.15)) { this.tone(120, 35, 0.45, 'sine', 0.4); this.noise(0.5, 0.35, 700); } },
+  hiss() { if (this.ok('hiss', 0.3)) this.noise(0.55, 0.08, 5000, 'highpass'); },
+  pounce() { if (this.ok('pounce', 0.2)) { this.tone(300, 700, 0.25, 'sawtooth', 0.04); this.noise(0.25, 0.08, 2500); } },
+  land() { if (this.ok('land', 0.15)) { this.tone(140, 60, 0.2, 'sine', 0.2); this.noise(0.15, 0.12, 900); } },
+  swell() { if (this.ok('swell', 0.3)) { this.tone(80, 220, 0.85, 'sine', 0.12); this.tone(160, 420, 0.85, 'triangle', 0.03); } },
+  gas() { if (this.ok('gas', 0.2)) { this.noise(1.2, 0.2, 1600, 'bandpass'); this.tone(180, 60, 0.5, 'sine', 0.12); } },
+  cough() { if (this.ok('cough', 0.9)) { this.noise(0.09, 0.12, 900, 'bandpass'); this.noise(0.08, 0.08, 800, 'bandpass', 0.16); } },
+  howlNear() { // the Howler's howl: close, loud and wavering
+    if (!this.ok('howlnear', 0.5)) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(260, t); o.frequency.linearRampToValueAtTime(520, t + 0.4); o.frequency.linearRampToValueAtTime(470, t + 1.1); o.frequency.linearRampToValueAtTime(240, t + 1.6);
+    v.frequency.value = 7; vg.gain.value = 14; v.connect(vg); vg.connect(o.frequency);
+    f.type = 'lowpass'; f.frequency.value = 1400;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.2); g.gain.setValueAtTime(0.09, t + 1.1); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.7);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); v.start(t); o.stop(t + 1.75); v.stop(t + 1.75);
+  },
+  blinkOut() { if (this.ok('blinkout', 0.2)) { this.tone(1200, 200, 0.5, 'sine', 0.06); this.tone(1800, 300, 0.5, 'triangle', 0.02); } },
+  blinkIn() { if (this.ok('blinkin', 0.2)) { this.tone(200, 1400, 0.22, 'sine', 0.08); this.noise(0.15, 0.08, 4000, 'highpass'); } },
+  clang() { if (this.ok('clang', 0.06)) { this.tone(1250, 1180, 0.18, 'square', 0.03); this.tone(1870, 1800, 0.14, 'triangle', 0.04); } },
+  lidOff() { if (this.ok()) { [1300, 950, 700].forEach((f, i) => this.tone(f, f * 0.97, 0.22, 'triangle', 0.08, i * 0.09)); this.noise(0.3, 0.12, 3500, 'highpass'); } },
+  buzz() { if (this.ok()) { this.tone(118, 118, 0.55, 'square', 0.018); this.tone(59, 59, 0.6, 'sawtooth', 0.02); } },
+  heart() { if (this.ok()) { this.tone(72, 48, 0.14, 'sine', 0.3); this.tone(66, 44, 0.14, 'sine', 0.22, 0.2); } },
+  howl() { // a wolf-like howl, far away
+    if (!this.ok()) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'sine'; o.frequency.setValueAtTime(330, t); o.frequency.linearRampToValueAtTime(560, t + 0.6); o.frequency.linearRampToValueAtTime(520, t + 1.5); o.frequency.linearRampToValueAtTime(300, t + 2.3);
+    v.frequency.value = 5.5; vg.gain.value = 9; v.connect(vg); vg.connect(o.frequency);
+    f.type = 'lowpass'; f.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.035, t + 0.5); g.gain.setValueAtTime(0.035, t + 1.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); v.start(t); o.stop(t + 2.5); v.stop(t + 2.5);
+  },
+  creak() { // an old door or floorboard, somewhere in the dark
+    if (!this.ok()) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t); o.frequency.linearRampToValueAtTime(62, t + 0.9);
+    f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 9;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1);
+  },
+  ambT: 6, hbT: 0, windGain: null, windTo: -1,
+  ambience(dt) {
+    if (!this.ok()) return;
+    if ((this.ambT -= dt) <= 0) { this.ambT = 14 + Math.random() * 18; if (AREAS[run.area].indoor) this.creak(); else this.howl(); }
+    let near = 99; // a heartbeat when an awake zombie is very close: quicker the closer it gets
+    for (const e of zombies) if (!e.cured && e.awake) { const d = Math.hypot(e.x - P.x, e.y - P.y) - e.radius; if (d < near) near = d; }
+    if (near < 2.2) { if ((this.hbT -= dt) <= 0) { this.hbT = near < 1.2 ? 0.5 : 0.78; this.heart(); } } else this.hbT = 0;
+  },
+  wind(vol) { // a low wind that never stops while you're out in the town
+    if (!this.ctx || vol === this.windTo) return;
+    try {
+      if (!this.windGain) {
+        const c = this.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), lfo = c.createOscillator(), lg = c.createGain();
+        src.buffer = this.noiseBuf; src.loop = true;
+        f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.8;
+        lfo.frequency.value = 0.09; lg.gain.value = 260; lfo.connect(lg); lg.connect(f.frequency);
+        this.windGain = c.createGain(); this.windGain.gain.value = 0;
+        src.connect(f); f.connect(this.windGain); this.windGain.connect(this.master);
+        src.start(); lfo.start();
+      }
+      this.windGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.8);
+      this.windTo = vol;
+    } catch (e) { /* no wind: fine */ }
   },
   windup() { if (this.ok('windup', 0.3)) this.tone(200, 500, 0.45, 'triangle', 0.08); },
   spit() { if (this.ok('spit', 0.1)) { this.tone(300, 120, 0.15, 'sine', 0.12); this.noise(0.1, 0.1, 1500); } },
@@ -1035,10 +1362,13 @@ const Sfx = {
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.35;
     save(KEY + 'muted', this.muted ? '1' : '0');
   },
-  // The music: a bouncy, cartoon-spooky tune (a walking bass and a plucky tune over it). mode: 'play', 'calm' or ''.
+  // The music. Out in the town ('play'): a slow, creepy music box over a low drone. At camp and on the menus
+  // ('calm'): the bouncy, cartoon-spooky tune (a walking bass and a plucky tune over it).
   music(mode) {
+    this.wind(mode === 'play' ? (AREAS[run.area].indoor ? 0.02 : 0.05) : 0);
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !mode) { this.nextNote = 0; return; }
-    const c = this.ctx, spb = mode === 'play' ? 0.15 : 0.21; // seconds per step (8th notes)
+    if (mode === 'play') { this.creepy(); return; }
+    const c = this.ctx, spb = 0.21; // seconds per step (8th notes)
     if (this.nextNote < c.currentTime - 0.2) this.nextNote = c.currentTime + 0.05;
     const BASS = [45, 0, 52, 0, 45, 0, 52, 0, 41, 0, 48, 0, 40, 0, 44, 0]; // A, E, F, C, E, G# (MIDI)
     const LEAD = [69, 72, 76, 72, 74, 0, 72, 69, 65, 69, 72, 0, 68, 71, 76, 0, 69, 72, 76, 79, 77, 76, 74, 72, 71, 0, 68, 0, 69, 0, 0, 0];
@@ -1056,6 +1386,21 @@ const Sfx = {
         g.gain.setValueAtTime(0.04, tt); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.05);
         o.connect(g); g.connect(this.musicGain); o.start(tt); o.stop(tt + 0.06);
       }
+      this.beat++; this.nextNote += spb;
+    }
+  },
+  creepy() {
+    const c = this.ctx, spb = 0.27;
+    if (this.nextNote < c.currentTime - 0.2) this.nextNote = c.currentTime + 0.05;
+    const DRONE = [33, 33, 34, 33];                  // A, A, B flat, A: a long low note every bar
+    const BOX = [81, 0, 0, 77, 0, 0, 76, 0, 81, 0, 80, 0, 0, 0, 0, 0, 84, 0, 0, 83, 0, 0, 77, 0, 76, 0, 75, 0, 0, 0, 0, 0];
+    const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+    while (this.nextNote < c.currentTime + 0.25) {
+      const t = Math.max(0, this.nextNote - c.currentTime), s = this.beat;
+      if (s % 8 === 0) { const d = mtof(DRONE[(s / 8) % 4]); this.tone(d, d * 0.995, spb * 7.5, 'triangle', 0.11, t, this.musicGain); this.tone(d * 1.5, d * 1.49, spb * 7.5, 'sine', 0.025, t, this.musicGain); }
+      const n = BOX[s % 32];
+      if (n) { this.tone(mtof(n), mtof(n), spb * 1.6, 'sine', 0.03, t, this.musicGain); this.tone(mtof(n), mtof(n), spb * 1.4, 'sine', 0.012, t + spb * 3, this.musicGain); } // the music box, and its echo
+      if (s % 4 === 0) this.tone(2100, 1900, 0.025, 'square', 0.006, t, this.musicGain); // a clock ticking
       this.beat++; this.nextNote += spb;
     }
   },
@@ -1458,6 +1803,7 @@ function loadProg() {
   p.sens = SENS.includes(p.sens) ? p.sens : 'normal';
   p.map = p.map === 0 ? 0 : 1;
   p.won = !!p.won;
+  p.seen = Array.isArray(p.seen) ? p.seen.filter(k => MEET[k]) : [];
   p.cured = Math.max(0, Math.floor(num(p.cured, 0)));
   p.sel = clamp(Math.floor(num(p.sel, p.reached)), 0, p.reached);
   return p;
@@ -1484,6 +1830,10 @@ let shake = 0;
 const toast = { text: '', t: 0, color: '' };
 const radio = { text: '', t: 0 };
 const banner = { text: '', sub: '', t: 0, color: '#fff' };
+// Weather: lightning outdoors (t counts up through a flash), the lights flickering out indoors
+const storm = { next: 9, t: -1, ang: 0, pts: null };
+const flick = { next: 12, t: -1 };
+let thunderAt = -1;
 const hitMark = { t: 0, cure: false };
 function showToast(text, color) {
   if (state === 'shop') { shop.msg = text; shop.msgT = 3; toast.t = 0; return; } // in the shop, Pip says it instead
@@ -1501,7 +1851,15 @@ const world = { w: 1, h: 1, grid: [], flow: new Int16Array(1), flowFrom: -1, dec
 const P = {
   x: 1.5, y: 1.5, ang: 0, shield: 100, wep: 0, fireCd: 0, reloadT: 0, reloadMax: 1, charge: 0, recoil: 0, flash: 0, hurt: 0,
   safe: 0, lastHurt: -99, stepT: 0, bob: 0, moving: 0, aimTarget: null, switchT: 0, kx: 0, ky: 0, firing: 0, tick: 0, pump: 0, spin: 0,
+  slowT: 0, slowK: 1, gas: 0, // slowed by a grab, a goo puddle or gas (slowK: speed multiplier); gas: the green haze
 };
+// Hazards zombies leave: sleepy-gas clouds, sticky goo puddles, and shockwaves (a Chonk's stomp, a Howler's howl)
+const clouds = [], puddles = [], quakes = [];
+let areaHit = false; // a bubble or confetti burst is landing (it knocks lids off faster)
+function slowPlayer(k, t) {
+  if (!DIFF[prog.diff].hug) k = 1 - (1 - k) * 0.5; // Calm: only half as slow
+  P.slowK = P.slowT > 0 ? Math.min(P.slowK, k) : k; P.slowT = Math.max(P.slowT, t);
+}
 let cdx = 1, cdy = 0;                   // camera direction
 const zombies = [], survivors = [], items = [], switches = [], lanterns = [], decos = [], townies = [], coinDrops = [];
 let exitGate = null, carousel = null, spawnPts = [];
@@ -1647,7 +2005,14 @@ function spawnZombie(type, x, y, awake) {
     say: '', sayT: 0, sayCd: rand(2, 8), cured: false, helper: false, zone: false, wave: false, appear: awake ? 0.6 : 0,
     phase: 0, shield: false, shieldHit: 0, spawnT: 12, called: false, wa: Math.random() * TAU, wt: 0,
     amb: null, sh: 0, // amb: the survivor the Gloom sent it after; sh: wait before it can bump that survivor again
+    mode: '', abT: 0, ab: rand(1.5, 3), frenzy: 0, sprint: 0, reveal: 0, vis: 1, lz: 0, armor: T.armor || 0, elite: false,
+    rise: awake && !T.boss && type !== 'gloomling' && type !== 'blinker', // arrives by clawing up out of the ground
   };
+  if (e.rise) { e.appear = 0.9; Sfx.rise(); }
+  if (type === 'lurker') e.vis = 0.1;
+  if (!T.boss && type !== 'gloomling' && Math.random() < (ELITE[run.area] || 0)) { // Gloom-touched: tougher, quicker, more coins
+    e.elite = true; e.cure *= 1.6; e.size *= 1.1; e.radius *= 1.05;
+  }
   zombies.push(e);
   run.total++;
   if (T.boss) run.boss = e;
@@ -1736,6 +2101,7 @@ function loadArea(a) {
     waking: null,
   });
   exitGate = null; carousel = null; spawnPts = [];
+  storm.next = rand(7, 13); storm.t = -1; flick.next = rand(8, 15); flick.t = -1; thunderAt = -1;
   const found = prog.stars[a] || [];
   let starI = 0, startX = 1.5, startY = 1.5, folkI = 0;
   for (let y = 0; y < world.h; y++) {
@@ -1767,7 +2133,8 @@ function loadArea(a) {
   let bestA = 0, bestD = -1;
   for (let k = 0; k < 4; k++) { const ang = (k * Math.PI) / 2, d = castDist(startX, startY, Math.cos(ang), Math.sin(ang)); if (d > bestD) { bestD = d; bestA = ang; } }
   run.cp = { x: startX, y: startY, ang: bestA };
-  Object.assign(P, { x: startX, y: startY, ang: bestA, shield: maxShield(), fireCd: 0.3, reloadT: 0, charge: 0, recoil: 0, flash: 0, hurt: 0, safe: 1, lastHurt: -99, aimTarget: null, switchT: 0, kx: 0, ky: 0, firing: 0 });
+  Object.assign(P, { x: startX, y: startY, ang: bestA, shield: maxShield(), fireCd: 0.3, reloadT: 0, charge: 0, recoil: 0, flash: 0, hurt: 0, safe: 1, lastHurt: -99, aimTarget: null, switchT: 0, kx: 0, ky: 0, firing: 0, slowT: 0, slowK: 1, gas: 0 });
+  clouds.length = 0; puddles.length = 0; quakes.length = 0;
   P.wep = WID[prog.eq] || 0;
   cdx = Math.cos(P.ang); cdy = Math.sin(P.ang);
   shake = 0; hitMark.t = 0; wheelOpen = false;
@@ -1875,14 +2242,14 @@ function tooSleepy() {
 function respawn() {
   const c = run.cp;
   P.x = c.x; P.y = c.y; P.ang = c.ang; cdx = Math.cos(P.ang); cdy = Math.sin(P.ang);
-  P.shield = maxShield(); P.safe = CFG.player.safeT; P.hurt = 0; P.kx = P.ky = 0; P.reloadT = 0; P.charge = 0;
-  goos.clear();
+  P.shield = maxShield(); P.safe = CFG.player.safeT; P.hurt = 0; P.kx = P.ky = 0; P.reloadT = 0; P.charge = 0; P.slowT = 0; P.slowK = 1; P.gas = 0;
+  goos.clear(); clouds.length = 0; quakes.length = 0;
   // Zombies nearby wander back home, so you never wake up in a hug
   for (const e of zombies) {
     if (e.cured || Math.hypot(e.x - c.x, e.y - c.y) > 6) continue;
     if (Math.hypot(e.hx - c.x, e.hy - c.y) > 6 && !e.wave && !e.amb && !e.helper && !ZTYPE[e.type].boss) { e.x = e.hx; e.y = e.hy; e.awake = false; }
     else { const d = Math.hypot(e.x - c.x, e.y - c.y) || 1; moveCircle(e, ((e.x - c.x) / d) * 2, ((e.y - c.y) / d) * 2, e.radius); }
-    e.atk = 1.5; e.wind = 0;
+    e.atk = 1.5; e.wind = 0; e.mode = ''; e.lz = 0; e.ab = Math.max(e.ab, 2); e.frenzy = 0;
   }
   world.flowFrom = -1;
   setState('play');
@@ -1956,6 +2323,14 @@ function glowZombie(e, amount, fromX, fromY, quiet) {
     if (!quiet) { burst(e.x, e.y, e.size * 0.5, '#e2d4ff', 4, 1.5, 0.25); Sfx.tick(); }
     return;
   }
+  if (e.armor > 0) { // the Bin-Lid's lid takes the glow until it clangs off
+    e.armor -= amount * (areaHit ? 2.5 : 1); e.flash = 0.05;
+    if (!quiet) { burst(e.x, e.y, e.size * 0.45, '#e8eef8', 4, 1.8, 0.2); Sfx.clang(); }
+    if (e.armor <= 0) { burst(e.x, e.y, e.size * 0.45, '#c8d0e0', 18, 2.8, 0.6); floater(e.x, e.y, e.size + 0.1, 'CLANG!', '#e8eef8', 0.8, true); Sfx.lidOff(); }
+    hitMark.t = 0.12; hitMark.cure = false;
+    return;
+  }
+  e.reveal = 2.5;
   e.glow += amount; e.flash = 0.09;
   if (!T.boss) { const dx = e.x - fromX, dy = e.y - fromY, d = Math.hypot(dx, dy) || 1; moveCircle(e, (dx / d) * Math.min(0.12, amount * 0.06), (dy / d) * Math.min(0.12, amount * 0.06), e.radius); }
   if (!quiet) { burst(e.x, e.y, e.size * 0.55, '#d8ff8a', 4, 1.4, 0.25); Sfx.hit(Math.min(1, e.glow / e.cure)); }
@@ -1998,7 +2373,8 @@ function cureZombie(e) {
   const big = !!T.boss || e.type === 'chonk';
   for (const col of ['#9cff2e', '#ff7ad9', '#ffd23f', '#7ff3ff', '#ffffff']) burst(e.x, e.y, e.size * 0.5, col, big ? 18 : 6, big ? 3.2 : 2.2, big ? 1.1 : 0.7);
   floater(e.x, e.y, e.size + 0.1, 'POP!', '#ffffff', 0.7, true);
-  dropCoins(e.x, e.y, T.coins);
+  dropCoins(e.x, e.y, T.coins * (e.elite ? 2 : 1));
+  if (T.gas) addCloud(e.x, e.y, T.gas * 0.85, 2.6); // a Bloater lets out its gas as it pops
   townies.push({ x: e.x, y: e.y, v: Math.floor(e.seed * 7) % FOLK.length, t: 0, say: THANKS[Math.floor(e.seed * 13) % THANKS.length], scale: T.boss ? 1.6 : 1, help: false });
   Sfx.pop(big);
   hitMark.t = 0.3; hitMark.cure = true;
@@ -2104,7 +2480,7 @@ function areaGlow(x, y, w, z) { // a bubble or confetti burst cures everything r
   for (const e of zombies) {
     if (e.cured || e.appear > 0) continue;
     const d = Math.hypot(e.x - x, e.y - y);
-    if (d < R + e.radius && losClear(x, y, e.x, e.y)) { glowZombie(e, pw * (1 - 0.4 * clamp(d / R, 0, 1)), x, y, n > 0); n++; }
+    if (d < R + e.radius && losClear(x, y, e.x, e.y)) { areaHit = true; glowZombie(e, pw * (1 - 0.4 * clamp(d / R, 0, 1)), x, y, n > 0); areaHit = false; n++; }
   }
   for (const g of goos.items) if (g.active && Math.hypot(g.x - x, g.y - y) < R) popGoo(g);
   if (w.kind === 'boom') {
@@ -2186,7 +2562,8 @@ function updatePlayer(dt) {
   }
   cdx = Math.cos(P.ang); cdy = Math.sin(P.ang);
   // Moving: forward/back plus strafe; sliding along walls
-  const sp = C.speed * (1 + 0.08 * prog.gear.sneak) * (I.sprint ? C.sprint : 1) * (P.firing && w.kind === 'beam' ? 0.8 : 1);
+  if (P.slowT > 0 && (P.slowT -= dt) <= 0) P.slowK = 1;
+  const sp = C.speed * (1 + 0.08 * prog.gear.sneak) * (I.sprint ? C.sprint : 1) * (P.firing && w.kind === 'beam' ? 0.8 : 1) * (P.slowT > 0 ? P.slowK : 1);
   const vx = (cdx * I.moveY - cdy * I.moveX) * sp, vy = (cdy * I.moveY + cdx * I.moveX) * sp;
   moveCircle(P, vx * dt + P.kx * dt, vy * dt + P.ky * dt, C.radius);
   P.kx *= Math.max(0, 1 - dt * 6); P.ky *= Math.max(0, 1 - dt * 6);
@@ -2366,6 +2743,103 @@ function zombieGoo(e) {
   }
   Sfx.spit();
 }
+// The first good look at a new kind of zombie: a banner says how to beat it (once per player)
+function meetZombie(e) {
+  const key = e.elite ? 'elite' : e.type;
+  if (!MEET[key] || prog.seen.includes(key) || banner.t > 0.6) return;
+  prog.seen.push(key); saveProg();
+  Object.assign(banner, { text: MEET[key][0], sub: MEET[key][1], t: 3.4, color: e.elite ? '#ff3b5c' : ZTYPE[e.type].color });
+}
+function addCloud(x, y, r, life) { if (clouds.length < 8) clouds.push({ x, y, r, t: 0, life, seed: Math.random() * 10 }); }
+function addPuddle(x, y) { if (puddles.length >= 10) puddles.shift(); puddles.push({ x, y, r: 0.55, t: 0, life: 6 }); }
+// Ability cooldowns: longer on Calm, shorter for Gloom-touched zombies
+function abCd(e, s) { return s * (DIFF[prog.diff].hug ? 1 : 1.5) * (e.elite ? 0.8 : 1) * rand(0.9, 1.15); }
+// Start an ability when the moment is right. Each one has a clear wind-up first, so you can see it coming.
+function startAbility(e, T, d, los) {
+  if (e.mode || e.ab > 0 || P.safe > 0 || state !== 'play') return;
+  if (T.stomp && los && d < 3.3) { e.mode = 'stomp'; e.abT = 0.85; Sfx.stompUp(); }
+  else if (T.leap && los && d > 2.4 && d < 7.5) { e.mode = 'crouch'; e.abT = 0.65; Sfx.hiss(); }
+  else if (T.gas && los && d < 2.1) { e.mode = 'swell'; e.abT = 0.9; Sfx.swell(); }
+  else if (T.howl && los && d < 12) { e.mode = 'howl'; e.abT = 0.75; Sfx.windup(); }
+  else if (T.sprint && los && d < 9 && d > 2) { e.mode = 'shriek'; e.abT = 0.35; Sfx.shriek(); }
+  else if (T.blink && los && d > 2.8 && d < 12) { e.mode = 'fade'; e.abT = 0.6; Sfx.blinkOut(); }
+}
+// While an ability plays out, it takes over the zombie. Returns true if it moved (or stood still) this frame.
+function abilityTick(e, T, D, dt) {
+  e.abT -= dt;
+  switch (e.mode) {
+    case 'stomp': // fists up, then SLAM: a shockwave rolls out along the ground
+      if (e.abT <= 0) {
+        quakes.push({ x: e.x, y: e.y, r: 0.4, max: 4.2, sp: 6.5, hit: false, col: T.color, dmg: T.stomp, howl: false });
+        burst(e.x, e.y, 0.1, '#cfe8ff', 16, 3, 0.5); shake = Math.max(shake, 5); Sfx.stomp(); Input.rumble(0.5, 0.6, 200);
+        e.mode = ''; e.ab = abCd(e, 6.5); e.atk = Math.max(e.atk, 0.8);
+      }
+      return true;
+    case 'crouch': // a Leaper gathers itself, then springs at where you are
+      if (e.abT <= 0) {
+        const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1;
+        e.mode = 'leap'; e.l0x = e.x; e.l0y = e.y; e.l1x = P.x + (dx / d) * 0.3; e.l1y = P.y + (dy / d) * 0.3;
+        e.lt = 0; e.ldur = clamp(d / (8.5 * D.speed), 0.32, 0.85); Sfx.pounce();
+      }
+      return true;
+    case 'leap': {
+      e.lt += dt;
+      const k = Math.min(1, e.lt / e.ldur), tx = e.l0x + (e.l1x - e.l0x) * k, ty = e.l0y + (e.l1y - e.l0y) * k;
+      const bx = e.x, by = e.y;
+      moveCircle(e, tx - e.x, ty - e.y, e.radius);
+      e.lz = Math.sin(Math.PI * k) * 0.85;
+      const stuck = Math.hypot(e.x - tx, e.y - ty) > 0.25 && Math.hypot(e.x - bx, e.y - by) < 0.01;
+      if (k >= 1 || stuck) { // the landing: a hug if you're still there, then it's dizzy for a moment
+        e.lz = 0; e.mode = 'daze'; e.abT = 1.1;
+        burst(e.x, e.y, 0.05, '#e8e0c0', 10, 2, 0.4); Sfx.land();
+        if (Math.hypot(P.x - e.x, P.y - e.y) < T.hugRange + CFG.player.radius + 0.15 && P.safe <= 0) {
+          Sfx.hug(); floater(e.x, e.y, e.size + 0.1, 'pounce!', '#ffe14d', 0.8); hurtPlayer(T.hug * D.hug, e.x, e.y, D.hug ? 2.6 : 3.2); e.atk = T.hugCd;
+        }
+      }
+      return true;
+    }
+    case 'daze': if (e.abT <= 0) { e.mode = ''; e.ab = abCd(e, 4.5); } return true;
+    case 'swell': // a Bloater puffs up, then lets out a cloud of sleepy gas round itself
+      if (e.abT <= 0) { addCloud(e.x, e.y, T.gas, 3.6); Sfx.gas(); e.mode = ''; e.ab = abCd(e, 5.5); }
+      return true;
+    case 'howl': // head back, then a howl that sends every zombie near it into a frenzy
+      if (e.abT <= 0) {
+        quakes.push({ x: e.x, y: e.y, r: 0.4, max: 9, sp: 14, hit: true, col: T.color, howl: true });
+        let n = 0;
+        for (const o of zombies) {
+          if (o === e || o.cured || ZTYPE[o.type].boss || Math.hypot(o.x - e.x, o.y - e.y) > 9) continue;
+          wakeZombie(o); o.frenzy = 6; n++;
+        }
+        floater(e.x, e.y, e.size + 0.2, 'AWOOOO!', T.color, 1.1, true);
+        Sfx.howlNear(); shake = Math.max(shake, 3); Input.rumble(0.3, 0.3, 250);
+        e.mode = ''; e.ab = abCd(e, n ? 11 : 7);
+      }
+      return true;
+    case 'shriek': if (e.abT <= 0) { e.mode = ''; e.sprint = 2.4; e.ab = abCd(e, 7); } return true; // then it dashes at you
+    case 'fade': // a Blinker flickers out, then pops up beside you
+      if (e.abT <= 0) {
+        const to = blinkSpot();
+        if (to) {
+          burst(e.x, e.y, e.size * 0.5, T.color, 14, 2, 0.5);
+          e.x = to.x; e.y = to.y; e.mode = 'appear'; e.abT = 0.35; e.atk = Math.max(e.atk, 0.7);
+          burst(e.x, e.y, e.size * 0.5, '#f0e8ff', 14, 2, 0.5); Sfx.blinkIn();
+        } else { e.mode = ''; e.ab = 1.5; }
+      }
+      return true;
+    case 'appear': if (e.abT <= 0) { e.mode = ''; e.ab = abCd(e, 5); } return true;
+  }
+  e.mode = '';
+  return false;
+}
+// Where a Blinker reappears: a free spot 1.9 to 2.6 steps away, off to one side of where you're looking
+function blinkSpot() {
+  for (let tries = 0; tries < 24; tries++) {
+    const side = Math.random() < 0.5 ? -1 : 1, a = P.ang + side * rand(tries < 12 ? 0.45 : 0.9, tries < 12 ? 0.85 : 1.5), r = rand(1.9, 2.6);
+    const x = P.x + Math.cos(a) * r, y = P.y + Math.sin(a) * r;
+    if (!blocked(x, y, 0.3) && walkable(Math.floor(x), Math.floor(y)) && losClear(P.x, P.y, x, y)) return { x, y };
+  }
+  return null;
+}
 function updateZombies(dt) {
   const D = DIFF[prog.diff];
   for (const e of zombies) {
@@ -2378,12 +2852,24 @@ function updateZombies(dt) {
     if (e.lunge > 0) e.lunge -= dt;
     if (e.slow > 0) e.slow -= dt;
     if (e.sayT > 0) e.sayT -= dt;
-    if (e.appear > 0) { e.appear -= dt; continue; }
+    if (e.ab > 0) e.ab -= dt;
+    if (e.frenzy > 0) e.frenzy -= dt;
+    if (e.sprint > 0) e.sprint -= dt;
+    if (e.reveal > 0) e.reveal -= dt;
+    if (e.appear > 0) { // rising out of the ground (or popping in)
+      e.appear -= dt;
+      if (e.rise && Math.random() < dt * 14) burst(e.x + rand(-0.25, 0.25), e.y + rand(-0.25, 0.25), 0.05, '#5a4a3a', 2, 1.2, 0.5);
+      continue;
+    }
     const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     const los = d < 18 && losClear(e.x, e.y, P.x, P.y);
+    if (T.stealth) { // a Lurker fades into the dark unless it's close, just glowed, or lit up by lightning
+      const show = d < 2.8 || e.reveal > 0 || flashK() > 0.2;
+      e.vis += ((show ? 1 : 0.07) - e.vis) * Math.min(1, dt * (show ? 6 : 1.5));
+    }
     if (!e.awake) {
       if (run.time > 2.5 && los && d < T.sight) wakeZombie(e);
-      else { // a sleepy shuffle round home
+      else { // a slow shamble round home
         e.wt -= dt;
         if (e.wt <= 0) { e.wt = rand(1.5, 3.5); e.wa = Math.random() * TAU; }
         const hx = e.hx - e.x, hy = e.hy - e.y, back = Math.hypot(hx, hy) > 1 ? 1 : 0;
@@ -2392,27 +2878,36 @@ function updateZombies(dt) {
         continue;
       }
     }
-    const speed = T.speed * D.speed * (e.slow > 0 ? 0.45 : 1) * (e.wind > 0 ? 0.2 : 1);
+    if (los && d < 11 && state === 'play') meetZombie(e);
+    if (e.mode && abilityTick(e, T, D, dt)) continue;
+    const speed = T.speed * D.speed * (e.slow > 0 ? 0.45 : 1) * (e.wind > 0 ? 0.2 : 1) * (e.frenzy > 0 ? (D.hug ? 1.4 : 1.2) : 1) * (e.sprint > 0 ? 1.55 : 1) * (e.elite ? 1.15 : 1);
     let mx = 0, my = 0;
     if (T.boss) { // keep a few steps away and sway side to side
       const s = Math.sin(e.t * 0.6 + e.seed), f = d > 5 ? 1 : d < 3.2 ? -0.5 : 0;
       if (los) { mx = (dx / d) * f + (-dy / d) * s * 0.6; my = (dy / d) * f + (dx / d) * s * 0.6; }
       else { const st = flowStep(e); if (st) { mx = st.x - e.x; my = st.y - e.y; } }
-    } else if (los && e.type === 'spitter') {
+    } else if (los && T.keep) { // Spitters and Howlers keep their distance and sidestep
       const f = d > T.keep + 1 ? 1 : d < T.keep - 1 ? -0.7 : 0, s = Math.sin(e.t * 0.8 + e.seed) > 0 ? 0.5 : -0.5;
       mx = (dx / d) * f - (dy / d) * s; my = (dy / d) * f + (dx / d) * s;
-    } else if (los) { if (d > (T.hugRange || 1) * 0.7) { mx = dx / d; my = dy / d; } }
+    } else if (los) {
+      if (d > (T.hugRange || 1) * 0.7) { mx = dx / d; my = dy / d; }
+      if (T.skitter) { const z = Math.floor(e.t * 2.5 + e.seed) % 2 ? 0.9 : -0.9; mx -= (dy / d) * z; my += (dx / d) * z; } // Gloomlings zig-zag
+    }
     else { const st = flowStep(e); if (st) { mx = st.x - e.x; my = st.y - e.y; } }
     const m = Math.hypot(mx, my);
     if (m > 1) { mx /= m; my /= m; }
-    // a wobbly, goofy walk
+    // a lurching, swaying walk
     const wob = Math.sin(e.t * 5 + e.seed) * 0.25;
     moveCircle(e, (mx - my * wob) * speed * dt, (my + mx * wob) * speed * dt, e.radius);
-    // Hugs
+    // Hugs (a Shuffler's hug grabs hold and slows you down)
     if (T.hug && los && d < T.hugRange + CFG.player.radius && e.atk <= 0 && state === 'play') {
-      e.atk = T.hugCd; e.lunge = 0.25;
-      if (P.safe <= 0) { Sfx.hug(); floater(e.x, e.y, e.size + 0.1, 'hug!', '#ffb8e8', 0.8); }
-      hurtPlayer(T.hug * D.hug, e.x, e.y, D.hug ? 1.6 : 3.2);
+      e.atk = T.hugCd * (e.frenzy > 0 ? 0.7 : 1); e.lunge = 0.25;
+      if (P.safe <= 0) {
+        Sfx.hug();
+        if (T.grab) { floater(e.x, e.y, e.size + 0.1, 'grabbed!', '#c8ff5a', 0.8); slowPlayer(0.5, 0.9); }
+        else floater(e.x, e.y, e.size + 0.1, 'hug!', '#ffb8e8', 0.8);
+      }
+      hurtPlayer(T.hug * D.hug * (e.elite ? 1.25 : 1), e.x, e.y, D.hug ? 1.6 : 3.2);
     }
     // Goo: a clear wind-up first (the zombie grows and glows), then slow blobs you can dodge or zap
     if (T.goo && !e.shield) {
@@ -2421,21 +2916,22 @@ function updateZombies(dt) {
         if (e.wind <= 0) { if (los) zombieGoo(e); e.atk = T.gooCd * rand(0.85, 1.15); }
       } else if (los && d < 13 && e.atk <= 0 && P.safe <= 0) { e.wind = T.boss ? 1.0 : 0.8; Sfx.windup(); }
     }
+    startAbility(e, T, d, los);
     if (e.type === 'king' && !e.shield) { // calls a couple of Gloomlings now and then
       e.spawnT -= dt;
       if (e.spawnT <= 0 && bossHelpers() < 3) { e.spawnT = 14; callHelpers(e, 'gloomling', 2, 2.5); }
     }
-    // Goofy groans, now and then
+    // Groans, now and then
     e.sayCd -= dt;
-    if (e.sayCd <= 0 && d < 9) { const L = GROANS[e.type]; e.say = L[Math.floor(Math.random() * L.length)]; e.sayT = 2.2; e.sayCd = rand(7, 14); Sfx.groan(e.type); }
+    if (e.sayCd <= 0 && d < 9 && (!T.stealth || e.vis > 0.5)) { const L = GROANS[e.type] || GROANS.shuffler; e.say = L[Math.floor(Math.random() * L.length)]; e.sayT = 2.2; e.sayCd = rand(7, 14); Sfx.groan(e.type); }
   }
   // Keep zombies from stacking on top of each other.
   for (let i = 0; i < zombies.length; i++) {
     const a = zombies[i];
-    if (a.cured) continue;
+    if (a.cured || a.mode === 'leap') continue;
     for (let j = i + 1; j < zombies.length; j++) {
       const b = zombies[j];
-      if (b.cured) continue;
+      if (b.cured || b.mode === 'leap') continue;
       const dx = b.x - a.x, dy = b.y - a.y, rr2 = a.radius + b.radius, d2 = dx * dx + dy * dy;
       if (d2 >= rr2 * rr2 || d2 < 1e-6) continue;
       const d = Math.sqrt(d2), push = (rr2 - d) * 0.5;
@@ -2444,11 +2940,47 @@ function updateZombies(dt) {
     }
   }
 }
+// Gas clouds slow you and (except on Calm) slowly drain your shield; goo puddles slow you; a stomp's
+// shockwave knocks you back if it rolls through where you stand (back away from a stomping Chonk).
+function updateHazards(dt) {
+  const D = DIFF[prog.diff];
+  let inGas = false;
+  for (let i = clouds.length - 1; i >= 0; i--) {
+    const c = clouds[i];
+    if ((c.t += dt) > c.life) { clouds.splice(i, 1); continue; }
+    const grow = Math.min(1, c.t * 3), fade = Math.min(1, (c.life - c.t) * 2);
+    if (Math.hypot(P.x - c.x, P.y - c.y) < c.r * grow * (0.6 + 0.4 * fade)) inGas = true;
+  }
+  if (inGas && state === 'play') {
+    slowPlayer(0.55, 0.25);
+    P.gas = Math.min(1, P.gas + dt * 3);
+    if (D.goo && P.safe <= 0) { P.shield -= 5 * D.goo * dt; P.lastHurt = time; run.hurt = true; if (P.shield <= 0) tooSleepy(); }
+    Sfx.cough();
+  } else P.gas = Math.max(0, P.gas - dt * 1.2);
+  for (let i = puddles.length - 1; i >= 0; i--) {
+    const p = puddles[i];
+    if ((p.t += dt) > p.life) { puddles.splice(i, 1); continue; }
+    if (Math.hypot(P.x - p.x, P.y - p.y) < p.r) slowPlayer(0.6, 0.15);
+  }
+  for (let i = quakes.length - 1; i >= 0; i--) {
+    const q = quakes[i];
+    q.r += q.sp * dt;
+    if (q.r >= q.max) { quakes.splice(i, 1); continue; }
+    if (!q.hit && Math.abs(Math.hypot(P.x - q.x, P.y - q.y) - q.r) < 0.45 && losClear(q.x, q.y, P.x, P.y)) {
+      q.hit = true;
+      if (P.safe <= 0) { floater(P.x + cdx, P.y + cdy, 0.6, 'STOMP!', '#cfe8ff', 0.8, true); hurtPlayer(q.dmg * D.hug, q.x, q.y, 3.4); }
+    }
+  }
+}
 function updateGoos(dt) {
   for (const g of goos.items) {
     if (!g.active) continue;
     g.x += g.vx * dt; g.y += g.vy * dt; g.life -= dt;
-    if (g.life <= 0 || blocksSight(Math.floor(g.x), Math.floor(g.y))) { g.active = false; burst(g.x, g.y, g.z, g.color, 8, 1.2, 0.4); continue; }
+    if (g.life <= 0 || blocksSight(Math.floor(g.x), Math.floor(g.y))) {
+      g.active = false; burst(g.x, g.y, g.z, g.color, 8, 1.2, 0.4);
+      if (!g.big) { const bx = g.x - g.vx * 0.06, by = g.y - g.vy * 0.06; if (!isWall(Math.floor(bx), Math.floor(by))) addPuddle(bx, by); } // a sticky puddle where it lands
+      continue;
+    }
     if (Math.hypot(P.x - g.x, P.y - g.y) < 0.3 + g.r) {
       g.active = false; burst(g.x, g.y, g.z, g.color, 12, 1.6, 0.5);
       if (P.safe <= 0) { Sfx.splat(); hurtPlayer(g.dmg, g.x - g.vx, g.y - g.vy, 0.8); }
@@ -2556,7 +3088,7 @@ function updateFx(dt) {
 let howtoFrom = 'title';
 function diffItem() { return { id: 'diff', label: 'Difficulty', value: DIFF[prog.diff].label, cycle: d => { prog.diff = DIFFS[(DIFFS.indexOf(prog.diff) + d + DIFFS.length) % DIFFS.length]; saveProg(); }, hint: DIFF[prog.diff].sub }; }
 function sensItem() { return { id: 'sens', label: 'Look speed', value: SENS_LABEL[prog.sens], cycle: d => { prog.sens = SENS[(SENS.indexOf(prog.sens) + d + SENS.length) % SENS.length]; saveProg(); }, hint: usingTouch() ? 'How fast dragging on the screen turns you.' : 'How fast the right stick and the mouse turn you.' }; }
-function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Blaster pops, goofy groans and the bouncy tune on or off.' }; }
+function soundItem() { return { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', cycle: () => toggleSound(), hint: 'Blaster pops, spooky groans, storms and music on or off.' }; }
 function titleItems() {
   const any = prog.cleared.some(Boolean);
   return [
@@ -2773,12 +3305,42 @@ function playUpdate(dt) {
   if (state !== 'play') return;
   updateZombies(wdt);
   updateGoos(wdt);
+  updateHazards(wdt);
   updateBolts(wdt);
   updateHold(wdt);
   updateRescue(wdt);
   updateTownies(wdt);
   updateFx(wdt);
+  updateAtmos(wdt);
   useTarget = findUse();
+}
+function updateAtmos(dt) {
+  if (AREAS[run.area].indoor) {
+    if (flick.t >= 0 && (flick.t += dt) > 0.7) flick.t = -1;
+    if ((flick.next -= dt) <= 0) { flick.next = rand(12, 24); flick.t = 0; Sfx.buzz(); }
+  } else {
+    if (storm.t >= 0 && (storm.t += dt) > 0.55) storm.t = -1;
+    if ((storm.next -= dt) <= 0) { // a lightning bolt somewhere in front of you
+      storm.next = rand(16, 30); storm.t = 0; storm.ang = P.ang + rand(-0.7, 0.7);
+      storm.pts = [[0, 0]]; let x = 0;
+      for (let y = 0.1; y < 1; y += rand(0.08, 0.16)) { x += rand(-0.09, 0.09); storm.pts.push([x, y]); }
+      thunderAt = run.time + rand(0.4, 1.3);
+    }
+    if (thunderAt > 0 && run.time >= thunderAt) { thunderAt = -1; Sfx.thunder(); }
+  }
+  Sfx.ambience(dt);
+}
+// How bright the lightning is right now (two quick flashes, then it fades); 0 with less motion
+function flashK() {
+  const t = storm.t;
+  if (t < 0 || REDUCE_MOTION) return 0;
+  return t < 0.07 ? 1 : t < 0.14 ? 0.2 : t < 0.2 ? 0.75 : t < 0.55 ? ((0.55 - t) / 0.35) * 0.35 : 0;
+}
+// How dark the room goes while the lights flicker out
+function dimK() {
+  const t = flick.t;
+  if (t < 0 || REDUCE_MOTION) return 0;
+  return t < 0.08 ? 0.6 : t < 0.16 ? 0 : t < 0.32 ? 0.75 : t < 0.4 ? 0.1 : t < 0.7 ? 0.8 * (0.7 - t) / 0.3 : 0;
 }
 function update(dt) {
   time += dt; stateT += dt;
@@ -2870,7 +3432,7 @@ function drawSky() {
   const A = AREAS[run.area];
   if (A.indoor) { // a ceiling with panels, mirrored from the floor grid
     ctx.drawImage(SKY, 0, 0, SKY_W, SKY_H, 0, 0, W, horizon + 1);
-    drawGrid(-1, 0.1);
+    drawGrid(-1, 0.05);
     return;
   }
   const sw = (2 * FOVH / TAU) * SKY_W;
@@ -2888,11 +3450,11 @@ function drawFloor() {
   const A = AREAS[run.area];
   if (floorFor !== run.area || !floorGrad) {
     floorGrad = ctx.createLinearGradient(0, H / 2, 0, H);
-    floorGrad.addColorStop(0, A.floor[0]); floorGrad.addColorStop(1, A.floor[1]);
+    floorGrad.addColorStop(0, '#05040b'); floorGrad.addColorStop(0.35, mix(A.floor[0], '#000000', 0.45)); floorGrad.addColorStop(1, mix(A.floor[1], '#000000', 0.25));
     floorFor = run.area;
   }
   ctx.fillStyle = floorGrad; ctx.fillRect(0, horizon, W, H - horizon);
-  drawGrid(1, 0.16);
+  drawGrid(1, 0.08);
 }
 function drawGrid(dir, alpha) { // the glowing tile lines on the floor (dir 1) or ceiling (dir -1)
   const near = 0.25, A = AREAS[run.area];
@@ -2923,6 +3485,10 @@ const WS_MAX = 96, wsD = new Float32Array(WS_MAX), wsM = new Int32Array(WS_MAX);
 const WIN = ['#ffd27a', '#7ff3ff', '#ff9ee0', '#b9ff7a', '#ffd27a'];
 const BOOKS = ['#ff7ad9', '#3be8ff', '#ffd23f', '#9cff2e', '#ff8a3d', '#b26bff', '#ffffff'];
 const RAINBOW = ['#ff5f7a', '#ff9e3d', '#ffd23f', '#9cff2e', '#3be8ff', '#b26bff'];
+const DARK_WIN = '#0b0a18';
+const BOOKS_DIM = BOOKS.map(c => mix(c, '#0a0814', 0.5));
+// About one lit window in five flickers: off now and then for a moment (steady with less motion)
+function winFlick(i, j, k) { return !REDUCE_MOTION && hash2(i * 7 + k, j * 13) < 0.2 && hash2(i + j * 31, Math.floor(time * 9) + k) < 0.28; }
 function drawWalls() {
   const px = P.x, py = P.y, plx = -cdy * PL, ply = cdx * PL, grid = world.grid, ww = world.w, wh = world.h;
   for (let c = 0; c < NCOLS; c++) {
@@ -3009,14 +3575,15 @@ function drawWallCol(x, ch, perp, side, wx, mx, my) {
   switch (kind) {
     case 'shop': {
       const door = hs < 0.28;
+      const shopLit = hs < 0.45 && !winFlick(mx, my, 0);
       if (door) {
-        if (wx > 0.36 && wx < 0.64) fill(pal.hi[lv], 0, 0.72);
-        else if ((wx > 0.08 && wx < 0.28) || (wx > 0.72 && wx < 0.92)) fill(WIN[(hs * 17 | 0) % 5], 0.28, 0.6);
-      } else if (wx > 0.1 && wx < 0.9) fill(WIN[(hs * 11 | 0) % 5], 0.14, 0.62);
+        if (wx > 0.36 && wx < 0.64) fill(pal.edge[lv], 0, 0.72);
+        else if ((wx > 0.08 && wx < 0.28) || (wx > 0.72 && wx < 0.92)) fill(shopLit ? WIN[(hs * 17 | 0) % 5] : DARK_WIN, 0.28, 0.6);
+      } else if (wx > 0.1 && wx < 0.9) fill(shopLit ? WIN[(hs * 11 | 0) % 5] : DARK_WIN, 0.14, 0.62);
       if (wx > 0.06 && wx < 0.94) fill((wx * 8 | 0) % 2 ? pal.hi[lv] : pal.edge[lv], 0.66, 0.78); // a striped awning
       for (let h = 1.02; h + 0.28 < hgt; h += 0.46) {
-        const lit = hash2(mx * 3 + (wx < 0.5 ? 0 : 1), my * 5 + Math.round(h * 10)) < 0.6;
-        if ((wx > 0.18 && wx < 0.44) || (wx > 0.56 && wx < 0.82)) fill(lit ? WIN[(hs * 7 + h * 3 | 0) % 5] : '#1c1f3c', h, h + 0.24);
+        const wi = mx * 3 + (wx < 0.5 ? 0 : 1), wj = my * 5 + Math.round(h * 10), lit = hash2(wi, wj) < 0.22 && !winFlick(wi, wj, 1);
+        if ((wx > 0.18 && wx < 0.44) || (wx > 0.56 && wx < 0.82)) fill(lit ? WIN[(hs * 7 + h * 3 | 0) % 5] : DARK_WIN, h, h + 0.24);
       }
       break;
     }
@@ -3026,7 +3593,7 @@ function drawWallCol(x, ch, perp, side, wx, mx, my) {
     case 'shelf': {
       for (let r = 0; r < 3; r++) {
         const h0 = 0.08 + r * 0.36, b = hash2(Math.floor(wx * 14) + mx * 31, r + my * 17);
-        if (b > 0.12 && wx > 0.05 && wx < 0.95) fill(BOOKS[(b * 70 | 0) % 7], h0, h0 + 0.22 + b * 0.08);
+        if (b > 0.12 && wx > 0.05 && wx < 0.95) fill(BOOKS_DIM[(b * 70 | 0) % 7], h0, h0 + 0.22 + b * 0.08);
         fill(pal.edge[lv], h0 - 0.04, h0);
       }
       break;
@@ -3067,12 +3634,12 @@ function drawWallCol(x, ch, perp, side, wx, mx, my) {
 // A billboard sprite of world size sw × sh, its middle at height h. It is drawn in runs of screen columns:
 // whole where nothing is in front, cut off at the top of a hedge or fence in front of it, and not at all
 // behind a full wall. Neighbouring columns cut at nearly the same height share one run.
-function drawSprite(img, wx, wy, h, sw, sh, alpha = 1) {
+function drawSprite(img, wx, wy, h, sw, sh, alpha = 1, crop = 1) { // crop: how much of the picture shows, from the top
   const dep = project(wx, wy);
   if (dep < 0.15) return false;
   const sxc = screenX(), pw = (K * sw) / dep, ph = (K * sh) / dep, x0 = sxc - pw / 2, x1 = sxc + pw / 2;
   if (x1 < 0 || x0 > W) return false;
-  const top = horizon + (K / dep) * (0.5 - h) - ph / 2, bot = top + ph;
+  const top = horizon + (K / dep) * (0.5 - h) - ph / 2, bot = top + ph * crop;
   const c0 = Math.max(0, Math.floor(x0 / COLW)), c1 = Math.min(NCOLS - 1, Math.floor(x1 / COLW));
   ctx.globalAlpha = alpha;
   let run0 = -1, runA = 0, runY = 0, any = false;
@@ -3149,6 +3716,56 @@ function screenPt(wx, wy, h) {
 const rlist = [];
 let bossBar = null;
 const overlays = [];
+// Zombies far away sink into the dark (lightning shows them for a moment), and their eyes glow
+const ZEYE = { gloomling: '#e9c8ff', baker: '#ffd23f', king: '#e2a8ff' };
+for (const t in ZLOOK) ZEYE[t] = ZLOOK[t].eye;
+function zombieDark(o, key, fi, sw, sh, h, alpha, crop) {
+  const dep = project(o.x, o.y), sxc = screenX(), T = ZTYPE[o.type];
+  const k = clamp((dep - 2.2) / 6.5, 0, 0.9) * (1 - flashK());
+  if (k > 0.02) drawSprite(SPR.dark[key][fi], o.x, o.y, h, sw, sh, k * alpha, crop);
+  const E = EYES[key];
+  if (!E || fi === 2 && o.type === 'howler') return; // (a howling Howler's head is thrown back)
+  const pw = (K * sw) / dep, ph = (K * sh) / dep, top = horizon + (K / dep) * (0.5 - h) - ph / 2, x0 = sxc - pw / 2;
+  const lurch = T.boss || o.type === 'gloomling' ? 0 : (fi === 1 ? 1 : -1) * (o.type === 'leaper' ? 0.02 : 0.05), cl = Math.cos(lurch), sl = Math.sin(lurch);
+  const r = Math.max(1.1, pw * 0.017), a = (o.awake ? 1 : 0.45) * (T.stealth ? 0.95 : (0.3 + 0.75 * k) * alpha);
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = o.elite || o.frenzy > 0 ? '#ff3b5c' : ZEYE[o.type] || '#ffffff';
+  for (const [ex, ey0] of E) {
+    const ey = ey0 + (o.type === 'gloomling' && fi === 1 ? -3 : 0), dx = ex - 64, dy = ey - 125;
+    if (ey / 128 > crop) continue; // still under the ground
+    const px = x0 + ((64 + dx * cl - dy * sl) / 128) * pw, py = top + ((125 + dx * sl + dy * cl) / 128) * ph, c = Math.floor(px / COLW);
+    if (c < 0 || c >= NCOLS || !(dep < zbuf[c] || (dep < fbuf[c] && py < occY(c, dep)))) continue;
+    ctx.globalAlpha = a * 0.3; ctx.beginPath(); ctx.arc(px, py, r * 3.2, 0, TAU); ctx.fill();
+    ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+// A dark shadow on the floor (under a leaping zombie)
+function floorShadow(x, y, r, a) {
+  const p = screenPt(x, y, 0);
+  if (!p) return;
+  ctx.globalAlpha = a; ctx.fillStyle = '#05020c'; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.s * r, p.s * r * 0.25, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+}
+// A Gloom-touched zombie trails dark smoke, with a faint red glow behind it
+function eliteAura(o, s, h) {
+  const p = screenPt(o.x, o.y, h);
+  if (!p) return;
+  const R = p.s * s;
+  const gl = ctx.createRadialGradient(p.x, p.y, R * 0.1, p.x, p.y, R * 0.75);
+  gl.addColorStop(0, 'rgba(255,40,90,0.22)'); gl.addColorStop(1, 'rgba(255,40,90,0)');
+  ctx.fillStyle = gl; ctx.fillRect(p.x - R, p.y - R, R * 2, R * 2);
+  for (let k = 0; k < 4; k++) {
+    const u = ((REDUCE_MOTION ? 0.5 : time * 0.5) + k * 0.25) % 1, a = o.seed + k * 1.6 + time * 0.8;
+    const x = p.x + Math.cos(a) * R * 0.32, y = p.y + R * 0.3 - u * R * 0.9, r = R * (0.12 + u * 0.14);
+    ctx.globalAlpha = 0.5 * (1 - u); ctx.fillStyle = '#0a0410'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+// Some street lamps are dead, and some flicker (they stay lit with less motion)
+function lampOut(o) {
+  const h = hash2(Math.floor(o.x * 3), Math.floor(o.y * 5));
+  if (h < 0.18) return true;
+  return h < 0.5 && !REDUCE_MOTION && hash2(Math.floor(o.x * 7), Math.floor(time * 11)) < 0.22;
+}
 function drawSprites() {
   rlist.length = 0;
   const add = (k, o) => { const dx = o.x - P.x, dy = o.y - P.y; rlist.push({ k, o, d: dx * dx + dy * dy }); };
@@ -3163,6 +3780,8 @@ function drawSprites() {
   for (const g of goos.items) if (g.active) add(8, g);
   for (const b of bolts.items) if (b.active) add(9, b);
   if (exitGate) add(10, exitGate);
+  for (const q of puddles) add(11, q);
+  for (const c of clouds) add(12, c);
   rlist.sort((a, b) => b.d - a.d);
   overlays.length = 0; bossBar = null;
   for (const r of rlist) {
@@ -3170,13 +3789,22 @@ function drawSprites() {
     if (r.d > 22 * 22 && r.k !== 6 && r.k !== 10) continue;
     switch (r.k) {
       case 0: {
-        const T = ZTYPE[o.type], frames = SPR[o.type];
-        const walk = o.awake ? Math.floor(o.t * (T.speed > 1.5 ? 7 : 3.5) + o.seed) % 2 : Math.floor(time * 1.2 + o.seed) % 2;
-        const fi = o.wind > 0 ? 2 : walk, img = o.flash > 0 ? SPR.flash[o.type][fi] : frames[fi];
-        const hop = Math.abs(Math.sin(o.t * 5 + o.seed)) * (o.awake ? 0.05 : 0.02);
-        let s = o.size * (o.lunge > 0 ? 1.1 : 1) * (o.appear > 0 ? clamp(1 - o.appear * 1.5, 0.05, 1) : 1);
-        if (o.wind > 0) s *= 1.06 + 0.04 * Math.sin(time * 30);
-        const vis = drawSprite(img, o.x, o.y, s / 2 + hop, s, s);
+        const T = ZTYPE[o.type], key = o.type === 'binlid' && o.armor <= 0 ? 'binlid_bare' : o.type, frames = SPR[key];
+        const walk = o.awake ? Math.floor(o.t * (T.speed > 1.5 || o.sprint > 0 || o.frenzy > 0 ? 7 : 3.5) + o.seed) % 2 : Math.floor(time * 1.2 + o.seed) % 2;
+        const pose = o.wind > 0 || o.mode === 'stomp' || o.mode === 'howl' || o.mode === 'swell' || o.mode === 'leap' || o.mode === 'shriek';
+        const fi = pose ? 2 : walk, img = o.flash > 0 ? SPR.flash[key][fi] : frames[fi];
+        const hop = Math.abs(Math.sin(o.t * 4 + o.seed)) * (o.awake ? 0.015 : 0.005);
+        let s = o.size * (o.lunge > 0 ? 1.1 : 1) * (!o.rise && o.appear > 0 ? clamp(1 - o.appear * 1.5, 0.05, 1) : 1);
+        if (o.wind > 0 || o.mode === 'swell' || o.mode === 'stomp') s *= 1.06 + 0.04 * Math.sin(time * 30);
+        let sw = s, sh = s, h = s / 2 + hop + o.lz, crop = 1, alpha = 1;
+        if (o.mode === 'crouch') { sh = s * 0.8; sw = s * 1.1; h = sh / 2; }
+        if (o.rise && o.appear > 0) { crop = clamp(1 - o.appear / 0.9, 0.02, 1); h = s / 2 - (1 - crop) * s; }
+        if (T.stealth) alpha = o.vis;
+        if (T.blink) alpha = o.mode === 'fade' ? (REDUCE_MOTION ? 1 : 0.25 + 0.75 * Math.abs(Math.sin(time * 38))) * clamp(o.abT / 0.6, 0.1, 1) : o.mode === 'appear' ? clamp(1 - o.abT / 0.35, 0, 1) : 0.92;
+        if (o.lz > 0.02) floorShadow(o.x, o.y, s * 0.32, 0.45);
+        if (o.elite) eliteAura(o, s, h);
+        const vis = drawSprite(img, o.x, o.y, h, sw, sh, alpha, crop);
+        if (vis && o.flash <= 0) zombieDark(o, key, fi, sw, sh, h, alpha, crop);
         if (o.shield) drawShieldBubble(o, s);
         if (T.boss && o.awake) bossBar = o;
         if (vis) overlays.push(o);
@@ -3205,7 +3833,7 @@ function drawSprites() {
       case 6: {
         if (o.ch === 'q') { const on = run.carouselOn; drawSprite(on ? SPR.carousel1 : SPR.carousel0, o.x, o.y, 1.15 + (on ? Math.sin(time * 2) * 0.03 : 0), 2.9, 2.3); break; }
         if (o.hl) { drawBench(o); break; }
-        const sz = DECO_SIZE[o.ch], img = DECO_SPR[o.ch]();
+        const sz = DECO_SIZE[o.ch], img = o.ch === 'l' && lampOut(o) ? SPR.lampOff : DECO_SPR[o.ch]();
         drawSprite(img, o.x, o.y, sz[1], (sz[0] * img.width) / img.height, sz[0]);
         break;
       }
@@ -3231,6 +3859,23 @@ function drawSprites() {
         break;
       }
       case 10: drawGate(o); break;
+      case 11: { // a sticky goo puddle on the floor
+        const pp = screenPt(o.x, o.y, 0.01);
+        if (!pp) break;
+        const a = Math.min(1, (o.life - o.t) * 1.5, o.t * 6), rad = pp.s * o.r;
+        ctx.globalAlpha = 0.4 * a; ctx.fillStyle = '#9a3ad6'; ctx.beginPath(); ctx.ellipse(pp.x, pp.y, rad, rad * 0.25, 0, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 0.7 * a; ctx.strokeStyle = '#e2a8ff'; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+        break;
+      }
+      case 12: { // a cloud of sleepy gas: soft green puffs that swirl and slowly fade
+        const grow = Math.min(1, o.t * 3), fade = Math.min(1, (o.life - o.t) * 1.5);
+        for (let j = 0; j < 6; j++) {
+          const a = o.seed + j * 1.05 + time * 0.4 * (j % 2 ? 1 : -1), rr2 = o.r * 0.45 * grow;
+          const sz = o.r * (0.9 + (j % 3) * 0.2) * grow;
+          drawSprite(SPR.puff, o.x + Math.cos(a) * rr2, o.y + Math.sin(a) * rr2, 0.25 + (j % 3) * 0.3, sz, sz * 0.8, 0.55 * fade);
+        }
+        break;
+      }
     }
   }
   // Bubble and confetti bursts: a quick ring on the floor
@@ -3240,6 +3885,22 @@ function drawSprites() {
     const k = g.t / 0.45, rad = p.s * g.r * (0.4 + 0.6 * k);
     ctx.globalAlpha = (1 - k) * 0.8; ctx.strokeStyle = g.col; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.ellipse(p.x, p.y, rad, rad * 0.25, 0, 0, TAU); ctx.stroke();
+  }
+  for (const q of quakes) {
+    const p = screenPt(q.x, q.y, 0.03);
+    if (!p) continue;
+    const rad = p.s * q.r, k = q.r / q.max;
+    ctx.globalAlpha = (1 - k) * (q.howl ? 0.6 : 0.95); ctx.strokeStyle = q.col; ctx.lineWidth = q.howl ? 3 : 6;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, rad, rad * 0.25, 0, 0, TAU); ctx.stroke();
+    if (!q.howl) { ctx.globalAlpha *= 0.5; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); }
+  }
+  for (const e of zombies) { // a Chonk about to stomp: a pulsing ring shows how far the shockwave reaches
+    if (e.cured || e.mode !== 'stomp') continue;
+    const p = screenPt(e.x, e.y, 0.03);
+    if (!p) continue;
+    const rad = p.s * 4.2;
+    ctx.globalAlpha = 0.3 + 0.25 * Math.sin(time * 20); ctx.strokeStyle = ZTYPE[e.type].color; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, rad, rad * 0.25, 0, 0, Math.PI); ctx.stroke(); ctx.setLineDash([]); // the near half, in front of it
   }
   ctx.globalAlpha = 1;
   // Particles (tiny squares) last
@@ -3275,23 +3936,28 @@ function drawGloomBubble(o) { // a survivor stuck in the Gloom: the bubble thins
   ctx.strokeStyle = '#e2d4ff'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
   ctx.globalAlpha = 1;
 }
+const TELL = { stomp: 1, crouch: 1, swell: 1, howl: 1, shriek: 1, fade: 1 }; // abilities that show a wind-up ring
 // Glow rings, groans and thank-yous, drawn over the world
 function drawOverlays() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const o of overlays) {
     if (o.type) { // a zombie: its glow ring fills up as you hit it
-      const T = ZTYPE[o.type], p = screenPt(o.x, o.y, o.size + 0.12);
+      const T = ZTYPE[o.type], p = screenPt(o.x, o.y, o.size + 0.12 + o.lz);
       if (!p || p.dep > 14) continue;
       const k = o.glow / o.cure, r = clamp(p.s * 0.09, 7, 26);
       if (k > 0 && !T.boss) { // (the boss's glow is the bar at the top)
         ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.strokeStyle = 'rgba(20,12,40,0.7)'; ctx.lineWidth = 5; ctx.stroke();
         ctx.beginPath(); ctx.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.strokeStyle = '#9cff2e'; ctx.lineWidth = 4; ctx.stroke();
       }
-      if (o.wind > 0) { // the wind-up: a pulsing ring so you can see the goo coming
-        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time * 25); ctx.strokeStyle = '#ffb8ff'; ctx.lineWidth = 3;
+      if (o.mode === 'daze') { // dizzy after a pounce: little stars going round its head
+        ctx.fillStyle = '#ffe14d';
+        for (let k = 0; k < 3; k++) { const a = time * 6 + k * 2.1; starPath(ctx, p.x + Math.cos(a) * r * 1.6, p.y + Math.sin(a) * r * 0.5, r * 0.45, r * 0.2); ctx.fill(); }
+      }
+      if (o.wind > 0 || TELL[o.mode]) { // the wind-up: a pulsing ring so you can see what's coming
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time * 25); ctx.strokeStyle = o.wind > 0 ? '#ffb8ff' : T.color; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(p.x, p.y + p.s * o.size * 0.5, p.s * o.size * 0.55, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
       }
-      if (o.sayT > 0 && p.dep < 10) bubble(o.say, p.x, p.y - r - 14, clamp(p.s * 0.03, 11, 15), '#2a1a48', '#f3e8ff', clamp(o.sayT * 2, 0, 1));
+      if (o.sayT > 0 && p.dep < 10 && (!T.stealth || o.vis > 0.5)) bubble(o.say, p.x, p.y - r - 14, clamp(p.s * 0.03, 11, 15), '#2a1a48', '#f3e8ff', clamp(o.sayT * 2, 0, 1));
       if (T.boss) {} // the boss bar is in the HUD
     } else if (o.say) { // a thankful townsperson
       const p = screenPt(o.x, o.y, 1.08 * o.scale);
@@ -3331,14 +3997,63 @@ function bubble(s, x, y, size, bg, fg, a) {
 function renderWorld() {
   horizon = H / 2 + P.bob * 3;
   drawSky();
+  if (!AREAS[run.area].indoor) drawLightning();
   drawFloor();
   drawWalls();
+  drawMist(); // over the walls and floor, under the sprites (so close zombies stay clear; far ones fade into the dark)
   drawSprites();
-  // The Gloom: a purple haze that clears as you cure the area
+  // The Gloom: darkness and a sickly haze that lift as you cure the area, so the town brightens as you win
   const gl = run.total ? 1 - run.cured / run.total : 1;
-  ctx.fillStyle = `rgba(120,60,200,${(0.04 + 0.2 * gl).toFixed(3)})`; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(4,3,12,${(0.08 + 0.22 * gl).toFixed(3)})`; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(80,40,140,${(0.03 + 0.08 * gl).toFixed(3)})`; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
+  const fk = flashK(), dk = dimK();
+  if (fk > 0) { ctx.fillStyle = `rgba(200,215,255,${(0.16 * fk).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
+  if (dk > 0) { ctx.fillStyle = `rgba(0,0,0,${(0.7 * dk).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
   drawOverlays();
+}
+// The lightning: the sky lights up and a jagged bolt hangs over the rooftops for a moment
+function drawLightning() {
+  const k = flashK();
+  if (k <= 0) return;
+  ctx.fillStyle = `rgba(170,190,255,${(0.3 * k).toFixed(3)})`; ctx.fillRect(0, 0, W, horizon);
+  let da = storm.ang - P.ang; da = ((da + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  if (Math.abs(da) > FOVH + 0.2 || k < 0.3 || !storm.pts) return;
+  const x0 = W / 2 + (Math.tan(da) / PL) * (W / 2), hgt = horizon - 40;
+  ctx.lineJoin = 'round';
+  for (const [wd, col, a] of [[9, '#a8b8ff', 0.25], [2.5, '#ffffff', 1]]) {
+    ctx.beginPath();
+    storm.pts.forEach(([x, y], i) => { const px = x0 + x * hgt, py = y * hgt; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+    ctx.globalAlpha = a * k; ctx.strokeStyle = col; ctx.lineWidth = wd; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+// Mist rolling along the ground: two soft layers that turn with you and drift slowly
+let MIST = null;
+function buildMist() {
+  const { c, g } = mkCanvas(1024, 96);
+  let sd = 4242; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  for (let i = 0; i < 90; i++) {
+    const x = r() * 1024, y = 30 + r() * 40, rx = 40 + r() * 90, ry = 10 + r() * 16;
+    for (const ox of [0, -1024, 1024]) { // so the strip joins up end to end
+      const gr = g.createRadialGradient(x + ox, y, 0, x + ox, y, rx);
+      gr.addColorStop(0, 'rgba(170,175,200,0.16)'); gr.addColorStop(1, 'rgba(170,175,200,0)');
+      g.fillStyle = gr; g.save(); g.translate(x + ox, y); g.scale(1, ry / rx); g.translate(-(x + ox), -y);
+      g.beginPath(); g.arc(x + ox, y, rx, 0, TAU); g.fill(); g.restore();
+    }
+  }
+  MIST = c;
+}
+function drawMist() {
+  if (!MIST) buildMist();
+  const turn = (P.ang / TAU) * 1024 * 2.2;
+  for (const [y, h, a, drift, sc] of [[horizon - 30, 90, 0.85, 6, 1], [horizon + 10, 150, 0.6, 11, 1.6]]) {
+    let x = -((turn * sc + (REDUCE_MOTION ? 0 : time * drift)) % 1024);
+    if (x > 0) x -= 1024;
+    ctx.globalAlpha = a;
+    for (; x < W; x += 1024 * sc) ctx.drawImage(MIST, x, y, 1024 * sc, h);
+  }
+  ctx.globalAlpha = 1;
 }
 
 
@@ -3748,13 +4463,23 @@ function drawHUD() {
   // The radio
   if (radio.t > 0) {
     ctx.globalAlpha = clamp(radio.t * 2, 0, 1);
-    const font = fitFont(radio.text, touch ? 470 : 560, 14, 700), ry = touch ? H - 26 : bossBar ? 124 : 118;
+    // On a phone a long message goes on two lines rather than getting too small to read
+    let lines = [radio.text], font = fitFont(radio.text, touch ? 470 : 560, 14, 700);
+    ctx.font = `700 14px ${SANS}`;
+    if (touch && ctx.measureText(radio.text).width > 470) {
+      const words = radio.text.split(' ');
+      let best = 1, bd = 1e9;
+      for (let k = 1; k < words.length; k++) { const d = Math.abs(ctx.measureText(words.slice(0, k).join(' ')).width - ctx.measureText(words.slice(k).join(' ')).width); if (d < bd) { bd = d; best = k; } }
+      lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+      font = fitFont(lines[0].length > lines[1].length ? lines[0] : lines[1], 470, 14, 700);
+    }
     ctx.font = font;
-    const tw = ctx.measureText(radio.text).width + 54, rx = touch ? Math.max(16, 300 - tw / 2) : W / 2 - tw / 2; // on touch: clear of RELOAD
-    rrPath(rx, ry - 16, tw, 32, 16); ctx.fillStyle = 'rgba(14,10,34,0.82)'; ctx.fill(); ctx.globalAlpha *= 0.7; glowStroke(C.pink, 1); ctx.globalAlpha = clamp(radio.t * 2, 0, 1);
+    const two = lines.length > 1, ry = touch ? H - (two ? 36 : 26) : bossBar ? 124 : 118, bh = two ? 50 : 32;
+    const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 54, rx = touch ? Math.max(16, 300 - tw / 2) : W / 2 - tw / 2; // on touch: clear of RELOAD
+    rrPath(rx, ry - bh / 2, tw, bh, 16); ctx.fillStyle = 'rgba(14,10,34,0.82)'; ctx.fill(); ctx.globalAlpha *= 0.7; glowStroke(C.pink, 1); ctx.globalAlpha = clamp(radio.t * 2, 0, 1);
     // a tiny walkie-talkie
     rrPath(rx + 12, ry - 9, 12, 18, 3); ctx.fillStyle = C.pink; ctx.fill(); ctx.fillRect(rx + 20, ry - 15, 2, 7);
-    ctx.textAlign = 'left'; text(radio.text, rx + 34, ry + 1, font, C.text);
+    ctx.textAlign = 'left'; lines.forEach((l, k) => text(l, rx + 34, ry + 1 + (two ? (k - 0.5) * 18 : 0), font, C.text));
     ctx.globalAlpha = 1;
   }
   if (banner.t > 0 && (state === 'play' || state === 'paused' || state === 'map')) {
@@ -3818,7 +4543,7 @@ function roundBtn(b, label, col, held, alpha) {
   ctx.globalAlpha = alpha;
   ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fillStyle = held ? hexA(col, 0.34) : hexA(col, 0.1); ctx.fill();
   glowStroke(col, held ? 3 : 2);
-  text(label, b.x, b.y + 1, fitFont(label, b.r * 1.7, b.r > 50 ? 18 : 13, 800), CFG.color.text);
+  text(label, b.x, b.y + 1, fitFont(label, b.r * 1.85, b.r > 50 ? 18 : 14, 800), CFG.color.text);
   ctx.globalAlpha = 1;
 }
 function drawTouchUI() {
@@ -3838,8 +4563,8 @@ function drawTouchUI() {
     ctx.beginPath(); ctx.arc(bx + kx, by + ky, CFG.touch.knob, 0, TAU);
     ctx.fillStyle = held ? 'rgba(59,232,255,0.3)' : 'rgba(59,232,255,0.12)'; ctx.fill();
     glowStroke(col, 2);
-    if (!held) text('MOVE', bx, by + 1, `800 13px ${SANS}`, C.text);
-    if (T.sprint) { ctx.globalAlpha = 1; text('SPRINT', bx, by + R * 0.45, `800 13px ${SANS}`, C.coin); }
+    if (!held) text('MOVE', bx, by + 1, `800 14px ${SANS}`, C.text);
+    if (T.sprint) { ctx.globalAlpha = 1; text('SPRINT', bx, by + R * 0.45, `800 14px ${SANS}`, C.coin); }
     ctx.globalAlpha = 1;
     roundBtn(FIRE_BTN, 'FIRE', C.title, !!T.fire, T.fire ? 0.95 : 0.65);
     roundBtn(RELOAD_BTN, 'RELOAD', '#7ff3ff', false, 0.6);
@@ -3922,7 +4647,7 @@ function buildTitleArt() { // the shade and the logo never change, so they are d
   };
   logo('NEON', 62, 46, '#3be8ff');
   logo('ZOMBIES', 112, 70, CFG.color.title);
-  // two goofy zombies peeking in from the sides of the logo
+  // two spooky zombies peeking in from the sides of the logo
   const z1 = SPR.shuffler[0], z2 = SPR.jogger[1];
   g.save(); g.translate(205, 98); g.rotate(-0.18); g.drawImage(z1, -60, -60 * (z1.height / z1.width), 120, 120 * (z1.height / z1.width)); g.restore();
   g.save(); g.translate(758, 98); g.rotate(0.18); g.scale(-1, 1); g.drawImage(z2, -60, -60 * (z2.height / z2.width), 120, 120 * (z2.height / z2.width)); g.restore();
@@ -3932,7 +4657,7 @@ function drawTitle() {
   ctx.drawImage(titleArt || (titleArt = buildTitleArt()), 0, 0, W, H);
   const C = CFG.color;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  text('Glow blasters cure goofy zombies back into happy townsfolk!', W / 2, 154, `600 15px ${SANS}`, C.text);
+  text('Glow blasters cure spooky zombies back into happy townsfolk!', W / 2, 154, `600 15px ${SANS}`, C.text);
   const items = titleItems(), y0 = 196, gap = 40;
   // a soft dark panel behind the menu, so the rows read clearly over the busy town
   const py = y0 - 30, ph = items.length * gap + 70;
@@ -3963,6 +4688,15 @@ function drawTitle() {
 }
 
 // ---------------- How to Play ----------------
+// How to Play's zombie guide: every kind, and how to beat it
+const HOWTO_Z = [
+  ['shuffler', 'Shuffler', 'its hug slows you'], ['jogger', 'Jogger', 'shrieks, then dashes'],
+  ['spitter', 'Spitter', 'goo makes puddles'], ['chonk', 'Chonk', 'stomps: back away'],
+  ['gloomling', 'Gloomling', 'tiny, zig-zags'], ['bloater', 'Bloater', 'gas: cure it from afar'],
+  ['leaper', 'Leaper', 'crouches, then pounces'], ['lurker', 'Lurker', 'look for its eyes'],
+  ['binlid', 'Bin-Lid', 'its lid soaks up glow'], ['howler', 'Howler', 'howls up a frenzy'],
+  ['blinker', 'Blinker', 'pops up beside you'], ['elite', 'Gloom-touched', 'tough, double coins'],
+];
 function drawHowTo() {
   overlay(0.93);
   const N = padNames(), C = CFG.color;
@@ -3983,32 +4717,33 @@ function drawHowTo() {
   ];
   const cx = [158, 176, 400, 660], ends = [380, 640, 904], heads = ['CONTROLLER', 'KEYBOARD + MOUSE', 'TOUCH'];
   const active = usingPad() ? 0 : usingTouch() ? 2 : 1, tch = usingTouch(), hf = tch ? 14 : 11, rf = tch ? 14 : 13; // bigger on a phone
-  rrPath(cx[active + 1] - 10, 50, ends[active] - cx[active + 1] + 4, 262, 12);
+  rrPath(cx[active + 1] - 10, 50, ends[active] - cx[active + 1] + 4, 228, 12);
   ctx.fillStyle = hexA(C.title, 0.08); ctx.fill(); ctx.globalAlpha = 0.5; glowStroke(C.title, 1); ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
   heads.forEach((h, i) => text(h, cx[i + 1], 64, `800 ${hf}px ${SANS}`, i === active ? C.title : C.faint));
   rows.forEach((r, i) => {
-    const y = 86 + i * 20.5;
+    const y = 86 + i * 18;
     ctx.textAlign = 'right'; text(r[0], cx[0], y, `600 ${rf}px ${SANS}`, C.dim);
     ctx.textAlign = 'left';
     for (let j = 1; j < 4; j++) text(r[j], cx[j], y, fitFont(r[j], ends[j - 1] - cx[j] - 4, rf, 600), j - 1 === active ? C.text : 'rgba(232,240,255,0.6)');
   });
-  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 320, W - 120, 1);
-  ctx.textAlign = 'left'; text('THE ZOMBIES  (just sleepy, never scary: glow cures them)', 60, 336, `800 ${hf}px ${SANS}`, C.faint);
-  const Z = [['shuffler', 'Shuffler', 'slow and sleepy'], ['jogger', 'Jogger', 'quick! keep glowing'], ['spitter', 'Spitter', 'lobs purple goo'], ['chonk', 'Chonk', 'big and bouncy'], ['gloomling', 'Gloomling', 'tiny, comes in packs']];
-  Z.forEach(([t, name, sub], i) => {
-    const x = 120 + i * 180, y = 378, S = SPR[t][Math.floor(time * 3 + i) % 2], k = 52 / S.height;
-    ctx.drawImage(S, x - 70 - (S.width * k) / 2 + 30, y - 26, S.width * k, 52);
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 286, W - 120, 1);
+  ctx.textAlign = 'left'; text('THE ZOMBIES  (spooky, but glow cures every one of them)', 60, 300, `800 ${hf}px ${SANS}`, C.faint);
+  HOWTO_Z.forEach(([t, name, sub], i) => {
+    const x = 66 + (i % 4) * 212, y = 328 + Math.floor(i / 4) * 35, elite = t === 'elite';
+    const S = SPR[elite ? 'jogger' : t][Math.floor(time * 3 + i) % 2], k = 36 / S.height;
+    if (elite) { const gl = ctx.createRadialGradient(x + 18, y, 2, x + 18, y, 22); gl.addColorStop(0, 'rgba(255,40,90,0.55)'); gl.addColorStop(1, 'rgba(255,40,90,0)'); ctx.fillStyle = gl; ctx.fillRect(x - 6, y - 22, 48, 44); }
+    ctx.drawImage(S, x, y - 19, S.width * k, 36);
     ctx.textAlign = 'left';
-    text(name, x - 8, y - 8, `800 14px ${SANS}`, ZTYPE[t].color);
-    text(sub, x - 8, y + 12, tch ? fitFont(sub, 124, 14, 500) : `500 12px ${SANS}`, C.dim);
+    text(name, x + 42, y - 8, `800 14px ${SANS}`, elite ? '#ff3b5c' : ZTYPE[t].color);
+    text(sub, x + 42, y + 9, tch ? fitFont(sub, 164, 14, 500) : `500 12px ${SANS}`, C.dim);
   });
-  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 414, W - 120, 1);
+  ctx.fillStyle = 'rgba(141,152,196,0.2)'; ctx.fillRect(60, 425, W - 120, 1);
   ctx.textAlign = 'center';
-  text('Glow a zombie until it pops back into a happy townsperson. Cured zombies drop coins.', W / 2, 434, `500 14px ${SANS}`, C.text);
+  text('Glow a zombie until it pops back into a happy townsperson. Cured zombies drop coins.', W / 2, 442, `500 14px ${SANS}`, C.text);
   const tips = ['Rescue survivors: press Use, stay close while the ring fills, and glow away the zombies the Gloom sends.',
-    'Hugs and goo drain your Glow Shield (never on Calm). Run out and you wake at the last checkpoint. Spend coins at the Glow Shop.'];
-  tips.forEach((t, i) => text(t, W / 2, 456 + i * 22, fitFont(t, 860, 14, 500), C.dim));
+    'Hugs, goo, gas and stomps drain your Glow Shield (never on Calm). Run out and you wake at the last checkpoint.'];
+  tips.forEach((t, i) => text(t, W / 2, 464 + i * 22, fitFont(t, 860, 14, 500), C.dim));
   text(usingPad() ? `${N.b}: back` : tch ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 22, `600 ${tch ? 15 : 13}px ${SANS}`, C.dim);
 }
 
@@ -4474,6 +5209,7 @@ function render() {
     renderWorld();
     if (state !== 'title' && state !== 'howto') drawGun();
     ctx.restore();
+    if (P.gas > 0 && state !== 'title' && state !== 'howto') { ctx.globalAlpha = P.gas * (REDUCE_MOTION ? 0.4 : 0.65); ctx.fillStyle = gasGrad; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   }
   switch (state) {
     case 'title': drawTitle(); break;

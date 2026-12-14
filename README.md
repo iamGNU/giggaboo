@@ -24,7 +24,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
-| <a href="https://iamgnu.github.io/giggaboo/neon-zombies/"><img src="previews/art/neon-zombies.svg" width="150" alt="Neon Zombies"></a> | [Neon Zombies](neon-zombies/) | A first-person adventure where glow blasters cure goofy zombies back into happy townsfolk. Rescue survivors, find secret stars and earn coins to buy bigger blasters at the Glow Shop. |
+| <a href="https://iamgnu.github.io/giggaboo/neon-zombies/"><img src="previews/art/neon-zombies.svg" width="150" alt="Neon Zombies"></a> | [Neon Zombies](neon-zombies/) | A first-person adventure where glow blasters cure spooky zombies back into happy townsfolk. Rescue survivors, find secret stars and earn coins to buy bigger blasters at the Glow Shop. |
 | <a href="https://iamgnu.github.io/giggaboo/neon-tales/"><img src="previews/art/neon-tales.svg" width="150" alt="Neon Tales"></a> | [Neon Tales](neon-tales/) | A gentle storybook adventure: help a little lost star get home through five chapters. Every choice is kind, brave or curious, and all three endings are happy. Optional read-aloud |
 | <a href="https://iamgnu.github.io/giggaboo/neon-temple/"><img src="previews/art/neon-temple.svg" width="150" alt="Neon Temple"></a> | [Neon Temple](neon-temple/) | A calm lantern puzzle adventure: bend sunbeams with mirrors, push blocks and light braziers through 40 rooms to wake five friendly stone guardians. No enemies, no timer |
 | <a href="https://iamgnu.github.io/giggaboo/neon-isle/"><img src="previews/art/neon-isle.svg" width="150" alt="Neon Isle"></a> | [Neon Isle](neon-isle/) | An open-world island to roam on foot, by kart, boat or balloon: help the islanders, find 106 glow stars, and watch day turn to a glowing night. No enemies, no timers |
@@ -94,7 +94,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 Giggaboo is made to be calm, so it suits small children as well as grown-ups:
 
-- **Nothing scary and no pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds.
+- **No pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds. **Neon Zombies** is a little spooky (dark streets, storms and glowing eyes) but has no gore, and its Calm mode is the gentlest way to play.
 - **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
 - **Neon Pets** is a gentle pet to look after: it's always happy to see you, and it never gets sick or sad.
 - **Neon Tales** is a storybook adventure with short sentences, a **Large text** setting and an optional **read-aloud** voice, and every ending is happy.
