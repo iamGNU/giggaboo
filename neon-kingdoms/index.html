@@ -1,0 +1,2907 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Kingdoms: Castle Strategy | Giggaboo</title>
+<!-- Search and link previews: written by tools/make-previews.mjs -->
+<meta name="description" content="A real-time castle strategy game: send glowing knights out to win over every castle on the map. Grow your kingdom against up to three computer kingdoms, or take on a friend on the same screen. Free, no ads, plays in your browser.">
+<link rel="canonical" href="https://iamgnu.github.io/giggaboo/neon-kingdoms/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Giggaboo">
+<meta property="og:title" content="Neon Kingdoms: Castle Strategy">
+<meta property="og:description" content="A real-time castle strategy game: send glowing knights out to win over every castle on the map. Grow your kingdom against up to three computer kingdoms, or take on a friend on the same screen. Free, no ads, plays in your browser.">
+<meta property="og:url" content="https://iamgnu.github.io/giggaboo/neon-kingdoms/">
+<meta property="og:image" content="https://iamgnu.github.io/giggaboo/previews/neon-kingdoms.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Neon Kingdoms: Castle Strategy. Free on Giggaboo.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Kingdoms","description":"A real-time castle strategy game: send glowing knights out to win over every castle on the map. Grow your kingdom against up to three computer kingdoms, or take on a friend on the same screen.","url":"https://iamgnu.github.io/giggaboo/neon-kingdoms/","image":"https://iamgnu.github.io/giggaboo/previews/neon-kingdoms.jpg","genre":"Board and card game","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":"en","author":{"@type":"Person","name":"Akash","url":"https://connectakash.com/"},"publisher":{"@type":"Organization","name":"AK Games"},"isPartOf":{"@type":"WebSite","name":"Giggaboo","url":"https://iamgnu.github.io/giggaboo/","publisher":{"@type":"Organization","name":"AK Games"}}}</script>
+<!-- end of search and link previews -->
+<meta name="author" content="Akash">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    display: block; touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  #turn { display: none; position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px; text-align: center;
+    font: 600 15px system-ui, sans-serif; color: #e8f0ff; background: rgba(10, 14, 32, 0.88); pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<div id="turn">↻ Turn your phone sideways for a bigger view</div>
+<canvas id="game" width="960" height="540" role="img" aria-label="Neon Kingdoms: a game. Play with a controller, keyboard, mouse or touch."></canvas>
+<script>
+'use strict';
+// Controllers, the same in every Giggaboo game:
+// - R2 (the right trigger) is the menu button: during play it opens the game's menu, and in menus it goes
+//   back, just like Esc on a keyboard. So the game itself never sees R2 as a play button.
+// - Controllers the browser doesn't recognise: many low-cost "Android" gamepads (ShanWan and similar) send
+//   their buttons as A, B, C, X, Y, Z, L1, R1, L2, R2, Select, Start, Home, L3, R3 and the D-pad as two
+//   axes, so X, Y, the shoulders, Start and the D-pad would all land on the wrong controls. They are put
+//   back in the usual order before the game reads them.
+(function () {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+  var raw = navigator.getGamepads.bind(navigator), r2Was = {};
+  var FROM = [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14]; // usual button i is the Android pad's button FROM[i]
+  function btn(b) { var on = !!(b && (b.pressed || b.value > 0.5)); return { pressed: on, touched: on, value: b ? (b.value || (on ? 1 : 0)) : 0 }; }
+  function usual(p) {
+    var b = [], i, ax = p.axes || [];
+    if (p.mapping !== 'standard' && p.buttons && p.buttons.length >= 15 && /2563|shanwan|android/i.test(p.id || '')) {
+      var hx = ax.length >= 8 ? ax[6] : 0, hy = ax.length >= 8 ? ax[7] : 0;
+      for (i = 0; i < FROM.length; i++) b.push(btn(p.buttons[FROM[i]]));
+      b.push(btn({ pressed: hy < -0.5 }), btn({ pressed: hy > 0.5 }), btn({ pressed: hx < -0.5 }), btn({ pressed: hx > 0.5 }));
+      b.push(btn(p.buttons[12]));
+      return { b: b, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, ax[3] || 0], mapping: 'standard' };
+    }
+    for (i = 0; i < (p.buttons ? p.buttons.length : 0); i++) b.push(btn(p.buttons[i]));
+    return { b: b, axes: Array.prototype.slice.call(ax), mapping: p.mapping };
+  }
+  function esc(type) {
+    try { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); } catch (e) { /* no page */ }
+  }
+  function fix(p) {
+    if (!p) return p;
+    var u = usual(p), r2 = u.mapping === 'standard' && !!u.b[7] && u.b[7].pressed;
+    if (u.mapping === 'standard' && u.b[7]) u.b[7] = btn(null);
+    if (r2 && !r2Was[p.index] && typeof setTimeout === 'function') {
+      setTimeout(function () { esc('keydown'); setTimeout(function () { esc('keyup'); }, 60); }, 0);
+    }
+    r2Was[p.index] = r2;
+    return { id: p.id, index: p.index, connected: p.connected, timestamp: p.timestamp, mapping: u.mapping,
+      axes: u.axes, buttons: u.b, vibrationActuator: p.vibrationActuator || null };
+  }
+  try {
+    navigator.getGamepads = function () {
+      var list = raw() || [], out = [];
+      for (var i = 0; i < list.length; i++) out.push(fix(list[i]));
+      return out;
+    };
+  } catch (e) { /* read-only here: controllers work as the browser reports them */ }
+})();
+
+// Menus and the left stick: the stick locks onto one direction once it's pushed past halfway, and lets go
+// only when it comes back toward the middle (or the other way clearly takes over). So a wobbly or slightly
+// diagonal push is one clean step, never a flicker or a sideways jump. 1 up, 2 down, 3 left, 4 right.
+function stickMenuDir(x, y, cur) {
+  const along = cur === 1 ? -y : cur === 2 ? y : cur === 3 ? -x : cur === 4 ? x : 0;
+  const across = cur === 1 || cur === 2 ? Math.abs(x) : Math.abs(y);
+  if (cur && along > 0.3 && !(across > 0.75 && along < 0.35)) return cur;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 0.5) return Math.abs(y) >= Math.abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+  return 0;
+}
+
+// Less motion, for players whose device asks for it (a system setting): no screen shake, softer flashes.
+const REDUCE_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Sound rests while the tab is hidden: a hidden tab stops the game's own loop, so it can't fade its sounds
+// itself. The sound picks up again when the tab comes back (the game waits on its pause menu).
+document.addEventListener('visibilitychange', () => {
+  const ac = typeof Sfx !== 'undefined' && Sfx.ctx;
+  if (!ac || !ac.suspend) return;
+  if (document.hidden) { if (ac.state === 'running') { Sfx.restOnHide = true; ac.suspend().catch(() => {}); } }
+  else if (Sfx.restOnHide) { Sfx.restOnHide = false; ac.resume().catch(() => {}); }
+});
+
+// ============================================================
+// 1. Settings (tweak these to change how the game feels)
+// ============================================================
+const CREDITS = { developer: 'Akash', coDeveloper: 'Claude Code', dedication: 'kids and grown-ups', profile: 'https://connectakash.com/' };
+const W = 960, H = 540, TAU = Math.PI * 2;   // the game always draws on 960 x 540; it is scaled to fit the screen
+const QS = new URLSearchParams(location.search);
+const SHOW_FPS = QS.has('fps');              // add ?fps to the address to see the frame rate
+const LOW_RES = QS.has('low');               // add ?low for lighter drawing on very slow machines
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const MONO = 'ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
+
+const CFG = {
+  step: 1 / 60,          // the battle moves on in small fixed steps, the same on every computer
+  speed: 62,             // knights march this many pixels a second...
+  shrineBoost: 1.35,     // ...and this much faster while their kingdom holds a shrine
+  rowGap: 0.09,          // seconds between rows of knights leaving a castle (up to 3 in a row)
+  clash: 6,              // knights of two kingdoms this close pop each other
+  arrive: 13,            // a knight this close to the middle of its target has arrived
+  upgradeTime: 1.5,      // seconds an upgrade takes (no new knights meanwhile)
+  drift: 1.0,            // seconds per knight that drifts away from a castle holding more than it can
+  maxTroops: 3000,       // knights on the field at once, at most
+  color: {
+    text: '#e8f0ff', dim: '#8390bd', faint: '#56608a', title: '#5b8cff', good: '#7dffc0', warn: '#ffd88a',
+    gold: '#ffd86b', bad: '#ff8aa0',
+  },
+};
+// The kingdoms. 0 is the unclaimed castles. Each kingdom has an emblem on its banners as well as a colour,
+// so the colours are never needed to tell them apart.
+const KING = [
+  { name: 'Unclaimed', col: '#a597d6', emblem: '' },
+  { name: 'Blue', col: '#3be8ff', emblem: 'circle' },
+  { name: 'Pink', col: '#ff5fa8', emblem: 'triangle' },
+  { name: 'Gold', col: '#ffc23b', emblem: 'square' },
+  { name: 'Green', col: '#6dff8a', emblem: 'diamond' },
+];
+// Buildings: castles make knights, towers make a few and zap passing knights, shrines speed up their kingdom.
+// Per level 1-3: how many knights each holds before it stops making more, and seconds per new knight.
+const T_CASTLE = 0, T_TOWER = 1, T_SHRINE = 2;
+const TYPE_NAME = ['castle', 'tower', 'shrine'];
+const CAP = [[20, 40, 70], [20, 35, 50], [20, 20, 20]];
+const MAKE = [[1.0, 0.75, 0.55], [2.0, 1.5, 1.1], [0, 0, 0]];
+const ZAP_RANGE = [70, 85, 100], ZAP_GAP = [0.6, 0.45, 0.35];
+const UPGRADE_COST = [10, 20];   // knights spent from the building itself: level 1 to 2, then 2 to 3
+const LEVELS = 30;
+const DIFFS = ['Calm', 'Normal', 'Hard'];
+const SIZES = ['Small', 'Medium', 'Large'];
+const DIFF_HINT = [
+  'The other kingdoms never attack you: they only grow and fight each other.',
+  'A fair fight: the other kingdoms grow, defend and attack.',
+  'Quicker, smarter kingdoms that gang up on whoever is ahead.',
+];
+
+// ============================================================
+// Helpers
+// ============================================================
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : v; } catch (e) { return def; } }
+function save(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) { /* storage blocked: ignore */ } }
+const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
+function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mixWhite(hex, k) {
+  const n = parseInt(hex.slice(1), 16), m = c => Math.round(c + (255 - c) * k);
+  return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`;
+}
+const clock = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+for (const k of KING) k.core = mixWhite(k.col, 0.45);
+
+class Pool {
+  constructor(n, make) {
+    this.items = [];
+    for (let i = 0; i < n; i++) { const o = make(); o.active = false; this.items.push(o); }
+    this.next = 0;
+  }
+  get() {
+    const a = this.items, n = a.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.next + k) % n;
+      if (!a[i].active) { this.next = (i + 1) % n; a[i].active = true; return a[i]; }
+    }
+    return null;
+  }
+  clear() { for (const o of this.items) o.active = false; }
+}
+
+// ============================================================
+// 2. Maps: the generator. The same level number always gives the same map.
+// ============================================================
+// GEN-START
+const AREA = { x0: 66, x1: 894, y0: 118, y1: 452 };   // where buildings may stand (clear of the top bar and the bottom line)
+const CX = (AREA.x0 + AREA.x1) / 2, CY = (AREA.y0 + AREA.y1) / 2;
+const SPX = 80, SPY = 94;   // buildings keep this far apart: an oval, taller than wide, so the counts under them never touch
+
+// A small seeded random generator (mulberry32)
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function levelSeed(lv) { return (Math.imul(lv + 7, 2654435761) ^ Math.imul(lv + 0x51ed, 0x85ebca6b) ^ 0x6b43a9b5) >>> 0; }
+const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+
+// How a campaign level is built. 1 rival up to level 7, 2 rivals up to 17, then 3. Maps grow, towers come at 6,
+// shrines at 12, and unclaimed castles hold a few more knights as the levels go on.
+function campaignSpec(lv) {
+  const rivals = lv < 8 ? 1 : lv < 18 ? 2 : 3, n = rivals + 1, k = (lv - 1) / (LEVELS - 1);
+  const count = n === 2 ? [6, 7, 8, 9, 10, 11, 12][lv - 1] : n === 3 ? Math.round(11 + (lv - 8) * 0.55) : Math.round(16 + (lv - 18) * 0.55);
+  return {
+    seed: levelSeed(lv), n, count, level: lv,
+    towerP: lv >= 6 ? lerp(0.2, 0.34, (lv - 6) / 24) : 0, shrines: lv >= 12 ? (lv >= 24 ? 2 : 1) : 0,
+    l2P: lv >= 4 ? lerp(0.15, 0.35, k) : 0, l3P: lv >= 15 ? lerp(0.08, 0.2, (lv - 15) / 15) : 0,
+    troopScale: lerp(0.75, 1.1, k), startTroops: 12 + Math.floor(lv / 8), apexRight: false,
+  };
+}
+// Skirmish and two-player maps: Small, Medium or Large, any number of kingdoms, a new seed every time
+function sizeSpec(size, n, seed, apexRight) {
+  const base = [[10, 12, 14], [11, 15, 19], [16, 19, 22]][n - 2][size];
+  return {
+    seed, n, count: base, level: 0, towerP: 0.28, shrines: size === 0 ? 1 : size === 1 ? 1 : 2,
+    l2P: 0.3, l3P: 0.12, troopScale: 1, startTroops: 14, apexRight: !!apexRight,
+  };
+}
+
+// Where each kingdom starts. The rest of the map is built around these with symmetry, so every start is fair:
+// 2 kingdoms: the map turned half a turn; 4: mirrored left-right and top-bottom; 3: mirrored top-bottom, with
+// the third start on the middle line and the same number of nearby castles for everyone.
+function startsFor(n, rng) {
+  if (n === 2) { const x = 120 + rng() * 70, y = 165 + rng() * 240; return [{ x, y }, { x: 2 * CX - x, y: 2 * CY - y }]; }
+  if (n === 3) {
+    const ax = 140 + rng() * 60, px = ax + 430 + rng() * 60, dy = 128 + rng() * 22;
+    return [{ x: ax, y: CY }, { x: px, y: CY - dy }, { x: px, y: CY + dy }];
+  }
+  const x = 116 + rng() * 60, y = 140 + rng() * 30;
+  return [{ x, y }, { x: 2 * CX - x, y }, { x: 2 * CX - x, y: 2 * CY - y }, { x, y: 2 * CY - y }];
+}
+// A spot and its mirror images. Spots close to a mirror line move onto it, so they are shared, not doubled.
+function orbitOf(px, py, n) {
+  let x = px, y = py;
+  if (n === 2) { const dx = (x - CX) / SPX, dy = (y - CY) / SPY; if (dx * dx + dy * dy < 0.25) { x = CX; y = CY; } }
+  else if (n === 3) { if (Math.abs(y - CY) * 2 < SPY) y = CY; }
+  else { if (Math.abs(x - CX) * 2 < SPX) x = CX; if (Math.abs(y - CY) * 2 < SPY) y = CY; }
+  const pts = [];
+  const add = (a, b) => { for (const q of pts) if (Math.abs(q.x - a) < 1 && Math.abs(q.y - b) < 1) return; pts.push({ x: a, y: b }); };
+  add(x, y);
+  if (n === 2) add(2 * CX - x, 2 * CY - y);
+  else if (n === 3) add(x, 2 * CY - y);
+  else { add(2 * CX - x, y); add(x, 2 * CY - y); add(2 * CX - x, 2 * CY - y); }
+  return pts;
+}
+const inArea = p => p.x >= AREA.x0 && p.x <= AREA.x1 && p.y >= AREA.y0 && p.y <= AREA.y1;
+function roomFor(p, list) {
+  for (const b of list) { const dx = (p.x - b.x) / SPX, dy = (p.y - b.y) / SPY; if (dx * dx + dy * dy < 1) return false; }
+  return true;
+}
+
+// One try at a map: starts, shrines, then unclaimed castles and towers in symmetric groups
+function tryMap(sp, rng) {
+  const n = sp.n, starts = startsFor(n, rng), b = [];
+  starts.forEach((s, i) => b.push({ x: s.x, y: s.y, type: T_CASTLE, lvl: 1, troops: sp.startTroops, start: i }));
+  const nearStart = p => { let d = 1e9; for (const s of starts) d = Math.min(d, Math.hypot(p.x - s.x, p.y - s.y)); return d; };
+  const place = (pts, type, lvl, troops) => { for (const p of pts) b.push({ x: p.x, y: p.y, type, lvl, troops, start: -1 }); };
+  const fits = pts => {
+    for (const p of pts) if (!inArea(p) || !roomFor(p, b)) return false;
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (!roomFor(pts[i], [pts[j]])) return false;
+    return true;
+  };
+  // Shrines: the first one in the middle (fair to everyone), more as mirrored groups
+  for (let s = 0; s < sp.shrines; s++) {
+    let done = false;
+    if (s === 0) {
+      let mid = { x: CX, y: CY };
+      if (n === 3) { const a = starts[0], q = starts[1]; mid = { x: (q.x * q.x + (q.y - CY) * (q.y - CY) - a.x * a.x) / (2 * (q.x - a.x)), y: CY }; }
+      const pts = orbitOf(mid.x, mid.y, n);
+      if (fits(pts)) { place(pts, T_SHRINE, 1, Math.round(10 + rng() * 6)); done = true; }
+    }
+    for (let t = 0; !done && t < 300; t++) {
+      const pts = orbitOf(AREA.x0 + rng() * (AREA.x1 - AREA.x0), AREA.y0 + rng() * (AREA.y1 - AREA.y0), n);
+      if (pts.length > 2 || nearStart(pts[0]) < 170 || !fits(pts)) continue;   // never more than a pair of extra shrines
+      place(pts, T_SHRINE, 1, Math.round(10 + rng() * 6)); done = true;
+    }
+  }
+  // Unclaimed castles and towers: near a start they are small and easy, far away bigger
+  for (let tries = 0; b.length < sp.count && tries < 1800; tries++) {
+    const pts = orbitOf(AREA.x0 + rng() * (AREA.x1 - AREA.x0), AREA.y0 + rng() * (AREA.y1 - AREA.y0), n);
+    if (b.length + pts.length > sp.count + 1 || !fits(pts)) continue;
+    const far = clamp((nearStart(pts[0]) - 90) / 330, 0, 1), r = rng();
+    const lvl = r < sp.l3P * far ? 3 : r < sp.l3P * far + sp.l2P * (0.4 + far) ? 2 : 1;
+    // towers on the map once they are introduced, but never more than about a third of it (castles keep it moving)
+    const towers = b.filter(o => o.type === T_TOWER).length, roomForTowers = towers + pts.length <= Math.ceil(sp.count * 0.34);
+    const type = sp.towerP > 0 && (!towers || (roomForTowers && rng() < sp.towerP)) ? T_TOWER : T_CASTLE;
+    const base = lvl === 1 ? 5 + far * 9 + rng() * 4 : lvl === 2 ? 13 + far * 7 + rng() * 4 : 21 + far * 6 + rng() * 3;
+    place(pts, type, lvl, clamp(Math.round(base * sp.troopScale), 5, 30));
+  }
+  return { starts, b };
+}
+// How fair a map is: every start has a castle nearby, and (3 kingdoms) each has the same share of the map
+function fairness(m, n) {
+  const neutral = m.b.filter(o => o.start < 0), cnt = new Array(n).fill(0), val = new Array(n).fill(0), near = new Array(n).fill(1e9), prod = new Array(n).fill(0);
+  for (const o of neutral) {
+    let best = 0, bd = 1e9;
+    m.starts.forEach((s, i) => { const d = Math.hypot(o.x - s.x, o.y - s.y); if (d < near[i]) near[i] = d; if (d < bd - 0.5) { bd = d; best = i; } });
+    cnt[best]++; val[best] += o.troops; prod[best] += o.type === T_CASTLE ? 1 + 0.4 * (o.lvl - 1) : o.type === T_TOWER ? 0.5 : 0;
+  }
+  let bad = 0;
+  for (let i = 0; i < n; i++) if (near[i] > 230) bad += 3;
+  if (n === 3) {
+    if (cnt[0] !== cnt[1]) bad += 2 * Math.abs(cnt[0] - cnt[1]);
+    if (Math.abs(val[0] - val[1]) > 0.25 * Math.max(val[0], val[1], 10)) bad += 1;
+    if (Math.abs(near[0] - near[1]) > 0.3 * Math.max(near[0], near[1])) bad += 1;
+    if (Math.abs(prod[0] - prod[1]) > 0.25 * Math.max(prod[0], prod[1], 1)) bad += 1;   // the same knight-making power nearby
+  }
+  return bad;
+}
+function genMap(sp) {
+  const rng = makeRng(sp.seed);
+  let best = null, bestScore = -1e9;
+  for (let attempt = 0; attempt < (sp.n === 3 ? 90 : 30); attempt++) {
+    const m = tryMap(sp, rng);
+    const score = -fairness(m, sp.n) * 10 - Math.abs(m.b.length - sp.count) * 4;
+    if (score > bestScore) { best = m; bestScore = score; }
+    if (score >= -4) break;
+  }
+  if (sp.apexRight) { for (const o of best.b) o.x = 2 * CX - o.x; for (const s of best.starts) s.x = 2 * CX - s.x; }
+  best.seed = sp.seed; best.n = sp.n; best.spec = sp;
+  return best;
+}
+// GEN-END
+
+// ============================================================
+// Canvas and art (the map, the buildings and the glow dots are drawn once into caches)
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let rs = 1;                                          // render scale: canvas pixels per game pixel
+// The game list's "Playing as ..." pill is a page element at the top centre (12 to 52 px down the window). It covers the
+// game down to topClear (in game pixels), so headings on the menus move below it.
+let topClear = 40;
+let mapLayer = null, mapLayerFor = null, spriteCache = {}, glowSprites = [], plainBg = null;
+const SPR = { w: 104, h: 104, ox: 52, oy: 64 };      // building pictures: the building's middle sits at (ox, oy)
+
+function layer(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * rs); c.height = Math.ceil(h * rs);
+  const g = c.getContext('2d');
+  g.setTransform(rs, 0, 0, rs, 0, 0);
+  return { c, g };
+}
+
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+  topClear = Math.max(0, (56 - (innerHeight - Math.floor(H * s)) / 2) / s);
+  rs = LOW_RES ? 1 : clamp(s * (window.devicePixelRatio || 1), 1, 1.5);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
+  buildArt();
+}
+
+function rr(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function buildArt() {
+  spriteCache = {};
+  glowSprites = KING.map(k => {
+    const L = layer(16, 16), g = L.g, rg = g.createRadialGradient(8, 8, 0, 8, 8, 8);
+    rg.addColorStop(0, hexA(k.col, 0.85)); rg.addColorStop(0.35, hexA(k.col, 0.4)); rg.addColorStop(1, hexA(k.col, 0));
+    g.fillStyle = rg; g.fillRect(0, 0, 16, 16);
+    return L.c;
+  });
+  const L = layer(W, H);
+  paintGround(L.g, 7);
+  plainBg = L.c;
+  mapLayer = null; mapLayerFor = null;
+}
+
+// The emblem on a kingdom's banners, pills and strength bar
+function emblemPath(g, kind, x, y, r) {
+  g.beginPath();
+  if (kind === 'circle') g.arc(x, y, r, 0, TAU);
+  else if (kind === 'triangle') { g.moveTo(x, y - r * 1.05); g.lineTo(x + r * 1.05, y + r * 0.8); g.lineTo(x - r * 1.05, y + r * 0.8); g.closePath(); }
+  else if (kind === 'square') g.rect(x - r * 0.82, y - r * 0.82, r * 1.64, r * 1.64);
+  else if (kind === 'diamond') { g.moveTo(x, y - r * 1.15); g.lineTo(x + r * 0.9, y); g.lineTo(x, y + r * 1.15); g.lineTo(x - r * 0.9, y); g.closePath(); }
+  else g.rect(x - r * 0.9, y - r * 0.2, r * 1.8, r * 0.4);   // unclaimed: a plain bar
+}
+
+// A wall with battlements along the top: (x, y) is the top-left of the wall below the merlons
+function crenPath(g, x, y, w, h, merlons, mh) {
+  const seg = w / (2 * merlons - 1);
+  g.beginPath();
+  g.moveTo(x, y + h); g.lineTo(x, y - mh);
+  for (let i = 0; i < 2 * merlons - 1; i++) {
+    const x1 = x + (i + 1) * seg;
+    if (i % 2 === 0) { g.lineTo(x1, y - mh); if (i < 2 * merlons - 2) g.lineTo(x1, y); }
+    else { g.lineTo(x1, y); g.lineTo(x1, y - mh); }
+  }
+  g.lineTo(x + w, y + h); g.closePath();
+}
+function neonShape(g, col, fill, a = 1) {
+  g.fillStyle = fill; g.fill();
+  g.strokeStyle = col; g.lineJoin = 'round';
+  g.globalAlpha = 0.22 * a; g.lineWidth = 6; g.stroke();
+  g.globalAlpha = a; g.lineWidth = 1.8; g.stroke();
+  g.globalAlpha = 1;
+}
+function banner(g, x, y0, y1, col, emblem, neutral, small) {
+  g.strokeStyle = neutral ? hexA(col, 0.7) : col; g.lineWidth = 1.6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); g.lineCap = 'butt';
+  const w = small ? 13 : 19, h = small ? 9 : 13;
+  g.beginPath();
+  if (neutral) { g.moveTo(x, y1 + 1); g.lineTo(x + w * 0.55, y1 + 3); g.lineTo(x + w * 0.4, y1 + h * 0.6); g.lineTo(x, y1 + h * 0.75); }
+  else { g.moveTo(x, y1); g.lineTo(x + w, y1); g.lineTo(x + w - 4, y1 + h / 2); g.lineTo(x + w, y1 + h); g.lineTo(x, y1 + h); }
+  g.closePath();
+  g.globalAlpha = 0.3; g.strokeStyle = col; g.lineWidth = 5; g.stroke(); g.globalAlpha = 1;
+  g.fillStyle = neutral ? hexA(col, 0.55) : col; g.fill();
+  if (!neutral) { emblemPath(g, emblem, x + (w - 4) / 2, y1 + h / 2, small ? 2.4 : 3.4); g.fillStyle = '#0a0d24'; g.fill(); }
+}
+function windowLight(g, x, y, w, h, col) { g.fillStyle = hexA(col, 0.75); g.fillRect(x, y, w, h); }
+
+// One building picture: kind of building, level and kingdom
+function paintBuilding(own, type, lvl) {
+  const L = layer(SPR.w, SPR.h), g = L.g, K = KING[own], col = K.col, neutral = own === 0;
+  const fill = neutral ? '#0d0f22' : '#0b1030', a = neutral ? 0.8 : 1;
+  g.translate(SPR.ox, SPR.oy);
+  // a soft glow on the ground under it
+  const rg = g.createRadialGradient(0, 14, 2, 0, 14, 40);
+  rg.addColorStop(0, hexA(col, neutral ? 0.1 : 0.2)); rg.addColorStop(1, hexA(col, 0));
+  g.fillStyle = rg; g.fillRect(-46, -26, 92, 64);
+  if (type === T_CASTLE) {
+    if (lvl >= 2) {
+      crenPath(g, -29, -18, 13, 34, 2, 5); neonShape(g, col, fill, a);
+      crenPath(g, 16, -18, 13, 34, 2, 5); neonShape(g, col, fill, a);
+      windowLight(g, -24, -8, 3, 6, col); windowLight(g, 21, -8, 3, 6, col);
+    }
+    if (lvl >= 3) {
+      crenPath(g, -10, -26, 20, 20, 2, 5); neonShape(g, col, fill, a);
+      windowLight(g, -2, -20, 4, 6, col);
+    }
+    crenPath(g, -17, -8, 34, 24, 3, 6); neonShape(g, col, fill, a);
+    g.beginPath(); g.moveTo(-6, 16); g.lineTo(-6, 9); g.arc(0, 9, 6, Math.PI, 0); g.lineTo(6, 16); g.closePath();
+    neonShape(g, col, '#05071a', a);
+    windowLight(g, -12, -2, 4, 5, col); windowLight(g, 8, -2, 4, 5, col);
+    if (lvl >= 3) { banner(g, 0, -31, -56, col, K.emblem, neutral, false); banner(g, -23, -23, -36, col, K.emblem, neutral, true); banner(g, 22, -23, -36, col, K.emblem, neutral, true); }
+    else if (lvl === 2) { banner(g, 0, -14, -44, col, K.emblem, neutral, false); banner(g, -23, -23, -36, col, K.emblem, neutral, true); }
+    else banner(g, 0, -14, -42, col, K.emblem, neutral, false);
+  } else if (type === T_TOWER) {
+    const top = -26 - 4 * lvl, w = 18 + lvl * 2;
+    crenPath(g, -w / 2, top, w, 16 - top, 2, 5); neonShape(g, col, fill, a);
+    for (let i = 0; i < lvl; i++) windowLight(g, -1.5, top + 8 + i * 9, 3, 6, col);
+    g.beginPath(); g.moveTo(-5, 16); g.lineTo(-5, 10); g.arc(0, 10, 5, Math.PI, 0); g.lineTo(5, 16); g.closePath(); neonShape(g, col, '#05071a', a);
+    // the zap crystal on top
+    const oy = top - 13, r = 4 + lvl;
+    g.beginPath(); g.moveTo(0, oy - r * 1.4); g.lineTo(r, oy); g.lineTo(0, oy + r * 1.1); g.lineTo(-r, oy); g.closePath();
+    g.globalAlpha = 0.3 * a; g.fillStyle = col; g.fill(); g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = 1.8; g.stroke();
+    g.fillStyle = neutral ? hexA(col, 0.4) : mixWhite(col, 0.5); g.beginPath(); g.arc(0, oy, r * 0.42, 0, TAU); g.fill(); g.globalAlpha = 1;
+    banner(g, w / 2 + 1, top + 4, top - 8, col, K.emblem, neutral, true);
+  } else {
+    // shrine: a little dome on pillars with a floating crystal
+    g.beginPath(); g.rect(-21, 11, 42, 6); neonShape(g, col, fill, a);
+    g.beginPath(); g.rect(-17, -6, 5, 17); neonShape(g, col, fill, a);
+    g.beginPath(); g.rect(12, -6, 5, 17); neonShape(g, col, fill, a);
+    g.beginPath(); g.moveTo(-20, -6); g.arc(0, -6, 20, Math.PI, 0); g.closePath(); neonShape(g, col, fill, a);
+    g.beginPath(); g.moveTo(0, -4); g.lineTo(6, 3); g.lineTo(0, 11); g.lineTo(-6, 3); g.closePath();
+    g.globalAlpha = 0.35 * a; g.fillStyle = col; g.fill(); g.globalAlpha = a; g.strokeStyle = mixWhite(col, 0.4); g.lineWidth = 1.6; g.stroke(); g.globalAlpha = 1;
+    banner(g, 0, -26, -40, col, K.emblem, neutral, true);
+  }
+  return L.c;
+}
+function sprite(own, type, lvl) {
+  const key = own * 9 + type * 3 + lvl - 1;
+  return spriteCache[key] || (spriteCache[key] = paintBuilding(own, type, lvl));
+}
+
+// The ground: a dark night meadow with soft colour clouds
+function paintGround(g, seed) {
+  const rng = makeRng(seed);
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#050817'); grad.addColorStop(1, '#071023');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const cols = ['#2a6bff', '#7d4dff', '#1fc7b0', '#3b8cff', '#a14dff', '#22d39a'];
+  for (let i = 0; i < 7; i++) {
+    const x = rng() * W, y = rng() * H, r = 160 + rng() * 200, rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, hexA(cols[i % cols.length], 0.06)); rg.addColorStop(1, hexA(cols[i % cols.length], 0));
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  g.fillStyle = '#c9d4ff';
+  for (let i = 0; i < 70; i++) { g.globalAlpha = 0.05 + rng() * 0.12; g.fillRect(rng() * W, rng() * H, 1.4, 1.4); }
+  g.globalAlpha = 1;
+}
+
+// The map picture for one battle: ground, a river, hills, forests and faint roads between neighbours.
+// It is decoration only, drawn once per map.
+function buildMapLayer() {
+  const L = layer(W, H), g = L.g, B = S.B, rng = makeRng((S.map.seed ^ 0x9e3779b9) >>> 0);
+  paintGround(g, (S.map.seed ^ 0x2545f491) >>> 0);
+  const distB = (x, y) => { let d = 1e9; for (const b of B) d = Math.min(d, Math.hypot(x - b.x, y - b.y)); return d; };
+  // A river winding from top to bottom, along the line that keeps farthest from the buildings
+  let river = null, best = -1;
+  for (let t = 0; t < 16; t++) {
+    const x0 = 250 + rng() * 460, A = 18 + rng() * 34, f = 0.007 + rng() * 0.01, ph = rng() * TAU, slope = (rng() - 0.5) * 0.5;
+    const pts = [];
+    let worst = 1e9;
+    for (let y = 40; y <= H + 10; y += 10) { const x = x0 + A * Math.sin(y * f + ph) + slope * (y - CY); pts.push(x, y); worst = Math.min(worst, distB(x, y)); }
+    if (worst > best) { best = worst; river = pts; }
+  }
+  const riverD = (x, y) => { let d = 1e9; for (let i = 0; i < river.length; i += 2) d = Math.min(d, Math.hypot(x - river[i], y - river[i + 1])); return d; };
+  const line = pts => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); };
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  line(river); g.strokeStyle = hexA('#2ad4ff', 0.06); g.lineWidth = 44; g.stroke();
+  line(river); g.strokeStyle = '#0a2238'; g.lineWidth = 26; g.stroke();
+  line(river); g.strokeStyle = hexA('#2ad4ff', 0.22); g.lineWidth = 1.5;
+  g.save(); g.translate(-11, 0); line(river); g.stroke(); g.translate(22, 0); line(river); g.stroke(); g.restore();
+  g.setLineDash([5, 16]); line(river); g.strokeStyle = hexA('#9ef0ff', 0.25); g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+  // Hills: soft mounds with a few contour lines
+  for (let i = 0, made = 0; i < 60 && made < 6; i++) {
+    const x = 40 + rng() * (W - 80), y = 90 + rng() * (H - 150), rx = 34 + rng() * 40, ry = 18 + rng() * 16;
+    if (distB(x, y) < rx + 34 || riverD(x, y) < rx + 10) continue;
+    made++;
+    const rg = g.createRadialGradient(x, y, 0, x, y, rx);
+    rg.addColorStop(0, 'rgba(60,70,150,0.22)'); rg.addColorStop(1, 'rgba(60,70,150,0)');
+    g.fillStyle = rg; g.beginPath(); g.ellipse(x, y, rx, ry * 1.2, 0, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(130,145,255,0.13)'; g.lineWidth = 1.2;
+    for (let c = 0; c < 3; c++) { g.beginPath(); g.ellipse(x, y + c * 2, rx * (1 - c * 0.28), ry * (1 - c * 0.3), 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); }
+  }
+  // Forests: little glowing pines in clusters
+  for (let i = 0, made = 0; i < 80 && made < 9; i++) {
+    const x = 30 + rng() * (W - 60), y = 86 + rng() * (H - 120);
+    if (distB(x, y) < 58 || riverD(x, y) < 34) continue;
+    made++;
+    const n = 4 + Math.floor(rng() * 5);
+    for (let k = 0; k < n; k++) {
+      const tx = x + (rng() - 0.5) * 50, ty = y + (rng() - 0.5) * 30, s = 0.8 + rng() * 0.5;
+      if (distB(tx, ty) < 40 || riverD(tx, ty) < 22) continue;
+      g.beginPath(); g.moveTo(tx, ty - 9 * s); g.lineTo(tx + 5 * s, ty + 3 * s); g.lineTo(tx - 5 * s, ty + 3 * s); g.closePath();
+      g.fillStyle = 'rgba(16,48,40,0.9)'; g.fill(); g.strokeStyle = 'rgba(93,255,160,0.32)'; g.lineWidth = 1.2; g.stroke();
+      g.fillStyle = 'rgba(93,255,160,0.25)'; g.fillRect(tx - 0.6, ty + 3 * s, 1.2, 3 * s);
+    }
+  }
+  // Faint dotted roads joining each building to its two nearest neighbours
+  const seen = new Set();
+  g.setLineDash([2, 8]); g.strokeStyle = 'rgba(150,160,230,0.2)'; g.lineWidth = 2;
+  for (const a of B) {
+    const near = B.filter(o => o !== a).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y)).slice(0, 2);
+    for (const o of near) {
+      const key = Math.min(a.id, o.id) * 100 + Math.max(a.id, o.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const d = Math.hypot(o.x - a.x, o.y - a.y), ux = (o.x - a.x) / d, uy = (o.y - a.y) / d;
+      if (d < 70) continue;
+      g.beginPath(); g.moveTo(a.x + ux * 30, a.y + 6 + uy * 30); g.lineTo(o.x - ux * 30, o.y + 6 - uy * 30); g.stroke();
+    }
+  }
+  g.setLineDash([]); g.lineCap = 'butt';
+  // A darker band at the top, under the strength bar and buttons
+  const top = g.createLinearGradient(0, 0, 0, 74);
+  top.addColorStop(0, 'rgba(3,5,12,0.8)'); top.addColorStop(1, 'rgba(3,5,12,0)');
+  g.fillStyle = top; g.fillRect(0, 0, W, 74);
+  mapLayer = L.c; mapLayerFor = S.map;
+}
+
+// ============================================================
+// Sound: a tiny WebAudio synth, and a calm plucked tune during battles
+// ============================================================
+const Sfx = {
+  ctx: null, master: null, muted: false, last: {}, noise: null,
+  init() { // browsers only allow sound after a key press, click or tap, so this runs on each one
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.32;
+        this.master.connect(this.ctx.destination);
+        const len = Math.floor(this.ctx.sampleRate * 0.5), buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        this.noise = buf;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    } catch (e) { /* no audio: the game still works */ }
+  },
+  ok(key, gap) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return false;
+    if (key) {
+      const now = this.ctx.currentTime;
+      if (now - (this.last[key] || 0) < gap) return false;
+      this.last[key] = now;
+    }
+    return true;
+  },
+  tone(f1, f2, dur, type, vol, delay = 0) { // a note sliding from f1 to f2 Hz, with a soft start and end (no clicks)
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t);
+    if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  hiss(dur, freq, q, vol, delay = 0, sweep = 0) { // a puff of filtered noise
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = 'bandpass'; f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t); s.stop(t + dur + 0.05);
+  },
+  pluck(f, vol, at) { // a plucked string: bright at first, fading fast
+    const c = this.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle'; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2;
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.7);
+    const g2 = c.createGain(); g2.gain.value = 0.25;
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(this.master);
+    o.start(at); o2.start(at); o.stop(at + 0.75); o2.stop(at + 0.75);
+  },
+  tick()    { if (this.ok('tick', 0.03)) this.tone(880, 880, 0.05, 'sine', 0.03); },
+  blip()    { if (this.ok()) this.tone(600, 600, 0.08, 'sine', 0.04); },
+  select()  { if (this.ok('sel', 0.04)) { this.tone(700, 700, 0.06, 'triangle', 0.05); this.tone(1050, 1050, 0.08, 'sine', 0.03, 0.03); } },
+  send()    { if (this.ok('send', 0.08)) { this.hiss(0.32, 500, 1.4, 0.09, 0, 2400); this.tone(330, 520, 0.18, 'sine', 0.025); } },
+  pop()     { if (this.ok('pop', 0.06)) { this.tone(900 + Math.random() * 500, 300, 0.07, 'sine', 0.025); this.hiss(0.05, 3000, 2, 0.02); } },
+  zap()     { if (this.ok('zap', 0.12)) { this.tone(1800, 500, 0.09, 'square', 0.012); this.tone(1200, 300, 0.08, 'sine', 0.02); } },
+  capture() {
+    if (!this.ok('cap', 0.15)) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => { this.tone(f, f, 0.22, 'triangle', 0.05, i * 0.07); this.tone(f * 2, f * 2, 0.15, 'sine', 0.012, i * 0.07); });
+  },
+  lost()    { if (this.ok('lost', 0.3)) { this.tone(220, 165, 0.5, 'sine', 0.07); this.tone(110, 82, 0.6, 'triangle', 0.04); } },
+  hammer()  { if (this.ok('ham', 0.2)) for (let i = 0; i < 3; i++) { this.tone(1500, 900, 0.05, 'square', 0.012, i * 0.16); this.hiss(0.05, 2500, 3, 0.04, i * 0.16); } },
+  built()   { if (this.ok('built', 0.2)) { this.tone(784, 784, 0.15, 'triangle', 0.045); this.tone(1175, 1175, 0.3, 'sine', 0.04, 0.08); } },
+  start()   { if (this.ok('start', 0.2)) { this.tone(392, 392, 0.14, 'triangle', 0.05); this.tone(587.33, 587.33, 0.2, 'triangle', 0.05, 0.1); } },
+  win() {
+    if (!this.ok('end', 1)) return;
+    [392, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, f, i === 6 ? 0.9 : 0.24, 'triangle', 0.06, i * 0.13));
+    this.tone(196, 196, 1.6, 'sine', 0.05, 0.1);
+  },
+  lose() {
+    if (!this.ok('end', 1)) return;
+    [523.25, 466.16, 392, 349.23].forEach((f, i) => this.tone(f, f, i === 3 ? 0.9 : 0.3, 'triangle', 0.05, i * 0.22));
+  },
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.32;
+  },
+};
+// The battle tune: D dorian, eighth notes, with a soft low string every half bar. 0 = rest.
+const TUNE = [
+  293.66, 0, 440, 0, 349.23, 392, 440, 0,     523.25, 0, 440, 392, 349.23, 0, 329.63, 0,
+  293.66, 0, 440, 0, 587.33, 523.25, 440, 0,  392, 349.23, 329.63, 0, 293.66, 0, 0, 0,
+  349.23, 0, 440, 0, 523.25, 0, 587.33, 0,    523.25, 440, 392, 0, 440, 0, 349.23, 0,
+  392, 0, 329.63, 0, 349.23, 392, 440, 0,     329.63, 0, 261.63, 0, 293.66, 0, 0, 0,
+];
+const BASS = [146.83, 110, 130.81, 98, 146.83, 110, 98, 110, 87.31, 130.81, 130.81, 98, 98, 130.81, 110, 146.83];
+const music = { next: 0, step: 0 };
+function musicUpdate() {
+  const c = Sfx.ctx;
+  if (!c || Sfx.muted || c.state !== 'running' || state !== 'play' || S.phase !== 'run') { music.next = 0; return; }
+  const now = c.currentTime;
+  if (!music.next || music.next < now - 0.3) music.next = now + 0.15;
+  while (music.next < now + 0.3) {
+    const f = TUNE[music.step % TUNE.length];
+    if (f) Sfx.pluck(f, 0.03, music.next);
+    if (music.step % 4 === 0) Sfx.pluck(BASS[(music.step / 4) % BASS.length], 0.035, music.next);
+    music.next += 0.3; music.step++;
+  }
+}
+
+// ============================================================
+// Input: controller + keyboard + mouse + touch.
+//   Menus:  Input.up / down / left / right / select / back, from the keys, the mouse and every controller
+//   Battle: each controller gives its own presses in Input.padsNow (one per controller, in the order they
+//           were first seen), so two players can each have one. The keyboard is read straight from the keys.
+//   Input.ptr: the mouse or finger, in game pixels. Input.device: what was used last.
+// ============================================================
+const NAV_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const Input = {
+  held: new Set(), pressed: new Set(), navKeys: new Set(),   // keyboard: held now, pressed this frame, and arrow steps (with key repeat)
+  ptr: { x: W / 2, y: H / 2, down: false, clicked: false, moved: false, id: null, x0: 0, y0: 0, dragged: false, shift: false, right: false },
+  pad: null, pads: {}, order: [], padsNow: [], stickDir: 0, stickHold: 0,
+  device: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb', // phones start with tap hints
+  up: false, down: false, left: false, right: false, select: false, back: false, pause: false, mute: false, anyPress: false,
+
+  init() {
+    addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
+      if (e.code === 'Escape' && e.isTrusted === false) { this.pressed.add('R2'); Sfx.init(); return; } // R2 on a controller
+      if (!e.repeat) this.pressed.add(e.code);
+      if (NAV_CODES.has(e.code)) this.navKeys.add(e.code);
+      this.held.add(e.code);
+      this.device = 'kb';
+      Sfx.init();
+    });
+    addEventListener('keyup', e => this.held.delete(e.code));
+    addEventListener('blur', () => { this.held.clear(); this.ptr.down = false; this.ptr.id = null; });
+    // Mouse and touch. The listeners are on the whole window, so the black bars beside the game work too.
+    addEventListener('pointerdown', e => {
+      const p = this.ptr;
+      if (e.pointerType === 'mouse' && e.button === 2) { p.right = true; this.device = 'mouse'; return; }
+      if (e.pointerType === 'mouse' ? e.button !== 0 : p.id !== null) return; // left button only; one finger at a time
+      this.toWorld(e);
+      p.down = true; p.id = e.pointerId; p.x0 = p.x; p.y0 = p.y; p.dragged = false; p.shift = !!e.shiftKey;
+      this.device = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+      Sfx.init();
+    });
+    addEventListener('pointermove', e => {
+      const p = this.ptr;
+      if (p.id !== null ? e.pointerId !== p.id : e.pointerType !== 'mouse') return;
+      this.toWorld(e);
+      p.moved = true;
+      if (e.pointerType === 'mouse') this.device = 'mouse';
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) > 14) p.dragged = true;
+    });
+    const end = e => {
+      const p = this.ptr;
+      if (p.id !== e.pointerId) return;
+      if (e.type === 'pointerup') {
+        this.toWorld(e);
+        if (!p.dragged) { p.clicked = true; p.shift = p.shift || !!e.shiftKey; } // a tap or click, not a drag
+        Sfx.init();                        // phones unlock sound when the finger lifts
+      }
+      p.down = false; p.id = null;
+    };
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('gamepadconnected', () => showToast('Controller connected'));
+    addEventListener('gamepaddisconnected', () => {
+      showToast('Controller disconnected');
+      if (state === 'play') pauseGame();
+    });
+  },
+
+  toWorld(e) { // screen position -> game pixels (outside 0..W / 0..H over the black bars)
+    const r = canvas.getBoundingClientRect();
+    if (r.width && r.height) {
+      this.ptr.x = ((e.clientX - r.left) / r.width) * W;
+      this.ptr.y = ((e.clientY - r.top) / r.height) * H;
+    }
+  },
+
+  // One controller: its presses this frame, and cursor steps (D-pad or the stick, repeating while held)
+  readPad(gp, dt) {
+    let st = this.pads[gp.index];
+    if (!st) st = this.pads[gp.index] = { prev: [], fresh: true, sx: 0, sy: 0, hold: 0, menuDir: 0, menuHold: 0 };
+    const btns = gp.buttons, prev = st.prev;
+    const on = i => { const b = btns[i]; return !!b && (b.pressed || b.value > 0.5); };
+    const fresh = st.fresh;
+    if (fresh) { for (let i = 0; i < btns.length; i++) prev[i] = on(i); st.fresh = false; }
+    const tap = i => on(i) && !prev[i];
+    // Buttons (standard layout): 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 Back/Select, 9 Start, 12-15 D-pad.
+    // R2 is never read here: the controller block at the top turns it into Esc (pause / back).
+    const e = { gp, a: tap(0), b: tap(1), x: tap(2), y: tap(3), lb: tap(4), rb: tap(5), back: tap(8), start: tap(9), step: null,
+      up: false, down: false, left: false, right: false, any: false };
+    // Cursor: the D-pad (two arrows held make a diagonal) or the stick's own angle
+    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+    let dx = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), dy = (on(13) ? 1 : 0) - (on(12) ? 1 : 0);
+    if (!dx && !dy && Math.hypot(ax, ay) > 0.55) { dx = ax; dy = ay; }
+    if (fresh) { st.sx = dx; st.sy = dy; st.hold = 0; }
+    else if (dx || dy) {
+      const was = st.sx || st.sy, cos = was ? (dx * st.sx + dy * st.sy) / (Math.hypot(dx, dy) * Math.hypot(st.sx, st.sy)) : -1;
+      if (!was || cos < 0.64) { e.step = { x: dx, y: dy }; st.hold = 0; st.sx = dx; st.sy = dy; }
+      else if ((st.hold += dt) > 0.38) { e.step = { x: dx, y: dy }; st.hold = 0.2; }
+    } else { st.sx = 0; st.sy = 0; st.hold = 0; }
+    // Menus: one step per push, repeating while held
+    let dir = 0;
+    if (on(12)) dir = 1; else if (on(13)) dir = 2; else if (on(14)) dir = 3; else if (on(15)) dir = 4;
+    else dir = stickMenuDir(ax, ay, st.menuDir);
+    let step = 0;
+    if (fresh) { st.menuDir = dir; st.menuHold = 0; }
+    else if (dir !== st.menuDir) { st.menuDir = dir; st.menuHold = 0; step = dir; }
+    else if (dir && (st.menuHold += dt) > 0.35) { st.menuHold = 0.24; step = dir; }
+    if (step === 1) e.up = true; else if (step === 2) e.down = true; else if (step === 3) e.left = true; else if (step === 4) e.right = true;
+    for (let i = 0; i < btns.length; i++) { const v = on(i); if (v && !prev[i]) e.any = true; prev[i] = v; }
+    if (e.any || Math.hypot(ax, ay) > 0.5) { this.device = 'pad'; this.pad = gp; }
+    if (e.any) Sfx.init();
+    return e;
+  },
+
+  poll(dt) {
+    const P = this.pressed, N = this.navKeys;
+    let up = N.has('ArrowUp') || N.has('KeyW'), down = N.has('ArrowDown') || N.has('KeyS');
+    let left = N.has('ArrowLeft') || N.has('KeyA'), right = N.has('ArrowRight') || N.has('KeyD');
+    let select = P.has('Space') || P.has('Enter') || P.has('NumpadEnter');
+    let back = P.has('Escape') || P.has('Backspace') || P.has('R2');
+    let pause = P.has('Escape') || P.has('KeyP') || P.has('R2'), mute = P.has('KeyM');
+    let anyPress = P.size > 0;
+    let list = [];
+    try { list = navigator.getGamepads ? navigator.getGamepads() || [] : []; } catch (e) { list = []; }
+    const seen = new Set();
+    this.padsNow = [];
+    for (let i = 0; i < list.length; i++) {
+      const gp = list[i];
+      if (!gp || !gp.connected) continue;
+      seen.add(gp.index);
+      if (!this.order.includes(gp.index)) this.order.push(gp.index);
+    }
+    for (const idx of this.order.slice()) if (!seen.has(idx)) { this.order.splice(this.order.indexOf(idx), 1); delete this.pads[idx]; }
+    for (const idx of this.order) {
+      let gp = null;
+      for (let i = 0; i < list.length; i++) if (list[i] && list[i].index === idx) gp = list[i];
+      if (!gp) continue;
+      const e = this.readPad(gp, dt);
+      this.padsNow.push(e);
+      if (e.up) up = true; if (e.down) down = true; if (e.left) left = true; if (e.right) right = true;
+      if (e.a || e.start) select = true;
+      if (e.b) back = true;
+      if (e.start) pause = true;
+      if (e.back) mute = true;
+      if (e.any) anyPress = true;
+    }
+    if (this.pad && !seen.has(this.pad.index)) this.pad = null;
+    if (!this.pad && this.order.length) for (const e of this.padsNow) { this.pad = e.gp; break; }
+    else if (this.pad) for (const e of this.padsNow) if (e.gp.index === this.pad.index) this.pad = e.gp;
+    this.up = up; this.down = down; this.left = left; this.right = right;
+    this.select = select; this.back = back; this.pause = pause; this.mute = mute; this.anyPress = anyPress;
+  },
+
+  endFrame() { this.pressed.clear(); this.navKeys.clear(); this.ptr.clicked = false; this.ptr.moved = false; this.ptr.right = false; },
+
+  rumble(strong, weak, ms, gp) { // a short controller buzz, where supported
+    const a = (gp || this.pad) && (gp || this.pad).vibrationActuator;
+    if (!a || !a.playEffect) return;
+    try {
+      const r = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak });
+      if (r && r.catch) r.catch(() => {});
+    } catch (e) { /* rumble not supported */ }
+  },
+};
+
+function usingPad() { return !!Input.pad && Input.device === 'pad'; }
+function padNames() { // button names to show in hints: PlayStation pads use symbols
+  const id = ((Input.pad && Input.pad.id) || '').toLowerCase();
+  const ps = /054c|sony|dualshock|dualsense|playstation/.test(id);
+  return ps
+    ? { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: 'Options', select: 'Create' }
+    : { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: 'Start', select: 'Back' };
+}
+function shortId(id) {
+  const s = String(id || '').replace(/\(.*$/, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim();
+  return (s || 'Gamepad').slice(0, 32);
+}
+// Small print is at least 14 px on touch screens, where the whole game is drawn smaller
+const fs = n => (Input.device === 'touch' ? Math.max(n, 14) : n);
+
+// ============================================================
+// Progress: kept for each player (picked on the game list), read once here so switching player in
+// another tab never saves into someone else's slot. Sound is shared by the device.
+// ============================================================
+const PLAYER = zuzuPlayer();
+const PKEY = 'neonKingdoms.progress.' + PLAYER;
+function loadProgress() {
+  let d = null;
+  try { d = JSON.parse(load(PKEY, 'null')); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object') d = {};
+  const pick = (v, list, def) => (list.includes(v) ? v : def);
+  const level = clamp(Math.floor(Number(d.level)) || 1, 1, LEVELS);
+  const stars = typeof d.stars === 'string' ? d.stars.replace(/[^0-3]/g, '0').slice(0, LEVELS) : '';
+  const times = Array.isArray(d.times) ? d.times.slice(0, LEVELS).map(t => (Number(t) > 0 && Number(t) < 36000 ? Math.round(Number(t)) : 0)) : [];
+  const sk = d.sk && typeof d.sk === 'object' ? d.sk : {}, vs = d.vs && typeof d.vs === 'object' ? d.vs : {};
+  return {
+    level, stars, times, done: d.done === 1 ? 1 : 0, wins: Math.max(0, Math.floor(Number(d.wins)) || 0),
+    diff: pick(d.diff, [0, 1, 2], 1), sendAll: d.sendAll === 1 ? 1 : 0,
+    skSize: pick(sk.size, [0, 1, 2], 1), skRivals: pick(sk.rivals, [1, 2, 3], 2),
+    vsSize: pick(vs.size, [0, 1, 2], 1), vsCpus: pick(vs.cpus, [0, 1, 2], 0),
+  };
+}
+const P = loadProgress();
+function saveProgress() {
+  save(PKEY, JSON.stringify({ v: 1, level: P.level, stars: P.stars, times: P.times, done: P.done, wins: P.wins, diff: P.diff, sendAll: P.sendAll,
+    sk: { size: P.skSize, rivals: P.skRivals }, vs: { size: P.vsSize, cpus: P.vsCpus } }));
+}
+const starsOf = lv => Number(P.stars[lv - 1]) || 0;
+function setStars(lv, n) {
+  let s = P.stars;
+  while (s.length < lv) s += '0';
+  if (n > (Number(s[lv - 1]) || 0)) s = s.slice(0, lv - 1) + n + s.slice(lv);
+  P.stars = s;
+}
+const totalStars = () => { let t = 0; for (const c of P.stars) t += Number(c) || 0; return t; };
+Sfx.muted = load('neonKingdoms.muted', '0') === '1';
+
+// ============================================================
+// Screens and menus
+// ============================================================
+let state = 'title', stateT = 0, time = 0;   // 'title', 'howto', 'levels', 'skirmish', 'versus', 'play', 'paused' or 'end'
+let howtoFrom = 'title', levelsFrom = 'title';
+let menuSel = 0;
+const menuRects = [];
+const toast = { text: '', t: 0 };
+let endInfo = null;
+const HUD_PAUSE = { x: W - 64, y: 6, w: 56, h: 56 };   // 56 px: about 40 CSS px on a small phone
+const HUD_SOUND = { x: W - 128, y: 6, w: 56, h: 56 };
+const HUD_ALL = { x: 8, y: 6, w: 84, h: 56 };
+const HUD_SEND = { x: 98, y: 6, w: 140, h: 56 };
+const HUD_BTNS = [HUD_ALL, HUD_SEND, HUD_SOUND, HUD_PAUSE];
+const BAR = { x: 256, y: 16, w: 420, h: 22 };
+// A tap near a button belongs to the nearest button
+function hudHit(p) {
+  if (p.y > 84) return null;
+  let best = null, bd = 16;
+  for (const r of HUD_BTNS) {
+    const dx = Math.max(r.x - p.x, 0, p.x - r.x - r.w), dy = Math.max(r.y - p.y, 0, p.y - r.y - r.h), d = Math.hypot(dx, dy);
+    if (d < bd || (d === 0 && bd > 0)) { bd = d; best = r; }
+  }
+  return best;
+}
+
+function showToast(s, t = 2.2) { toast.text = s; toast.t = t; }
+function toggleSound() { Sfx.toggle(); save('neonKingdoms.muted', Sfx.muted ? 1 : 0); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
+function setState(s) { state = s; stateT = 0; menuSel = 0; menuRects.length = 0; }
+function pauseGame() { if (state !== 'play') return; setState('paused'); Sfx.blip(); }
+function resumeGame() { state = 'play'; stateT = 1; Sfx.blip(); }
+function toTitle(sel = 0) { newDemo(); setState('title'); menuSel = sel; }
+
+function sendLabel(all) { return all ? 'All' : 'Half'; }
+function titleItems() {
+  const first = P.level === 1 && !P.stars.length;
+  return [
+    { id: 'campaign', label: first ? 'Campaign' : `Campaign  ·  continue level ${P.level}`,
+      hint: first ? 'Win over every castle, one map at a time, with tips along the way.' : `Your next battle is level ${P.level}.` },
+    { id: 'levels', label: 'Levels', hint: 'Replay any level you have reached, and see your stars.' },
+    { id: 'skirmish', label: 'Skirmish', hint: 'A new map every time: pick its size and how many rivals.' },
+    { id: 'versus', label: 'Two Players', hint: 'Blue against Pink on one screen, with or without computer kingdoms.' },
+    { id: 'diff', label: 'Difficulty', value: DIFFS[P.diff], hint: DIFF_HINT[P.diff] },
+    { id: 'send', label: 'Send', value: sendLabel(P.sendAll), hint: 'How many knights leave a castle each time you send: half of them, or all.' },
+    { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On', hint: 'Fanfares, little pops and a calm tune.' },
+    { id: 'howto', label: 'How to Play', hint: 'Controls, buildings and a few tips.' },
+    { id: 'games', label: 'All Games', hint: 'Back to Giggaboo.' },
+  ];
+}
+function skirmishItems() {
+  return [
+    { id: 'size', label: 'Map', value: SIZES[P.skSize], hint: 'Small maps are quick; large ones have lots of castles.' },
+    { id: 'rivals', label: 'Rivals', value: String(P.skRivals), hint: 'How many computer kingdoms you play against.' },
+    { id: 'diff', label: 'Difficulty', value: DIFFS[P.diff], hint: DIFF_HINT[P.diff] },
+    { id: 'go', label: 'Start', hint: 'A brand-new map every time.' },
+    { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
+  ];
+}
+function versusItems() {
+  return [
+    { id: 'size', label: 'Map', value: SIZES[P.vsSize], hint: 'Small maps are quick; large ones have lots of castles.' },
+    { id: 'cpus', label: 'Computer kingdoms', value: P.vsCpus ? String(P.vsCpus) : 'None', hint: 'Add one or two computer kingdoms to the battle.' },
+    { id: 'diff', label: 'Difficulty', value: DIFFS[P.diff], hint: P.vsCpus ? DIFF_HINT[P.diff] : 'How the computer kingdoms play, when there are any.' },
+    { id: 'go', label: 'Start', hint: 'Blue starts on the left, Pink on the right.' },
+    { id: 'back', label: 'Back', hint: 'Back to the main menu.' },
+  ];
+}
+function pauseItems() {
+  return [{ id: 'resume', label: 'Resume' }, { id: 'restart', label: S.mode === 'campaign' ? 'Restart level' : 'Restart' },
+    { id: 'send', label: 'Send', value: sendLabel(pauseHuman() ? pauseHuman().sendAll : P.sendAll) }, { id: 'sound', label: 'Sound', value: Sfx.muted ? 'Off' : 'On' },
+    { id: 'howto', label: 'How to Play' }, { id: 'quit', label: 'Quit to menu' }];
+}
+const pauseHuman = () => (S && S.humans[0]) || null;
+function endItems() {
+  const e = endInfo;
+  if (!e) return [{ id: 'menu', label: 'Main menu' }];
+  if (e.kind === 'campaign') {
+    const items = [];
+    if (e.won && e.level < LEVELS) items.push({ id: 'next', label: `Next level  ·  ${e.level + 1}` });
+    items.push({ id: 'replay', label: e.won ? 'Replay' : 'Try again' }, { id: 'levels', label: 'Levels' }, { id: 'menu', label: 'Main menu' });
+    return items;
+  }
+  if (e.kind === 'skirmish') return [{ id: 'again', label: 'New map' }, { id: 'replay', label: 'Same map again' }, { id: 'menu', label: 'Main menu' }];
+  return [{ id: 'again', label: 'Rematch on a new map' }, { id: 'replay', label: 'Same map again' }, { id: 'menu', label: 'Main menu' }];
+}
+function cycle(v, dir, list) { const i = list.indexOf(v); return list[(i + (dir < 0 ? list.length - 1 : 1)) % list.length]; }
+function changeSetting(id, dir) { // menu items with a `value` are settings: left/right or select changes them
+  if (id === 'sound') toggleSound();
+  else if (id === 'diff') { P.diff = cycle(P.diff, dir, [0, 1, 2]); saveProgress(); }
+  else if (id === 'send') {
+    const h = state === 'paused' ? pauseHuman() : null;
+    if (h) toggleSend(h); else { P.sendAll = P.sendAll ? 0 : 1; saveProgress(); }
+  } else if (id === 'size') {
+    if (state === 'skirmish') P.skSize = cycle(P.skSize, dir, [0, 1, 2]); else P.vsSize = cycle(P.vsSize, dir, [0, 1, 2]);
+    saveProgress();
+  } else if (id === 'rivals') { P.skRivals = cycle(P.skRivals, dir, [1, 2, 3]); saveProgress(); }
+  else if (id === 'cpus') { P.vsCpus = cycle(P.vsCpus, dir, [0, 1, 2]); saveProgress(); }
+}
+
+// Moves the menu cursor and returns the id of the item chosen this frame (or null)
+function menuInput(items) {
+  const I = Input, p = I.ptr, n = items.length;
+  if (menuSel >= n) menuSel = 0;
+  if (I.up) { menuSel = (menuSel + n - 1) % n; Sfx.tick(); }
+  if (I.down) { menuSel = (menuSel + 1) % n; Sfx.tick(); }
+  if ((p.moved && I.device === 'mouse') || p.clicked) {
+    for (let i = 0; i < n; i++) if (menuRects[i] && inRect(p, menuRects[i]) && menuSel !== i) { menuSel = i; if (!p.clicked) Sfx.tick(); }
+  }
+  const it = items[menuSel], r = menuRects[menuSel];
+  const clicked = p.clicked && r && inRect(p, r);
+  if (it.value !== undefined) {
+    if (I.left || I.right || I.select || clicked) { changeSetting(it.id, I.left ? -1 : 1); Sfx.tick(); }
+    return null;
+  }
+  if (I.select || clicked) { Sfx.select(); return it.id; }
+  return null;
+}
+
+// ============================================================
+// 3. The battle: buildings, knights on the march, and the computer kingdoms
+// ============================================================
+// Knights on the field live in flat arrays (fast with hundreds of them): position, direction, target, kingdom
+const TX = new Float32Array(CFG.maxTroops), TY = new Float32Array(CFG.maxTroops);
+const TDX = new Float32Array(CFG.maxTroops), TDY = new Float32Array(CFG.maxTroops);
+const TTO = new Int16Array(CFG.maxTroops), TOW = new Uint8Array(CFG.maxTroops), TDEAD = new Uint8Array(CFG.maxTroops);
+let TN = 0;
+// A grid over the map, so each knight only looks at knights close by when checking for clashes
+const GRID = 12, GW = Math.ceil(W / GRID) + 2, GH = Math.ceil(H / GRID) + 2;
+const gridHead = new Int32Array(GW * GH), gridNext = new Int32Array(CFG.maxTroops);
+const cellX = x => clamp(Math.floor(x / GRID) + 1, 0, GW - 1), cellY = y => clamp(Math.floor(y / GRID) + 1, 0, GH - 1);
+
+let S = null;                       // the battle on screen (behind the title menu, a computer-only one)
+let ptrOwner = 1, hover = -1;       // whose buildings the mouse or finger is working with, and the building under the mouse
+const drag = { pending: false, active: false, own: 0, set: [], b0: -1 };
+
+function shuffle(a, rng) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// How a computer kingdom plays. skill 0..1 ramps up gently through the campaign.
+function cpuParams(diff, skill, level, rivals = 1) {
+  const p = { think: 3, margin: 1.3, pool: 3, defend: 1, noHumans: diff === 0, gang: diff === 2, smart: diff === 2, grace: 0, sideGrace: 0, first: 1.5, reserve: 0, humanBias: 1, oneAtATime: false, pers: 'builder' };
+  if (diff === 2) { p.think = lerp(2.6, 1.5, skill); p.margin = lerp(1.25, 1.08, skill); p.first = 0.8; }
+  else {
+    if (level) skill *= 0.75;                  // the campaign on Normal never gets as sharp as Hard
+    p.think = lerp(6.5, 3.4, skill); p.margin = lerp(1.8, 1.35, skill); p.pool = skill < 0.2 ? 1 : skill < 0.45 ? 2 : 3;
+    p.defend = lerp(0.25, 0.85, skill); p.first = lerp(4, 2, skill);
+    p.reserve = Math.round(lerp(6, 2, Math.min(1, skill * 1.6)));   // they keep some knights at home instead of rushing
+    p.humanBias = lerp(0.5, 0.7, skill) * (rivals >= 3 ? 0.8 : 1);   // and they would rather fight each other than you
+    p.oneAtATime = true;                       // only one computer kingdom goes after you at a time
+    if (level) {                               // campaign levels give you time to find your feet
+      p.grace = lerp(60, 25, skill);           // nobody attacks you
+      p.sideGrace = lerp(90, 60, skill);       // the grey castles on your side are left to you
+    }
+  }
+  return p;
+}
+function parTime(sp) { return Math.round((40 + sp.count * 9 + (sp.n - 1) * 15) / 10) * 10; }
+
+// cfg: { mode: 'campaign' | 'skirmish' | 'versus' | 'demo', level, size, rivals, cpus, diff, seed }
+function newMatch(cfg) {
+  const mode = cfg.mode;
+  let sp;
+  if (mode === 'campaign') sp = campaignSpec(cfg.level);
+  else {
+    const n = mode === 'versus' ? 2 + cfg.cpus : mode === 'demo' ? 4 : 1 + cfg.rivals;
+    sp = sizeSpec(cfg.size, n, cfg.seed >>> 0, mode === 'versus' && n === 3);
+  }
+  const n = sp.n, map = genMap(sp);
+  // Who starts where. Two players with one computer kingdom: the players get the two mirrored starts.
+  const owners = map.starts.map((s, i) => i + 1);
+  if (mode === 'versus' && n === 3) { owners[0] = 3; owners[1] = 1; owners[2] = 2; }
+  const B = map.b.map((o, i) => ({ id: i, x: o.x, y: o.y, type: o.type, lvl: o.lvl, own: o.start >= 0 ? owners[o.start] : 0, troops: o.troops,
+    acc: 0, drift: 0, upg: 0, zap: 0.3, flip: 0, hurt: 0 }));
+  const skill = mode === 'campaign' ? (cfg.level - 1) / (LEVELS - 1) : mode === 'demo' ? 0.6 : 0.55;
+  const humanOwners = mode === 'versus' ? [1, 2] : mode === 'demo' ? [] : [1];
+  const rng = makeRng((sp.seed ^ 0x51ed270b) >>> 0);
+  const pers = shuffle(['builder', 'raider', 'sneaky'], rng);
+  const K = KING.map((k, id) => ({ id, active: id >= 1 && id <= n, alive: id >= 1 && id <= n, human: humanOwners.indexOf(id) + 1, cpu: null, lost: false, lastCap: 0, thinkT: 0, maxOwned: 1, lastGain: 0 }));
+  let pi = 0;
+  for (const k of K) {
+    if (!k.active || k.human) continue;
+    k.cpu = cpuParams(cfg.diff, skill, mode === 'campaign' ? cfg.level : 0, n - humanOwners.length);
+    k.cpu.pers = pers[pi++ % pers.length];
+    k.thinkT = k.cpu.first + rng() * 1.2;
+  }
+  S = {
+    mode, cfg, map, sp, B, K, n, diff: cfg.diff, rng, t: 0, acc: 0, phase: mode === 'demo' ? 'run' : 'intro', overT: 0, winner: 0,
+    streams: [], humans: [], harass: null, upgrades: mode !== 'campaign' || cfg.level >= 3, level: cfg.level || 0,
+    par: mode === 'campaign' ? parTime(sp) : 0, shake: 0, tip: mode === 'campaign' ? tipFor(cfg.level) : null,
+    incT: -1, inc: new Float32Array(B.length * 5), spd: new Float32Array(5).fill(CFG.speed),
+  };
+  TN = 0;
+  for (const o of humanOwners) {
+    const home = B.find(b => b.own === o);
+    S.humans.push({ own: o, n: S.humans.length + 1, cursor: home ? home.id : 0, sel: new Set(), sendAll: o === 1 ? !!P.sendAll : false, sent: 0, multi: 0, upgraded: 0 });
+  }
+  drag.pending = false; drag.active = false; drag.set = [];
+  ptrOwner = humanOwners[0] || 1; hover = -1;
+  clearFx();
+  mapLayer = null;
+}
+function newDemo() { newMatch({ mode: 'demo', size: 1, diff: 1, seed: (Math.random() * 4294967296) >>> 0 }); }
+function startCampaign(lv) { Sfx.init(); newMatch({ mode: 'campaign', level: lv, diff: P.diff }); setState('play'); }
+function startSkirmish(seed) {
+  Sfx.init();
+  newMatch({ mode: 'skirmish', size: P.skSize, rivals: P.skRivals, diff: P.diff, seed: seed == null ? (Math.random() * 4294967296) >>> 0 : seed });
+  setState('play');
+}
+function startVersus(seed) {
+  Sfx.init();
+  newMatch({ mode: 'versus', size: P.vsSize, cpus: P.vsCpus, diff: P.diff, seed: seed == null ? (Math.random() * 4294967296) >>> 0 : seed });
+  setState('play');
+}
+function restartMatch() {
+  const c = S.cfg;
+  if (c.mode === 'campaign') startCampaign(c.level);
+  else if (c.mode === 'skirmish') { newMatch(Object.assign({}, c, { diff: P.diff })); setState('play'); }
+  else { newMatch(Object.assign({}, c, { diff: P.diff })); setState('play'); }
+}
+
+// Knights leave a building in a short column, three abreast
+function sendTroops(from, to, n) {
+  const a = S.B[from];
+  n = Math.min(Math.floor(n), Math.floor(a.troops));
+  if (n < 1 || from === to) return 0;
+  a.troops -= n;
+  for (const st of S.streams) if (st.from === from && st.to === to && st.own === a.own) { st.left += n; return n; }
+  S.streams.push({ from, to, own: a.own, left: n, t: 0 });
+  return n;
+}
+function canUpgrade(b) { return S.upgrades && b.own > 0 && b.type !== T_SHRINE && b.lvl < 3 && b.upg <= 0; }
+function startUpgrade(b) {
+  if (!canUpgrade(b)) return false;
+  const cost = UPGRADE_COST[b.lvl - 1];
+  if (b.troops < cost) return false;
+  b.troops -= cost; b.upg = CFG.upgradeTime; b.acc = 0;
+  if (humanOf(b.own) && S.mode !== 'demo') Sfx.hammer();
+  return true;
+}
+function humanOf(own) { if (!S) return null; for (const h of S.humans) if (h.own === own) return h; return null; }
+
+// A knight reaches a building: one more defender at home, or one fewer at someone else's. The one that finds no
+// defenders left wins the building over for its kingdom.
+function arrive(b, o) {
+  if (b.own === o) { b.troops++; return; }
+  const c = S.K[o].cpu;
+  // Calm (and the first moments of early campaign levels): their knights never harm your castles
+  if (c && b.own && S.K[b.own].human && (c.noHumans || S.t < c.grace)) { burst(b.x, b.y + 4, o, 2, 40, 0.35, 6); return; }
+
+  if (b.troops > 0) { b.troops--; b.hurt = 0.18; if (S.mode !== 'demo' && state === 'play') Sfx.pop(); return; }
+  capture(b, o);
+}
+function capture(b, o) {
+  const prev = b.own;
+  b.own = o; b.troops = 1; b.lvl = Math.max(1, b.lvl - 1); b.upg = 0; b.acc = 0; b.drift = 0; b.flip = 0.6; b.zap = 0.4;
+  S.K[o].lastCap = S.t;
+  for (const h of S.humans) if (h.own !== o) { h.sel.delete(b.id); }
+  if (drag.active && drag.own !== o) drag.set = drag.set.filter(id => id !== b.id);
+  captureFx(b, o);
+  if (S.mode === 'demo' || state !== 'play') return;
+  if (prev && S.K[prev].human) {
+    S.K[prev].lost = true;
+    Sfx.lost();
+    if (!REDUCE_MOTION) S.shake = 0.25;
+    Input.rumble(0.4, 0.2, 120);
+  } else if (S.K[o].human) { Sfx.capture(); Input.rumble(0.15, 0.3, 80); }
+}
+function built(b) {
+  ring(b.x, b.y, 10, 44, 0.6, KING[b.own].col, 2, REDUCE_MOTION ? 0.35 : 0.8);
+  if (humanOf(b.own) && S.mode !== 'demo' && state === 'play') Sfx.built();
+}
+
+function nearestEnemy(x, y, r, own) {
+  const c0 = cellX(x - r), c1 = cellX(x + r), r0 = cellY(y - r), r1 = cellY(y + r);
+  let best = -1, bd = r * r;
+  for (let gy = r0; gy <= r1; gy++) {
+    for (let gx = c0; gx <= c1; gx++) {
+      for (let j = gridHead[gy * GW + gx]; j >= 0; j = gridNext[j]) {
+        if (TDEAD[j] || TOW[j] === own) continue;
+        const dx = TX[j] - x, dy = TY[j] - y, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = j; }
+      }
+    }
+  }
+  return best;
+}
+
+// One small fixed step of the battle
+function simStep(dt) {
+  const B = S.B;
+  S.t += dt;
+  if (S.shake > 0) S.shake -= dt;
+  // Kingdoms holding a shrine march faster
+  S.spd.fill(CFG.speed);
+  for (const b of B) if (b.type === T_SHRINE && b.own) S.spd[b.own] = CFG.speed * CFG.shrineBoost;
+  // Buildings make knights up to their cap; above it, knights slowly drift away; upgrades finish
+  for (const b of B) {
+    if (b.flip > 0) b.flip -= dt;
+    if (b.hurt > 0) b.hurt -= dt;
+    if (!b.own) continue;
+    if (b.upg > 0) {
+      b.upg -= dt;
+      if (b.upg <= 0) { b.upg = 0; b.lvl = Math.min(3, b.lvl + 1); b.acc = 0; built(b); }
+      continue;
+    }
+    const cap = CAP[b.type][b.lvl - 1];
+    if (b.troops > cap) { b.acc = 0; if ((b.drift += dt) >= CFG.drift) { b.drift = 0; b.troops--; } continue; }
+    b.drift = 0;
+    const make = MAKE[b.type][b.lvl - 1];
+    if (!make || b.troops >= cap) { b.acc = 0; continue; }
+    if ((b.acc += dt) >= make) { b.acc -= make; b.troops++; }
+  }
+  // Columns of knights leave their buildings
+  for (let i = S.streams.length - 1; i >= 0; i--) {
+    const st = S.streams[i];
+    st.t -= dt;
+    while (st.t <= 0 && st.left > 0) {
+      const k = Math.min(3, st.left);
+      if (TN + k > CFG.maxTroops) { st.t = 0.05; break; }
+      const a = B[st.from], b = B[st.to], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+      for (let j = 0; j < k; j++) {
+        const off = k === 1 ? 0 : k === 2 ? (j ? 3.5 : -3.5) : (j - 1) * 6.5;
+        TX[TN] = a.x + ux * 18 - uy * off; TY[TN] = a.y + 4 + uy * 18 + ux * off;
+        TDX[TN] = ux; TDY[TN] = uy; TTO[TN] = st.to; TOW[TN] = st.own; TDEAD[TN] = 0; TN++;
+      }
+      st.left -= k; st.t += CFG.rowGap;
+    }
+    if (st.left <= 0) S.streams.splice(i, 1);
+  }
+  // March in a straight line, and arrive
+  for (let i = 0; i < TN; i++) {
+    const v = S.spd[TOW[i]] * dt, b = B[TTO[i]];
+    const x = (TX[i] += TDX[i] * v), y = (TY[i] += TDY[i] * v);
+    if ((b.x - x) * TDX[i] + (b.y + 4 - y) * TDY[i] <= CFG.arrive) { TDEAD[i] = 1; arrive(b, TOW[i]); }
+  }
+  // Knights of different kingdoms that meet pop each other, one for one
+  gridHead.fill(-1);
+  for (let i = 0; i < TN; i++) { if (TDEAD[i]) continue; const c = cellY(TY[i]) * GW + cellX(TX[i]); gridNext[i] = gridHead[c]; gridHead[c] = i; }
+  const r2 = CFG.clash * CFG.clash;
+  let fxLeft = LOW_RES ? 8 : 20;
+  for (let i = 0; i < TN; i++) {
+    if (TDEAD[i]) continue;
+    const xi = TX[i], yi = TY[i], oi = TOW[i], cx = cellX(xi), cy = cellY(yi);
+    let hit = -1;
+    for (let gy = cy - 1; gy <= cy + 1 && hit < 0; gy++) {
+      if (gy < 0 || gy >= GH) continue;
+      for (let gx = cx - 1; gx <= cx + 1 && hit < 0; gx++) {
+        if (gx < 0 || gx >= GW) continue;
+        for (let j = gridHead[gy * GW + gx]; j >= 0; j = gridNext[j]) {
+          if (j === i || TDEAD[j] || TOW[j] === oi) continue;
+          const dx = TX[j] - xi, dy = TY[j] - yi;
+          if (dx * dx + dy * dy < r2) { hit = j; break; }
+        }
+      }
+    }
+    if (hit >= 0) {
+      TDEAD[i] = 1; TDEAD[hit] = 1;
+      if (fxLeft-- > 0) popFx((xi + TX[hit]) / 2, (yi + TY[hit]) / 2, oi, TOW[hit]);
+      if (S.mode !== 'demo' && state === 'play') Sfx.pop();
+    }
+  }
+  // Towers zap knights of other kingdoms passing close by
+  for (const b of B) {
+    if (b.type !== T_TOWER || !b.own) continue;
+    if ((b.zap -= dt) > 0) continue;
+    const j = nearestEnemy(b.x, b.y, ZAP_RANGE[b.lvl - 1], b.own);
+    if (j < 0) { b.zap = 0.1; continue; }
+    TDEAD[j] = 1; b.zap = ZAP_GAP[b.lvl - 1];
+    zapFx(b, TX[j], TY[j], TOW[j]);
+  }
+  // Tidy away the popped knights
+  let w = 0;
+  for (let i = 0; i < TN; i++) {
+    if (TDEAD[i]) continue;
+    if (w !== i) { TX[w] = TX[i]; TY[w] = TY[i]; TDX[w] = TDX[i]; TDY[w] = TDY[i]; TTO[w] = TTO[i]; TOW[w] = TOW[i]; TDEAD[w] = 0; }
+    w++;
+  }
+  TN = w;
+  // The computer kingdoms think every few seconds
+  if (S.phase === 'run') {
+    for (const k of S.K) if (k.cpu && k.alive && (k.thinkT -= dt) <= 0) { k.thinkT = k.cpu.think * (0.8 + 0.4 * S.rng()); aiThink(k.id); }
+    checkOver();
+  }
+}
+// Runs the battle in fixed steps (at most a few per frame, so a slow frame never jumps far ahead)
+function runSim(dt) {
+  S.acc += dt;
+  let n = 0;
+  while (S.acc >= CFG.step && n < 4) { simStep(CFG.step); S.acc -= CFG.step; n++; }
+  if (n === 4) S.acc = 0;
+}
+
+function strengths() {
+  const tot = [0, 0, 0, 0, 0], field = [0, 0, 0, 0, 0];
+  for (const b of S.B) tot[b.own] += b.troops;
+  for (let i = 0; i < TN; i++) field[TOW[i]]++;
+  for (const st of S.streams) field[st.own] += st.left;
+  for (let k = 0; k < 5; k++) tot[k] += field[k];
+  return { tot, field };
+}
+function checkOver() {
+  const alive = [false, false, false, false, false], owned = [0, 0, 0, 0, 0];
+  for (const b of S.B) { alive[b.own] = true; owned[b.own]++; }
+  // Progress: a kingdom holding more buildings than ever before. Without it for a while, computer kingdoms get bolder.
+  for (const k of S.K) if (k.active && owned[k.id] > k.maxOwned) { k.maxOwned = owned[k.id]; k.lastGain = S.t; }
+  for (let i = 0; i < TN; i++) alive[TOW[i]] = true;
+  for (const st of S.streams) if (st.left > 0) alive[st.own] = true;
+  const left = [];
+  for (const k of S.K) {
+    if (!k.active) continue;
+    if (k.alive && !alive[k.id]) {
+      k.alive = false;
+      for (const o of S.K) o.lastGain = S.t;
+      if (S.mode !== 'demo' && !(S.mode !== 'versus' && k.human)) showToast(`${KING[k.id].name} is out of the battle`);
+    }
+    if (k.alive) left.push(k.id);
+  }
+  let over = false, winner = -1;
+  if (S.mode === 'versus') {
+    if (left.length <= 1) { over = true; winner = left.length ? left[0] : -1; }
+    else if (!S.humans.some(h => S.K[h.own].alive)) { over = true; winner = -2; }
+  } else if (S.humans.length) {
+    if (!S.K[1].alive) { over = true; winner = -2; }
+    else if (left.length === 1) { over = true; winner = 1; }
+  } else if (left.length <= 1) { over = true; winner = left.length ? left[0] : -1; }
+  if (over) { S.phase = 'over'; S.overT = 0; S.winner = winner; matchOver(); }
+}
+function matchOver() {
+  if (S.mode === 'demo') return;
+  for (const h of S.humans) h.sel.clear();
+  drag.active = false; drag.pending = false;
+  const t = S.t;
+  if (S.mode === 'versus') { endInfo = { kind: 'versus', winner: S.winner, time: t }; Sfx.win(); return; }
+  const won = S.winner === 1;
+  endInfo = { kind: S.mode, won, time: t, level: S.level, par: S.par, lost: S.K[1].lost, stars: 0, prev: 0, bestTime: false, diff: S.diff };
+  if (won) {
+    if (S.mode === 'campaign') {
+      const lv = S.level, under = t <= S.par, stars = 1 + (under ? 1 : 0) + (under && !S.K[1].lost ? 1 : 0);
+      endInfo.prev = starsOf(lv); endInfo.stars = stars;
+      setStars(lv, stars);
+      if (!P.times[lv - 1] || t < P.times[lv - 1]) { endInfo.bestTime = !!P.times[lv - 1]; while (P.times.length < lv) P.times.push(0); P.times[lv - 1] = Math.round(t); }
+      P.level = Math.max(P.level, Math.min(LEVELS, lv + 1));
+      if (lv === LEVELS) P.done = 1;
+    }
+    P.wins++;
+    saveProgress();
+    zuzuScore(1);   // family leaderboard: one more battle won against the computer
+    Sfx.win();
+  } else Sfx.lose();
+}
+
+// ---------------- The computer kingdoms ----------------
+// Knights on their way to each building, by kingdom (worked out once per step, when someone needs it)
+function incoming() {
+  if (S.incT === S.t) return S.inc;
+  const inc = S.inc;
+  inc.fill(0);
+  for (let i = 0; i < TN; i++) if (!TDEAD[i]) inc[TTO[i] * 5 + TOW[i]]++;
+  for (const st of S.streams) inc[st.to * 5 + st.own] += st.left;
+  S.incT = S.t;
+  return inc;
+}
+// Knights a march from s to t would lose to towers: the target's own, and (for clever kingdoms) any on the way
+function zapLoss(k, s, t, all) {
+  let loss = 0;
+  const dx = t.x - s.x, dy = t.y - s.y, L2 = dx * dx + dy * dy || 1, spd = S.spd[k];
+  for (const b of S.B) {
+    if (b.type !== T_TOWER || !b.own || b.own === k) continue;
+    if (b !== t && !all) continue;
+    const r = ZAP_RANGE[b.lvl - 1];
+    const u = clamp(((b.x - s.x) * dx + (b.y - s.y) * dy) / L2, 0, 1), d = Math.hypot(b.x - (s.x + dx * u), b.y - (s.y + dy * u));
+    if (d >= r) continue;
+    loss += ((b === t ? r : 2 * Math.sqrt(r * r - d * d)) / spd) / ZAP_GAP[b.lvl - 1];
+  }
+  return loss;
+}
+// Is a building closer to a player's buildings than to this kingdom's?
+function nearer(t, k) {
+  let dh = 1e9, dm = 1e9;
+  for (const b of S.B) {
+    if (b === t || !b.own) continue;
+    const d = Math.hypot(b.x - t.x, b.y - t.y);
+    if (b.own === k) dm = Math.min(dm, d); else if (S.K[b.own].human) dh = Math.min(dh, d);
+  }
+  return dh < dm ? 'human' : 'me';
+}
+// Estimate what each target needs (its knights, what it makes while ours march, its own reinforcements on the way,
+// minus ours already on the way) and attack only with a safety margin, pooling up to a few nearby buildings.
+// Help buildings under attack first, and upgrade full ones when it is safe.
+function aiThink(k) {
+  const me = S.K[k], C = me.cpu, B = S.B, inc = incoming(), spd = S.spd[k];
+  const mine = [], others = [];
+  for (const b of B) (b.own === k ? mine : others).push(b);
+  if (!mine.length) return;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const enemyIn = b => { let e = 0; for (let o = 0; o < 5; o++) if (o !== k) e += inc[b.id * 5 + o]; return e; };
+  const threat = b => enemyIn(b) - b.troops - inc[b.id * 5 + k];
+  const front = b => { for (const o of others) if (o.own && dist(o, b) < 250) return true; return false; };
+  const avail = b => (b.upg > 0 || threat(b) > -4 ? 0 : Math.max(0, Math.floor(b.troops - 1 - C.reserve - (front(b) ? 2 : 0))));
+  // 1. Help a building that is about to fall
+  if (S.rng() < C.defend) {
+    for (const b of mine) {
+      if (!enemyIn(b)) continue;
+      const th = threat(b);
+      if (th < -1) continue;
+      let need = th + 3;
+      const helpers = mine.filter(h => h !== b).sort((p, q) => dist(p, b) - dist(q, b));
+      for (const h of helpers) {
+        const a = avail(h);
+        if (a < 2) continue;
+        need -= sendTroops(h.id, b.id, Math.min(a, Math.ceil(need)));
+        if (need <= 0) break;
+      }
+      break;
+    }
+  }
+  // 2. Upgrade a full building that nobody is attacking
+  if (S.upgrades) {
+    for (const b of mine) {
+      if (!canUpgrade(b) || enemyIn(b) > 0) continue;
+      const cost = UPGRADE_COST[b.lvl - 1], cap = CAP[b.type][b.lvl - 1];
+      const want = C.pers === 'builder' ? b.troops >= Math.max(cost + 5, cap * 0.75) : C.pers === 'raider' ? b.troops >= cap && !front(b) : b.troops >= cap - 1;
+      if (want && b.troops >= cost + 3) { startUpgrade(b); break; }
+    }
+  }
+  // 3. Attack. The longer since its last win, the bolder a kingdom gets, so battles always end.
+  // Long battles end: after a while without progress, and late in any battle, they pool more and risk more.
+  const since = S.t - me.lastGain, late = clamp((S.t - 480) / 240, 0, 1);
+  const margin = Math.max(1.02 - 0.04 * late, C.margin - clamp((since - 40) / 120, 0, 0.3) - 0.15 * late);
+  const siege = late > 0.5 || since > 120;   // stuck: gather everything and go for the big buildings
+  const poolMax = C.pool + (since > 70 ? 2 : 0) + (siege ? 20 : 0);
+  const st = C.pers === 'sneaky' || C.gang || C.oneAtATime ? strengths() : null;
+  let leader = -1;
+  if (C.gang) {
+    let bs = 0;
+    for (let o = 1; o < 5; o++) if (o !== k && S.K[o].alive && st.tot[o] > bs) { bs = st.tot[o]; leader = o; }
+    if (bs < st.tot[k] * 0.9) leader = -1;
+  }
+  const early = S.t < 60, haveShrine = mine.some(b => b.type === T_SHRINE), shrines = [0, 0, 0, 0, 0];
+  for (const b of B) if (b.type === T_SHRINE) shrines[b.own]++;
+  // When stuck, only castles count (they make knights for good), and a kingdom saves up until it can take one
+  const castlesOnly = siege && others.some(t => t.type === T_CASTLE);
+  let best = null;
+  for (const t of others) {
+    if (castlesOnly && t.type !== T_CASTLE) continue;
+    const owner = t.own, human = owner > 0 && S.K[owner].human > 0;
+    if (human && (C.noHumans || S.t < C.grace)) continue;
+    if (!owner && S.t < C.sideGrace && nearer(t, k) === 'human') continue;   // early on, grey castles on your side are left to you
+    // On Normal only one computer kingdom goes after you at a time: the others wait until it has left you alone for a while
+    if (human && C.oneAtATime && S.harass && S.harass.by !== k && S.K[S.harass.by].alive && S.t - S.harass.t < 30) continue;
+    const srcs = mine.filter(s => avail(s) >= 2).sort((a, b) => dist(a, t) - dist(b, t)).slice(0, poolMax);
+    if (!srcs.length) continue;
+    let sum = 0, eta = 0;
+    for (const s of srcs) { sum += avail(s); eta = Math.max(eta, dist(s, t) / spd); }
+    let need = t.troops + 1;
+    if (owner) {
+      if (t.type !== T_SHRINE && t.upg <= 0 && t.troops < CAP[t.type][t.lvl - 1]) need += eta / MAKE[t.type][t.lvl - 1];
+      need += inc[t.id * 5 + owner];
+    }
+    need += zapLoss(k, srcs[0], t, C.smart);
+    need -= inc[t.id * 5 + k];
+    if (need <= 0.5) continue;              // enough of ours are already on the way
+    // Stuck kingdoms attack with plenty to spare, enough to beat the help the owner can send from close by
+    let req = Math.ceil(need * margin + 2);
+    if (siege && owner) { let help = 0; for (const o of B) if (o !== t && o.own === owner && dist(o, t) < 230) help += o.troops; req = Math.ceil(need * Math.max(margin, 1.4) + 2 + help * 0.6); }
+    if (sum < req) continue;
+    // A shrine only matters if it is your first, or the owner's only one (taking it slows them down)
+    let value = t.type === T_SHRINE ? (!haveShrine ? 1.2 : owner && shrines[owner] === 1 ? 0.35 : 0.08) : t.type === T_TOWER ? 0.9 : 1 + 0.25 * (t.lvl - 1);
+    if (!owner) value *= early || C.pers === 'builder' ? 1.5 : 1.1;
+    else {
+      if (C.pers === 'raider') value *= 1.35;
+      if (C.pers === 'sneaky') {
+        if (st.field[owner] > 0.35 * st.tot[owner]) value *= 1.4;   // its knights are busy elsewhere
+        if (!B.some(o => o !== t && o.own === owner && dist(o, t) < 220)) value *= 1.25;   // far from its friends
+      }
+      if (owner === leader) value *= human ? 1.8 : 1.5;
+      if (human) value *= C.humanBias;
+      if (human && C.oneAtATime && st.tot[owner] < st.tot[k] * 0.6) value *= 0.4;   // on Normal, they don't pick on you when you are down
+    }
+    const score = siege ? value * (1 + 0.5 * (t.lvl - 1)) / (1 + dist(srcs[0], t) * 0.002)
+      : value / (need + dist(srcs[0], t) * 0.08);
+    if (!best || score > best.score) best = { t, srcs, req, score };
+  }
+  if (best) {
+    if (best.t.own && S.K[best.t.own].human) S.harass = { by: k, t: S.t };
+    let left = best.req;
+    for (const s of best.srcs) { left -= sendTroops(s.id, best.t.id, Math.min(avail(s), left)); if (left <= 0) break; }
+  }
+  // 4. Move spare knights from full buildings at the back toward the front
+  for (const b of mine) {
+    if (b.troops < CAP[b.type][b.lvl - 1] - 1 || front(b) || enemyIn(b)) continue;
+    let to = null, td = 1e9;
+    for (const f of mine) { if (f === b || !front(f)) continue; const d = dist(f, b); if (d < td && f.troops < CAP[f.type][f.lvl - 1] + 10) { td = d; to = f; } }
+    if (to) { sendTroops(b.id, to.id, Math.floor(b.troops / 2)); break; }
+  }
+}
+
+// ---------------- The players ----------------
+// Which building is under a point: an oval around each one that also covers its count, at least 44 px across
+function buildingAt(x, y) {
+  const rx = Input.device === 'touch' ? 36 : 32, ry = Input.device === 'touch' ? 45 : 42;
+  let best = null, bd = 1;
+  for (const b of S.B) { const dx = (x - b.x) / rx, dy = (y - b.y - 2) / ry, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+function selectOnly(h, id) { h.sel.clear(); h.sel.add(id); Sfx.select(); }
+function toggleSel(h, id) { if (h.sel.has(id)) { h.sel.delete(id); Sfx.tick(); } else { h.sel.add(id); Sfx.select(); } }
+function clearSel(h) { if (h.sel.size) Sfx.tick(); h.sel.clear(); }
+function selectAll(h) {
+  let any = false;
+  for (const b of S.B) if (b.own === h.own) { h.sel.add(b.id); any = true; }
+  if (any) Sfx.select();
+}
+function toggleSend(h) {
+  h.sendAll = !h.sendAll;
+  if (h.n === 1) { P.sendAll = h.sendAll ? 1 : 0; saveProgress(); }
+  showToast(`${S.mode === 'versus' ? KING[h.own].name + ': ' : ''}Send ${h.sendAll ? 'all knights' : 'half the knights'}`);
+  Sfx.tick();
+}
+// Each selected building sends half its knights (or all, with Send: All) to the target
+function sendSel(h, target, list) {
+  let total = 0, srcs = 0;
+  for (const id of list || [...h.sel]) {
+    const b = S.B[id];
+    if (b.own !== h.own || id === target) continue;
+    const t = Math.floor(b.troops), n = h.sendAll || t < 2 ? t : Math.floor(t / 2), sent = sendTroops(id, target, n);
+    if (sent) { total += sent; srcs++; }
+  }
+  if (total) { Sfx.send(); h.sent++; if (srcs >= 2) h.multi++; return true; }
+  showToast('No knights there to send yet');
+  return false;
+}
+function tryUpgrade(h, b) {
+  if (!S.upgrades || !b || b.own !== h.own) return;
+  if (b.type === T_SHRINE) { showToast('Shrines stay as they are: no upgrades'); return; }
+  if (b.lvl >= 3) { showToast('Already as big as it gets'); return; }
+  if (b.upg > 0) return;
+  const cost = UPGRADE_COST[b.lvl - 1];
+  if (b.troops < cost) { showToast(`Needs ${cost} knights inside to upgrade`); Sfx.blip(); return; }
+  if (startUpgrade(b)) h.upgraded++;
+}
+// Press on a building: select your own, deselect a selected one, or send the selection to it
+function actOn(h, b) {
+  if (b.own === h.own) {
+    if (h.sel.has(b.id)) { h.sel.delete(b.id); Sfx.tick(); }
+    else if (h.sel.size) sendSel(h, b.id);
+    else selectOnly(h, b.id);
+  } else if (h.sel.size) sendSel(h, b.id);
+  else { showToast(`First pick one of your ${KING[h.own].name.toLowerCase()} castles`); Sfx.blip(); }
+}
+// The controller and keyboard cursor jumps to the nearest building in the direction pushed
+function moveCursor(h, dx, dy) {
+  const c = S.B[h.cursor] || S.B[0], L = Math.hypot(dx, dy);
+  if (!L) return;
+  let best = -1, bs = 1e9;
+  for (const b of S.B) {
+    if (b === c) continue;
+    const vx = b.x - c.x, vy = b.y - c.y, d = Math.hypot(vx, vy), cos = (vx * dx + vy * dy) / (d * L);
+    if (cos < 0.38) continue;
+    const s = d * (1 + 1.8 * (1 - cos));
+    if (s < bs) { bs = s; best = b.id; }
+  }
+  if (best >= 0) { h.cursor = best; Sfx.tick(); }
+}
+function doHuman(h, e) {
+  const b = S.B[h.cursor];
+  if (!b) return;
+  if (e.add) { if (b.own === h.own) toggleSel(h, b.id); else Sfx.blip(); }
+  if (e.act) actOn(h, b);
+  if (e.all) selectAll(h);
+  if (e.upg) tryUpgrade(h, b.own === h.own ? b : h.sel.size === 1 ? S.B[[...h.sel][0]] : null);
+  if (e.tog) toggleSend(h);
+  if (e.clr) clearSel(h);
+}
+// The upgrade pill: beside a player's single selected castle or tower
+function pillFor(h) {
+  if (!S.upgrades || h.sel.size !== 1 || S.phase !== 'run') return null;
+  const b = S.B[[...h.sel][0]];
+  if (!b || b.own !== h.own || b.type === T_SHRINE || b.lvl >= 3) return null;
+  // to the right, else the left, else above: wherever it covers no other building
+  const w = 74, hgt = 44, cands = [[b.x + 40, b.y - 34], [b.x - 40 - w, b.y - 34], [b.x - w / 2, b.y - 106]];
+  let x = b.x > W - 150 ? b.x - 40 - w : b.x + 40, y = b.y - 34;
+  for (const [cx, cy] of cands) {
+    if (cx < 4 || cx + w > W - 4 || cy < 68) continue;
+    if (!S.B.some(o => o !== b && cx < o.x + 32 && cx + w > o.x - 32 && cy < o.y + 46 && cy + hgt > o.y - 52)) { x = cx; y = cy; break; }
+  }
+  return { h, b, x, y, w, h2: hgt, cost: UPGRADE_COST[b.lvl - 1], ok: b.troops >= UPGRADE_COST[b.lvl - 1] && b.upg <= 0 };
+}
+function pillHit(p) {
+  for (const h of S.humans) { const q = pillFor(h); if (q && p.x >= q.x - 6 && p.x <= q.x + q.w + 6 && p.y >= q.y - 4 && p.y <= q.y + q.h2 + 4) return q; }
+  return null;
+}
+function hudPress(r) {
+  const h = humanOf(ptrOwner) || S.humans[0];
+  if (r === HUD_SOUND) toggleSound();
+  else if (r === HUD_ALL && h) selectAll(h);
+  else if (r === HUD_SEND && h) toggleSend(h);
+}
+function finishDrag() {
+  const h = humanOf(drag.own), p = Input.ptr;
+  if (!h) return;
+  const t = buildingAt(p.x, p.y);
+  if (t && !drag.set.includes(t.id)) { if (sendSel(h, t.id, drag.set)) h.sel.clear(); }
+  else { h.sel = new Set(drag.set); Sfx.select(); }
+}
+function pointerPlay() {
+  const I = Input, p = I.ptr;
+  if (p.right) { const h = humanOf(ptrOwner) || S.humans[0]; if (h) clearSel(h); }
+  if (I.device === 'mouse') {
+    const b = buildingAt(p.x, p.y);
+    hover = b ? b.id : -1;
+    if (b && p.moved && S.mode !== 'versus' && S.humans[0]) S.humans[0].cursor = b.id;
+  } else hover = -1;
+  // Drags: from one of a player's buildings to a target. Passing over that player's other buildings adds them.
+  if (p.down && !drag.pending && !drag.active) {
+    drag.pending = true;
+    const b = p.y0 > 84 ? buildingAt(p.x0, p.y0) : null;
+    drag.b0 = b && humanOf(b.own) ? b.id : -1;
+  }
+  if (p.down && drag.pending && !drag.active && p.dragged && drag.b0 >= 0) {
+    const b0 = S.B[drag.b0];
+    if (humanOf(b0.own)) { drag.active = true; drag.own = b0.own; drag.set = [b0.id]; ptrOwner = b0.own; }
+  }
+  if (drag.active) {
+    const b = buildingAt(p.x, p.y);
+    if (b && b.own === drag.own && !drag.set.includes(b.id)) { drag.set.push(b.id); Sfx.tick(); }
+  }
+  if (!p.down && (drag.pending || drag.active)) {
+    if (drag.active) finishDrag();
+    drag.pending = false; drag.active = false; drag.set = [];
+  }
+  if (!p.clicked) return;
+  // Taps and clicks: buttons first, then the upgrade pill, then buildings
+  const btn = hudHit(p);
+  if (btn) { hudPress(btn); return; }
+  const pill = pillHit(p);
+  if (pill) { if (pill.ok) tryUpgrade(pill.h, pill.b); else { showToast(`Needs ${pill.cost} knights inside to upgrade`); Sfx.blip(); } return; }
+  const b = buildingAt(p.x, p.y);
+  if (b) {
+    const hb = humanOf(b.own);
+    if (hb) {
+      ptrOwner = b.own;
+      if (p.shift) toggleSel(hb, b.id); else actOn(hb, b);
+      return;
+    }
+    const h = humanOf(ptrOwner) || S.humans[0];
+    if (h) actOn(h, b);
+    return;
+  }
+  const h = humanOf(ptrOwner) || S.humans[0];
+  if (h) clearSel(h);
+}
+function playInput() {
+  const I = Input, Pr = I.pressed, hs = S.humans, h1 = hs[0];
+  // The keyboard plays for player 1
+  if (h1) {
+    if (I.navKeys.size) {
+      const src = I.held.size ? I.held : I.navKeys;
+      let dx = (src.has('ArrowRight') || src.has('KeyD') ? 1 : 0) - (src.has('ArrowLeft') || src.has('KeyA') ? 1 : 0);
+      let dy = (src.has('ArrowDown') || src.has('KeyS') ? 1 : 0) - (src.has('ArrowUp') || src.has('KeyW') ? 1 : 0);
+      if (!dx && !dy) {
+        const N = I.navKeys;
+        dx = (N.has('ArrowRight') || N.has('KeyD') ? 1 : 0) - (N.has('ArrowLeft') || N.has('KeyA') ? 1 : 0);
+        dy = (N.has('ArrowDown') || N.has('KeyS') ? 1 : 0) - (N.has('ArrowUp') || N.has('KeyW') ? 1 : 0);
+      }
+      moveCursor(h1, dx, dy);
+    }
+    doHuman(h1, { act: Pr.has('Space') || Pr.has('Enter') || Pr.has('NumpadEnter'), add: Pr.has('ShiftLeft') || Pr.has('ShiftRight'),
+      all: Pr.has('KeyQ'), upg: Pr.has('KeyE') || Pr.has('KeyU'), tog: Pr.has('Tab'), clr: false });
+  }
+  // Controllers: in Two Players the first one seen plays Blue and the second Pink; otherwise every controller plays for you
+  I.padsNow.forEach((e, i) => {
+    const h = S.mode === 'versus' ? hs[i] : h1;
+    if (!h) return;
+    if (e.step) moveCursor(h, e.step.x, e.step.y);
+    doHuman(h, { act: e.a, add: e.x, all: e.lb, upg: e.y, tog: e.rb, clr: e.b });
+  });
+  pointerPlay();
+}
+
+// ---------------- Advisors: tips at the start of some campaign levels ----------------
+const ADVISOR = { shubu: 'Shubu the Scout', tuktuk: 'Tuktuk the Builder', aryan: 'Aryan the Knight' };
+const TIPS = { 1: ['shubu', 'send'], 2: ['aryan', 'multi'], 3: ['tuktuk', 'upgrade'], 4: ['shubu', ''], 5: ['aryan', ''], 6: ['tuktuk', 'tower'],
+  8: ['shubu', ''], 10: ['aryan', ''], 12: ['tuktuk', 'shrine'], 15: ['shubu', ''], 18: ['aryan', ''], 24: ['tuktuk', ''], 30: ['aryan', ''] };
+function tipFor(lv) { const t = TIPS[lv]; return t ? { lv, who: ADVISOR[t[0]], hint: t[1] } : null; }
+function tipText(lv) {
+  const d = Input.device, N = padNames(), pad = usingPad();
+  switch (lv) {
+    case 1: return pad ? `Press ${N.a} on your blue castle, then move to a grey castle and press ${N.a} to send your knights.`
+      : d === 'kb' ? 'Press Space on your blue castle, then pick a grey castle with the arrow keys and press Space.'
+      : `${d === 'touch' ? 'Tap' : 'Click'} your blue castle, then ${d === 'touch' ? 'tap' : 'click'} a grey castle to send your knights. Dragging works too.`;
+    case 2: return pad ? `${N.lb} picks all your castles and ${N.x} adds one. Then send them all at once.`
+      : d === 'kb' ? 'Q picks all your castles and Shift adds one. Then send them all at once.'
+      : 'Drag across several of your castles, or press All at the top, then pick a target.';
+    case 3: return pad ? `A full castle can grow: press ${N.y} on it. It costs 10 knights, then it makes more and holds more.`
+      : d === 'kb' ? 'A full castle can grow: press E on it. It costs 10 knights, then it makes more and holds more.'
+      : 'A full castle can grow: select it and press the ▲ 10 button. Then it makes more knights and holds more.';
+    case 4: return 'Grey castles never grow. Win them early, before the other kingdom does.';
+    case 5: return `Send: All empties a castle in one go. Switch between Half and All at the top${pad ? ` or with ${N.rb}` : d === 'kb' ? ' or with Tab' : ''}.`;
+    case 6: return 'Towers zap knights from other kingdoms that pass close by. Go around them, or win them over.';
+    case 8: return 'Two rival kingdoms now. Let them fight each other while your kingdom grows.';
+    case 10: return 'Under attack? Send knights to your own castle to help it hold.';
+    case 12: return 'A shrine makes no knights, but while you hold one, all your knights march faster.';
+    case 15: return 'The bar at the top shows how strong each kingdom is. Keep an eye on the leader.';
+    case 18: return 'Three rival kingdoms! Find a quiet corner to grow in first.';
+    case 24: return 'Big castles make knights quickly. Upgrade the ones far from the fighting.';
+    case 30: return 'The last battle. Win over every castle on the map!';
+  }
+  return '';
+}
+
+// ============================================================
+// Levels screen: every campaign level, with its stars; the ones reached can be replayed
+// ============================================================
+const LVG = { cols: 6, rows: 5, w: 112, h: 64, gap: 12, y0: 84 };
+LVG.x0 = Math.round((W - (LVG.cols * LVG.w + (LVG.cols - 1) * LVG.gap)) / 2);
+const BACK_BTN = { x: 16, y: 10, w: 124, h: 56 };
+let lvSel = 0;
+const tileRect = i => ({ x: LVG.x0 + (i % LVG.cols) * (LVG.w + LVG.gap), y: LVG.y0 + ((i / LVG.cols) | 0) * (LVG.h + LVG.gap), w: LVG.w, h: LVG.h });
+const tileHit = i => { const r = tileRect(i), g = LVG.gap / 2; return { x: r.x - g, y: r.y - g, w: r.w + LVG.gap, h: r.h + LVG.gap }; };
+function enterLevels(from) {
+  const cur = clamp((from === 'end' && endInfo && endInfo.level ? endInfo.level : P.level) - 1, 0, P.level - 1);
+  setState('levels');
+  levelsFrom = from; lvSel = cur;
+}
+function leaveLevels() {
+  Sfx.blip();
+  if (levelsFrom === 'end') { setState('end'); stateT = 1; menuSel = Math.max(0, endItems().findIndex(i => i.id === 'levels')); }
+  else { setState('title'); menuSel = 1; }
+}
+function updateLevels() {
+  const I = Input, p = I.ptr, n = P.level;
+  if (p.clicked) {
+    if (inRect(p, { x: BACK_BTN.x - 8, y: BACK_BTN.y - 6, w: BACK_BTN.w + 16, h: BACK_BTN.h + 12 })) { leaveLevels(); return; }
+    for (let i = 0; i < LEVELS; i++) {
+      if (!inRect(p, tileHit(i))) continue;
+      if (i < n) { lvSel = i; Sfx.select(); startCampaign(i + 1); }
+      else { showToast(`Win level ${n} to reach this one`); Sfx.blip(); }
+      return;
+    }
+  }
+  if (I.back) { leaveLevels(); return; }
+  if (I.device === 'mouse' && p.moved) for (let i = 0; i < n; i++) if (inRect(p, tileHit(i)) && lvSel !== i) { lvSel = i; Sfx.tick(); }
+  const c = lvSel % LVG.cols;
+  if (I.left && c > 0) { lvSel--; Sfx.tick(); }
+  if (I.right && c < LVG.cols - 1 && lvSel + 1 < n) { lvSel++; Sfx.tick(); }
+  if (I.up && lvSel >= LVG.cols) { lvSel -= LVG.cols; Sfx.tick(); }
+  if (I.down && lvSel + LVG.cols < n) { lvSel += LVG.cols; Sfx.tick(); }
+  if (I.select) { Sfx.select(); startCampaign(lvSel + 1); }
+}
+
+// ============================================================
+// Effects: sparkles when knights pop, rings when a building changes hands, tower zaps
+// ============================================================
+const sparks = new Pool(LOW_RES ? 160 : 400, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, k: 0, size: 6 }));
+const rings = new Pool(40, () => ({ x: 0, y: 0, r0: 0, r1: 0, life: 0, max: 1, color: '#fff', w: 2, a: 0.8 }));
+const zaps = new Pool(32, () => ({ x1: 0, y1: 0, x2: 0, y2: 0, life: 0, max: 1, k: 0 }));
+function burst(x, y, k, n, speed, life = 0.5, size = 6) {
+  for (let i = 0; i < n; i++) {
+    const p = sparks.get();
+    if (!p) return;
+    const a = Math.random() * TAU, s = speed * (0.3 + Math.random() * 0.7);
+    p.x = x; p.y = y; p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s;
+    p.max = p.life = life * (0.5 + Math.random() * 0.5); p.k = k; p.size = size * (0.6 + Math.random() * 0.8);
+  }
+}
+function ring(x, y, r0, r1, life, color, w = 2, a = 0.8) {
+  const o = rings.get();
+  if (!o) return;
+  o.x = x; o.y = y; o.r0 = r0; o.r1 = r1; o.life = o.max = life; o.color = color; o.w = w; o.a = a;
+}
+function popFx(x, y, a, b) { burst(x, y, a, 2, 55, 0.35, 7); burst(x, y, b, 2, 55, 0.35, 7); }
+function zapFx(b, x, y, k) {
+  const z = zaps.get();
+  if (z) { z.x1 = b.x; z.y1 = b.y - 39 - 4 * b.lvl; z.x2 = x; z.y2 = y; z.life = z.max = REDUCE_MOTION ? 0.25 : 0.16; z.k = b.own; }
+  burst(x, y, k, 3, 60, 0.3, 7);
+  if (S.mode !== 'demo' && state === 'play') Sfx.zap();
+}
+function captureFx(b, o) {
+  const soft = REDUCE_MOTION;
+  ring(b.x, b.y, 8, soft ? 40 : 66, soft ? 0.6 : 0.7, KING[o].col, soft ? 2 : 3, soft ? 0.35 : 0.9);
+  burst(b.x, b.y - 10, o, soft ? 5 : LOW_RES ? 8 : 16, soft ? 60 : 150, 0.7, 9);
+}
+function clearFx() { sparks.clear(); rings.clear(); zaps.clear(); }
+function updateFx(dt) {
+  const drag = Math.pow(0.12, dt);
+  for (const p of sparks.items) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; continue; }
+    p.vx *= drag; p.vy *= drag;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (const o of rings.items) if (o.active && (o.life -= dt) <= 0) o.active = false;
+  for (const o of zaps.items) if (o.active && (o.life -= dt) <= 0) o.active = false;
+}
+
+// ============================================================
+// Main update
+// ============================================================
+function runDemo(dt) {
+  if (!S || S.mode !== 'demo') newDemo();
+  runSim(dt);
+  if (S.phase === 'over' && (S.overT += dt) > 2.5) newDemo();
+}
+function updatePlay(dt) {
+  const I = Input, p = I.ptr, Pr = I.pressed;
+  let pause = Pr.has('KeyP') || Pr.has('R2') || I.padsNow.some(e => e.start);
+  if (Pr.has('Escape')) {   // Esc clears a selection first; with nothing selected it pauses
+    const h = S.humans[0];
+    if (h && S.phase === 'run' && (h.sel.size || drag.active)) { clearSel(h); drag.active = false; drag.pending = false; drag.set = []; }
+    else pause = true;
+  }
+  if (p.clicked && hudHit(p) === HUD_PAUSE) pause = true;
+  if (pause && S.phase !== 'over') { drag.active = false; drag.pending = false; drag.set = []; pauseGame(); return; }
+  if (S.phase === 'intro') {
+    if (p.clicked && hudHit(p) === HUD_SOUND) { toggleSound(); return; }
+    if (stateT > 0.25 && (I.select || p.clicked || I.padsNow.some(e => e.a))) { S.phase = 'run'; Sfx.start(); }
+    return;
+  }
+  if (S.phase === 'run') playInput();
+  else if (p.clicked && hudHit(p) === HUD_SOUND) toggleSound();
+  runSim(dt);
+  if (S.phase === 'over' && (S.overT += dt) > 1.5) setState('end');
+}
+function update(dt) {
+  time += dt; stateT += dt;
+  if (toast.t > 0) toast.t -= dt;
+  if (Input.mute) toggleSound();
+  updateFx(dt);
+  const p = Input.ptr;
+  switch (state) {
+    case 'title': {
+      runDemo(dt);
+      const id = menuInput(titleItems());
+      if (id === 'campaign') startCampaign(P.level);
+      else if (id === 'levels') enterLevels('title');
+      else if (id === 'skirmish') setState('skirmish');
+      else if (id === 'versus') setState('versus');
+      else if (id === 'howto') { howtoFrom = 'title'; setState('howto'); }
+      else if (id === 'games') location.href = '../index.html';
+      break;
+    }
+    case 'howto':
+      if (howtoFrom === 'title') runDemo(dt);
+      if (stateT > 0.2 && (Input.back || Input.select || p.clicked)) {
+        Sfx.blip();
+        if (howtoFrom === 'paused') { setState('paused'); menuSel = 4; } else { setState('title'); menuSel = 7; }
+      }
+      break;
+    case 'levels':
+      if (levelsFrom === 'title') runDemo(dt);
+      updateLevels();
+      break;
+    case 'skirmish': case 'versus': {
+      runDemo(dt);
+      const from = state;
+      if (Input.back) { setState('title'); menuSel = from === 'skirmish' ? 2 : 3; Sfx.blip(); break; }
+      const id = menuInput(from === 'skirmish' ? skirmishItems() : versusItems());
+      if (id === 'go') { if (from === 'skirmish') startSkirmish(); else startVersus(); }
+      else if (id === 'back') { setState('title'); menuSel = from === 'skirmish' ? 2 : 3; }
+      break;
+    }
+    case 'play': updatePlay(dt); break;
+    case 'paused': {
+      if (stateT > 0.1 && (Input.pause || Input.back)) { resumeGame(); break; }
+      const id = menuInput(pauseItems());
+      if (id === 'resume') resumeGame();
+      else if (id === 'restart') restartMatch();
+      else if (id === 'howto') { howtoFrom = 'paused'; setState('howto'); }
+      else if (id === 'quit') toTitle();
+      break;
+    }
+    case 'end': {
+      runSim(dt);   // the last knights finish their march behind the card
+      if (stateT > 0.8) {
+        if (Input.back) { toTitle(); Sfx.blip(); break; }
+        const id = menuInput(endItems());
+        if (id === 'next') startCampaign(endInfo.level + 1);
+        else if (id === 'replay') restartMatch();
+        else if (id === 'again') { if (endInfo.kind === 'skirmish') startSkirmish(); else startVersus(); }
+        else if (id === 'levels') enterLevels('end');
+        else if (id === 'menu') toTitle();
+      }
+      break;
+    }
+  }
+}
+
+// ============================================================
+// Rendering
+// ============================================================
+const C = CFG.color;
+function rrPath(x, y, w, h, r) { rr(ctx, x, y, w, h, r); }
+function glowStroke(color, w) { // a neon line: a wide faint stroke under a thin bright one (much cheaper than shadowBlur)
+  const a = ctx.globalAlpha;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = a * 0.22; ctx.lineWidth = w * 3.5; ctx.stroke();
+  ctx.globalAlpha = a; ctx.lineWidth = w; ctx.stroke();
+}
+function text(s, x, y, font, color) { ctx.font = font; ctx.fillStyle = color; ctx.fillText(s, x, y); }
+function glowText(s, x, y, font, color, halo = 10) {
+  const a = ctx.globalAlpha;
+  ctx.font = font; ctx.lineJoin = 'round';
+  ctx.globalAlpha = a * 0.22; ctx.strokeStyle = color; ctx.lineWidth = halo; ctx.strokeText(s, x, y);
+  ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function overlay(alpha) { ctx.fillStyle = `rgba(3,5,10,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); }
+const pulse = (speed = 4) => (REDUCE_MOTION ? 0.75 : 0.5 + 0.5 * Math.sin(time * speed));
+function wrap(s, maxW, font) {
+  ctx.font = font;
+  const lines = [];
+  for (const word of s.split(' ')) {
+    const last = lines.length - 1, joined = last >= 0 ? `${lines[last]} ${word}` : word;
+    if (last >= 0 && ctx.measureText(joined).width <= maxW) lines[last] = joined; else lines.push(word);
+  }
+  return lines;
+}
+function drawStar(x, y, r, on, alpha = 1) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r;
+    if (i) ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); else ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  if (on) {
+    ctx.globalAlpha = alpha * 0.25; ctx.strokeStyle = C.gold; ctx.lineWidth = r * 0.6; ctx.stroke();
+    ctx.globalAlpha = alpha; ctx.fillStyle = C.gold; ctx.fill();
+  } else {
+    ctx.globalAlpha = alpha * 0.6; ctx.fillStyle = 'rgba(131,144,189,0.12)'; ctx.fill();
+    ctx.strokeStyle = C.faint; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function emblem(k, x, y, r, col) { emblemPath(ctx, KING[k].emblem, x, y, r); ctx.fillStyle = col || KING[k].col; ctx.fill(); }
+
+// What each player is aiming at: the selected (or dragged) buildings, and the target under the cursor or pointer
+function aimOf(h) {
+  const p = Input.ptr;
+  if (drag.active && drag.own === h.own) {
+    const t = buildingAt(p.x, p.y);
+    return { from: drag.set, to: t && !drag.set.includes(t.id) ? t : null, x: p.x, y: p.y };
+  }
+  if (!h.sel.size || S.phase !== 'run') return null;
+  let t = null;
+  if (Input.device === 'mouse' && hover >= 0 && (S.mode !== 'versus' || ptrOwner === h.own)) t = S.B[hover];
+  else if (showCursor(h)) t = S.B[h.cursor];
+  if (t && h.sel.has(t.id)) t = null;
+  return t ? { from: [...h.sel], to: t } : { from: [...h.sel], to: null };
+}
+function showCursor(h) {
+  if (S.phase !== 'run' && S.phase !== 'intro') return false;
+  if (S.mode === 'versus') return h.n === 1 ? Input.padsNow.length >= 1 || Input.device === 'kb' : Input.padsNow.length >= 2;
+  return Input.device === 'pad' || Input.device === 'kb';
+}
+function sendCount(h, ids) {
+  let n = 0;
+  for (const id of ids) { const b = S.B[id]; if (b.own !== h.own) continue; const t = Math.floor(b.troops); n += h.sendAll || t < 2 ? t : Math.floor(t / 2); }
+  return n;
+}
+function arrow(x0, y0, x1, y1, col, toB, alpha = 1) {
+  const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy);
+  if (d < 46) return;
+  const ux = dx / d, uy = dy / d, sx = x0 + ux * 30, sy = y0 + uy * 30, ex = x1 - ux * (toB ? 36 : 6), ey = y1 - uy * (toB ? 36 : 6);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex - ux * 6, ey - uy * 6);
+  ctx.setLineDash([10, 8]); ctx.lineDashOffset = REDUCE_MOTION ? 0 : -time * 36; ctx.lineCap = 'round';
+  glowStroke(col, 3);
+  ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(ex + ux * 6, ey + uy * 6); ctx.lineTo(ex - ux * 9 - uy * 9, ey - uy * 9 + ux * 9); ctx.lineTo(ex - ux * 9 + uy * 9, ey - uy * 9 - ux * 9); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function brackets(x, y, col, label) {
+  const s = 40 + (REDUCE_MOTION ? 0 : 2 * Math.sin(time * 5)), L = 12, sy = s + 6;
+  ctx.beginPath();
+  for (const [cx, cy, ux, uy] of [[-1, -1, 1, 1], [1, -1, -1, 1], [1, 1, -1, -1], [-1, 1, 1, -1]]) {
+    const px = x + cx * s, py = y + 2 + cy * sy;
+    ctx.moveTo(px + ux * L, py); ctx.lineTo(px, py); ctx.lineTo(px, py + uy * L);
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  glowStroke(col, 2.6);
+  ctx.lineCap = 'butt';
+  if (label) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; text(label, x - s + 2, y - sy - 6, `800 ${fs(13)}px ${SANS}`, col); }
+}
+
+function drawMatch() {
+  if (!mapLayer || mapLayerFor !== S.map) buildMapLayer();
+  const B = S.B, sh = S.shake > 0 && !REDUCE_MOTION ? S.shake * 14 : 0, playing = state === 'play' || state === 'paused';
+  ctx.save();
+  if (sh) ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+  ctx.drawImage(mapLayer, 0, 0, W, H);
+  // Tower ranges: for selected towers, the one under a cursor or the mouse, and early in level 6
+  const showRange = new Set();
+  for (const h of S.humans) {
+    for (const id of h.sel) showRange.add(id);
+    if (showCursor(h)) showRange.add(h.cursor);
+  }
+  if (hover >= 0) showRange.add(hover);
+  const towerHint = S.tip && S.tip.hint === 'tower' && S.t < 15;
+  for (const b of B) {
+    if (b.type !== T_TOWER || !(showRange.has(b.id) || towerHint)) continue;
+    circle(b.x, b.y, ZAP_RANGE[b.lvl - 1]);
+    ctx.fillStyle = hexA(KING[b.own].col, 0.05); ctx.fill();
+    ctx.setLineDash([6, 7]); ctx.globalAlpha = towerHint && !showRange.has(b.id) ? 0.35 + 0.4 * pulse(3) : 0.55;
+    glowStroke(KING[b.own].col, 1.3); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  // Selection rings, in each player's colour
+  for (const h of S.humans) {
+    const col = KING[h.own].col, ids = drag.active && drag.own === h.own ? drag.set : h.sel;
+    for (const id of ids) {
+      const b = B[id];
+      ctx.beginPath(); ctx.ellipse(b.x, b.y + 6, 40, 34, 0, 0, TAU);
+      ctx.fillStyle = hexA(col, 0.08); ctx.fill();
+      ctx.globalAlpha = 0.6 + 0.4 * pulse(4); glowStroke(col, 2.2); ctx.globalAlpha = 1;
+    }
+  }
+  if (hover >= 0 && Input.device === 'mouse' && S.phase === 'run') {
+    const b = B[hover];
+    ctx.beginPath(); ctx.ellipse(b.x, b.y + 6, 38, 32, 0, 0, TAU); ctx.globalAlpha = 0.35; glowStroke('#ffffff', 1.2); ctx.globalAlpha = 1;
+  }
+  // Campaign hints on the map
+  if (playing && S.tip) drawHints(false);
+  // Arrows from the selected buildings to the target (the "+12" labels go on top of everything, below)
+  const labels = [];
+  for (const h of S.humans) {
+    const a = aimOf(h);
+    if (!a) continue;
+    const col = KING[h.own].col;
+    for (const id of a.from) {
+      const b = B[id];
+      if (a.to) arrow(b.x, b.y, a.to.x, a.to.y, col, true);
+      else if (a.x !== undefined) arrow(b.x, b.y, a.x, a.y, col, false, 0.8);
+    }
+    if (a.to) labels.push({ x: a.to.x, y: a.to.y - 58, s: `+${sendCount(h, a.from)}`, col });
+  }
+  // Buildings
+  for (const b of B) {
+    const img = sprite(b.own, b.type, b.lvl);
+    let sc = 1;
+    if (b.flip > 0 && !REDUCE_MOTION) sc = 1 + 0.2 * Math.sin((1 - b.flip / 0.6) * Math.PI);
+    const ox = b.hurt > 0 && !REDUCE_MOTION ? Math.sin(b.hurt * 90) * 1.2 : 0;
+    ctx.drawImage(img, b.x - SPR.ox * sc + ox, b.y - SPR.oy * sc, SPR.w * sc, SPR.h * sc);
+    if (b.upg > 0) {   // scaffolding glow and a progress ring while it is being upgraded
+      const k = 1 - b.upg / CFG.upgradeTime;
+      ctx.beginPath(); ctx.arc(b.x, b.y - 6, 34, -Math.PI / 2, -Math.PI / 2 + k * TAU);
+      ctx.lineCap = 'round'; glowStroke(C.gold, 2.6); ctx.lineCap = 'butt';
+      if (!REDUCE_MOTION && Math.random() < 0.3) burst(b.x + rand(-14, 14), b.y - rand(0, 26), 0, 1, 40, 0.3, 5);
+    }
+  }
+  drawTroops();
+  drawFx();
+  // Knight counts in a dark pill under each building, with the kingdom's emblem
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const font = `800 16px ${SANS}`;
+  ctx.font = font;
+  for (const b of B) {
+    const n = Math.floor(b.troops), s = String(n), tw = ctx.measureText(s).width, own = b.own;
+    const w = tw + (own ? 30 : 18), x = b.x - w / 2, y = b.y + 22, col = KING[own].col;
+    rrPath(x, y, w, 22, 11);
+    ctx.fillStyle = 'rgba(4,6,18,0.9)'; ctx.fill();
+    ctx.strokeStyle = hexA(col, own ? 0.75 : 0.45); ctx.lineWidth = 1.5; ctx.stroke();
+    if (own) emblem(own, x + 12, y + 11, 4.6);
+    ctx.fillStyle = b.hurt > 0 ? '#ffffff' : own ? KING[own].core : '#c9c3e6';
+    ctx.fillText(s, x + (own ? 21 : 9), y + 12);
+    if (own) {   // how full it is
+      const cap = CAP[b.type][b.lvl - 1], k = Math.min(1, b.troops / cap);
+      ctx.fillStyle = hexA(col, 0.25); ctx.fillRect(x + 8, y + 24, w - 16, 2.5);
+      ctx.fillStyle = b.troops > cap ? C.warn : col; ctx.fillRect(x + 8, y + 24, (w - 16) * k, 2.5);
+    }
+  }
+  if (playing && S.tip) drawHints(true);
+  // how many knights will leave, over the target, in a dark pill so it reads over anything
+  for (const l of labels) {
+    ctx.font = `800 18px ${SANS}`;
+    const w = ctx.measureText(l.s).width + 18, y = Math.max(78, l.y);
+    rrPath(l.x - w / 2, y - 13, w, 26, 13);
+    ctx.fillStyle = 'rgba(4,6,18,0.88)'; ctx.fill();
+    ctx.strokeStyle = hexA(l.col, 0.8); ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    text(l.s, l.x, y + 1, `800 18px ${SANS}`, l.col);
+  }
+  // Cursors (controller and keyboard), and the upgrade pills
+  if (playing) {
+    for (const h of S.humans) {
+      if (!showCursor(h)) continue;
+      const b = B[h.cursor];
+      if (b) brackets(b.x, b.y, h.n === 1 ? '#ffffff' : KING[h.own].col, S.mode === 'versus' ? `P${h.n}` : '');
+    }
+    for (const h of S.humans) { const q = pillFor(h); if (q) drawPill(q); }
+  }
+  ctx.restore();
+}
+function drawTroops() {
+  const n = TN;
+  if (!n) return;
+  if (!((LOW_RES || autoLow) && n > 250)) for (let i = 0; i < n; i++) ctx.drawImage(glowSprites[TOW[i]], TX[i] - 6, TY[i] - 6, 12, 12);
+  for (let k = 1; k < 5; k++) {
+    let any = false;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) if (TOW[i] === k) { ctx.rect(TX[i] - 1.6, TY[i] - 1.6, 3.2, 3.2); any = true; }
+    if (any) { ctx.fillStyle = KING[k].core; ctx.fill(); }
+  }
+}
+function drawFx() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const z of zaps.items) {
+    if (!z.active) continue;
+    const a = z.life / z.max;
+    ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(z.x1, z.y1);
+    const mx = (z.x1 + z.x2) / 2 + (REDUCE_MOTION ? 0 : (Math.random() - 0.5) * 10), my = (z.y1 + z.y2) / 2 + (REDUCE_MOTION ? 0 : (Math.random() - 0.5) * 10);
+    ctx.lineTo(mx, my); ctx.lineTo(z.x2, z.y2);
+    glowStroke(mixWhite(KING[z.k].col, 0.3), 1.6);
+  }
+  for (const o of rings.items) {
+    if (!o.active) continue;
+    const p = 1 - o.life / o.max;
+    ctx.globalAlpha = (1 - p) * o.a;
+    circle(o.x, o.y, o.r0 + (o.r1 - o.r0) * easeOut(p));
+    glowStroke(o.color, o.w);
+  }
+  for (const p of sparks.items) {
+    if (!p.active) continue;
+    ctx.globalAlpha = Math.min(1, (p.life / p.max) * 1.6);
+    ctx.drawImage(glowSprites[p.k], p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawPill(q) {
+  const hov = Input.device === 'mouse' && Input.ptr.x >= q.x && Input.ptr.x <= q.x + q.w && Input.ptr.y >= q.y && Input.ptr.y <= q.y + q.h2;
+  const col = q.ok ? C.gold : C.faint, pad = usingPad() || Input.device === 'kb';
+  ctx.globalAlpha = q.ok ? 1 : 0.75;
+  rrPath(q.x, q.y + 6, q.w, q.h2 - 12, 16);
+  ctx.fillStyle = hov ? 'rgba(255,216,107,0.22)' : 'rgba(10,12,30,0.92)'; ctx.fill();
+  glowStroke(col, q.ok ? 1.8 : 1.2);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const key = pad ? (usingPad() ? padNames().y : 'E') : '';
+  text(`▲ ${q.cost}`, q.x + q.w / 2 - (key ? 9 : 0), q.y + q.h2 / 2 + 1, `800 16px ${SANS}`, q.ok ? C.gold : C.dim);
+  if (key) text(key, q.x + q.w - 12, q.y + q.h2 / 2 + 1, `800 ${fs(12)}px ${SANS}`, C.dim);
+  ctx.globalAlpha = 1;
+}
+// Pulsing hints for the campaign's first levels (under the counts when `top` is false, over them when true)
+function drawHints(top) {
+  const h = S.humans[0], tip = S.tip;
+  if (!h || !tip) return;
+  const B = S.B, pz = pulse(4);
+  if (tip.hint === 'send' && !h.sent && !top) {
+    const home = B.find(b => b.own === h.own);
+    if (!home) return;
+    let t = null, td = 1e9;
+    for (const b of B) if (!b.own) { const d = Math.hypot(b.x - home.x, b.y - home.y); if (d < td) { td = d; t = b; } }
+    if (t) {
+      arrow(home.x, home.y, t.x, t.y, C.gold, true, 0.45 + 0.45 * pz);
+      ctx.beginPath(); ctx.ellipse((h.sel.size ? t : home).x, (h.sel.size ? t : home).y + 6, 42 + 4 * pz, 36 + 4 * pz, 0, 0, TAU);
+      ctx.globalAlpha = 0.5 + 0.4 * pz; glowStroke(C.gold, 2); ctx.globalAlpha = 1;
+    }
+  } else if (tip.hint === 'multi' && !h.multi && !top) {
+    const mine = B.filter(b => b.own === h.own);
+    if (mine.length >= 2) for (const b of mine) if (!h.sel.has(b.id)) {
+      ctx.beginPath(); ctx.ellipse(b.x, b.y + 6, 42 + 4 * pz, 36 + 4 * pz, 0, 0, TAU);
+      ctx.globalAlpha = 0.35 + 0.4 * pz; glowStroke(C.gold, 1.8); ctx.globalAlpha = 1;
+    }
+  } else if (tip.hint === 'upgrade' && !h.upgraded && top) {
+    const b = B.find(o => o.own === h.own && o.type === T_CASTLE && o.lvl < 3 && o.upg <= 0 && o.troops >= 12);
+    if (b) {
+      const y = b.y - 66 - (REDUCE_MOTION ? 0 : 4 * pz);
+      ctx.beginPath(); ctx.moveTo(b.x, y - 12); ctx.lineTo(b.x + 11, y + 4); ctx.lineTo(b.x - 11, y + 4); ctx.closePath();
+      ctx.globalAlpha = 0.6 + 0.4 * pz; ctx.fillStyle = C.gold; ctx.fill(); ctx.globalAlpha = 1;
+    }
+  } else if (tip.hint === 'shrine' && S.t < 15 && !top) {
+    for (const b of B) if (b.type === T_SHRINE) {
+      ctx.beginPath(); ctx.ellipse(b.x, b.y + 6, 44 + 5 * pz, 38 + 5 * pz, 0, 0, TAU);
+      ctx.globalAlpha = 0.4 + 0.45 * pz; glowStroke(C.gold, 2); ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawButton(r, icon) { // the round-cornered pause and sound buttons, top right
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, r);
+  rrPath(r.x + 4, r.y + 4, r.w - 8, r.h - 8, 12);
+  ctx.fillStyle = hover ? 'rgba(91,140,255,0.18)' : 'rgba(20,26,52,0.7)'; ctx.fill();
+  ctx.globalAlpha = hover ? 1 : 0.6; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  ctx.fillStyle = C.text; ctx.strokeStyle = C.text;
+  if (icon === 'pause') { ctx.fillRect(cx - 7, cy - 9, 5, 18); ctx.fillRect(cx + 2, cy - 9, 5, 18); return; }
+  ctx.beginPath(); // speaker
+  ctx.moveTo(cx - 11, cy - 4); ctx.lineTo(cx - 6, cy - 4); ctx.lineTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10); ctx.lineTo(cx - 6, cy + 4); ctx.lineTo(cx - 11, cy + 4);
+  ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (Sfx.muted) { ctx.moveTo(cx + 4, cy - 5); ctx.lineTo(cx + 12, cy + 5); ctx.moveTo(cx + 12, cy - 5); ctx.lineTo(cx + 4, cy + 5); ctx.stroke(); }
+  else { ctx.arc(cx + 2, cy, 6, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(cx + 2, cy, 11, -0.9, 0.9); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+}
+function drawTextButton(r, label, key, glow) {
+  const hover = Input.device === 'mouse' && inRect(Input.ptr, r);
+  rrPath(r.x + 4, r.y + 4, r.w - 8, r.h - 8, 12);
+  ctx.fillStyle = glow ? 'rgba(255,216,107,0.16)' : hover ? 'rgba(91,140,255,0.18)' : 'rgba(20,26,52,0.7)'; ctx.fill();
+  ctx.globalAlpha = glow ? 0.6 + 0.4 * pulse(5) : hover ? 1 : 0.6; glowStroke(glow ? C.gold : C.title, glow ? 2 : 1.2); ctx.globalAlpha = 1;
+  ctx.textBaseline = 'middle';
+  const cy = r.y + r.h / 2 + 1;
+  if (key) {
+    ctx.font = `800 12px ${SANS}`;
+    const kw = Math.max(22, ctx.measureText(key).width + 10);
+    ctx.textAlign = 'center';
+    text(label, r.x + (r.w - kw - 6) / 2 + 2, cy, `700 ${label.length > 5 ? 15 : 17}px ${SANS}`, C.text);
+    rrPath(r.x + r.w - 10 - kw, cy - 11, kw, 22, 7); ctx.fillStyle = 'rgba(131,144,189,0.16)'; ctx.fill();
+    text(key, r.x + r.w - 10 - kw / 2, cy, `800 12px ${SANS}`, C.dim);
+  } else {
+    ctx.textAlign = 'center';
+    text(label, r.x + r.w / 2, cy, `700 17px ${SANS}`, C.text);
+  }
+}
+function drawHUD() {
+  const NN = padNames(), dev = Input.device, h = humanOf(ptrOwner) || S.humans[0];
+  const key = (pad, kb) => (S.mode === 'versus' ? '' : dev === 'pad' ? pad : dev === 'kb' ? kb : '');
+  if (h) {
+    drawTextButton(HUD_ALL, 'All', key(NN.lb, 'Q'), S.tip && S.tip.hint === 'multi' && !h.multi && S.phase === 'run' && S.B.filter(b => b.own === h.own).length >= 2);
+    drawTextButton(HUD_SEND, `Send: ${sendLabel(h.sendAll)}`, key(NN.rb, 'Tab'), false);
+  }
+  drawButton(HUD_SOUND, 'sound');
+  drawButton(HUD_PAUSE, 'pause');
+  // The strength bar: each kingdom's share of all the knights
+  const st = strengths(), tot = st.tot[1] + st.tot[2] + st.tot[3] + st.tot[4];
+  rrPath(BAR.x, BAR.y, BAR.w, BAR.h, BAR.h / 2);
+  ctx.fillStyle = 'rgba(8,10,26,0.85)'; ctx.fill();
+  ctx.save(); rrPath(BAR.x, BAR.y, BAR.w, BAR.h, BAR.h / 2); ctx.clip();
+  let x = BAR.x;
+  for (let k = 1; k < 5; k++) {
+    if (!S.K[k].active || !st.tot[k]) continue;
+    const w = tot ? (BAR.w * st.tot[k]) / tot : 0;
+    ctx.fillStyle = hexA(KING[k].col, 0.85); ctx.fillRect(x, BAR.y, w + 0.5, BAR.h);
+    if (w > 24) emblem(k, x + w / 2, BAR.y + BAR.h / 2, 5, '#0a0d24');
+    x += w;
+  }
+  ctx.restore();
+  rrPath(BAR.x, BAR.y, BAR.w, BAR.h, BAR.h / 2); ctx.strokeStyle = 'rgba(131,144,189,0.4)'; ctx.lineWidth = 1.2; ctx.stroke();
+  // under the bar: what this battle is
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const what = S.mode === 'campaign' ? `Level ${S.level}` : S.mode === 'skirmish' ? `Skirmish  ·  ${SIZES[S.cfg.size]}` : 'Two Players';
+  text(what, BAR.x + BAR.w / 2, BAR.y + BAR.h + 14, `700 ${fs(13)}px ${SANS}`, C.dim);
+  // the clock, and the par time for the second star
+  const tx = (BAR.x + BAR.w + HUD_SOUND.x) / 2;
+  text(clock(S.t), tx, S.par ? 24 : 32, `800 20px ${MONO}`, C.text);
+  if (S.par) text(`par ${clock(S.par)}`, tx, 46, `600 ${fs(13)}px ${SANS}`, S.t <= S.par ? C.dim : C.faint);
+  // bottom line: what is selected, or how to play; toasts take its place for a moment
+  if (toast.t > 0) return;
+  if (S.phase === 'run') {
+    if (S.mode === 'versus') {
+      S.humans.forEach((hh, i) => { ctx.textAlign = 'center'; text(shortInfo(hh), i ? W * 0.75 : W * 0.25, H - 17, `600 ${fs(14)}px ${SANS}`, KING[hh.own].core); });
+    } else if (S.humans[0]) {
+      const s = selInfo(S.humans[0]);
+      text(s || helpLine(), W / 2, H - 17, `600 ${fs(s ? 15 : 14)}px ${SANS}`, s ? C.text : C.dim);
+    }
+  }
+}
+function selInfo(h) {
+  const ids = drag.active && drag.own === h.own ? drag.set : [...h.sel];
+  if (!ids.length) return '';
+  const types = new Set(ids.map(id => S.B[id].type)), one = ids.length === 1;
+  const noun = types.size > 1 ? (one ? 'building' : 'buildings') : TYPE_NAME[[...types][0]] + (one ? '' : 's');
+  const n = sendCount(h, ids);
+  return `${ids.length} ${noun} selected  ·  ${n} knight${n === 1 ? '' : 's'}  ·  Send: ${sendLabel(h.sendAll)}`;
+}
+function shortInfo(h) {
+  const ids = drag.active && drag.own === h.own ? drag.set : [...h.sel];
+  const name = KING[h.own].name;
+  if (!S.K[h.own].alive) return `${name} is out of the battle`;
+  if (!ids.length) return `${name}  ·  Send: ${sendLabel(h.sendAll)}`;
+  return `${name}: ${ids.length} selected  ·  ${sendCount(h, ids)} knights  ·  ${sendLabel(h.sendAll)}`;
+}
+function helpLine() {
+  const NN = padNames(), up = S.upgrades;
+  switch (Input.device) {
+    case 'pad': return `${NN.a} select / send  ·  ${NN.x} add  ·  ${NN.lb} all${up ? `  ·  ${NN.y} upgrade` : ''}  ·  ${NN.rb} half / all  ·  ${NN.b} clear`;
+    case 'mouse': return 'Click your castle, then a target  ·  or drag from it to the target  ·  right-click clears';
+    case 'touch': return 'Tap your castle, then tap a target  ·  or drag from it to the target';
+    default: return `Arrows move  ·  Space select / send  ·  Shift add  ·  Q all${up ? '  ·  E upgrade' : ''}  ·  Tab half / all`;
+  }
+}
+
+function drawMenu(items, y0, gap = 46, enabled = true) {
+  menuRects.length = 0;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = 380, h = Math.min(40, gap - 4);
+  items.forEach((it, i) => {
+    const y = y0 + i * gap, x = W / 2 - w / 2, sel = enabled && i === menuSel;
+    menuRects.push({ x: W / 2 - 270, y: y - gap / 2, w: 540, h: gap }); // the whole row takes taps, and taps between rows still land on one
+    if (sel) {
+      rrPath(x, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = 'rgba(91,140,255,0.13)'; ctx.fill();
+      glowStroke(C.title, 1.5);
+    }
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * (enabled ? 1 : 0.4);
+    const col = sel ? C.text : C.dim;
+    if (it.value !== undefined) {
+      text(it.label, W / 2 - 56, y, `700 19px ${SANS}`, col);
+      text(sel ? `‹ ${it.value} ›` : it.value, W / 2 + 116, y, `700 16px ${SANS}`, sel ? C.warn : C.faint);
+    } else {
+      text(it.label, W / 2, y, `700 19px ${SANS}`, col);
+    }
+    ctx.globalAlpha = a;
+  });
+}
+function menuHelp(it) {
+  const N = padNames(), side = it && it.value !== undefined ? '   ·   ← → change' : '';
+  if (usingPad()) return `↑ ↓ choose   ·   ${N.a} select${side}   ·   ${N.b} back`;
+  if (Input.device === 'touch') return 'Tap a choice';
+  if (Input.device === 'mouse') return 'Click a choice';
+  return `↑ ↓ choose   ·   Enter select${side}   ·   Esc back`;
+}
+// A calm card behind a menu so it never competes with the map
+function card(x, y, w, h) {
+  rrPath(x, y, w, h, 24);
+  ctx.fillStyle = 'rgba(7,10,24,0.94)'; ctx.fill();
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * 0.6; glowStroke(C.title, 1.2); ctx.globalAlpha = a;
+}
+
+function drawTitle() {
+  drawMatch();
+  const shade = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 470);
+  shade.addColorStop(0, 'rgba(5,7,15,0.9)'); shade.addColorStop(1, 'rgba(5,7,15,0.5)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // the title sits below the "Playing as" pill; on short screens the menu packs a little closer to make room
+  const ty = Math.round(Math.max(54, topClear + 32)), items = titleItems(), y0 = ty + 74;
+  const gap = Math.min(34, Math.floor((456 - y0) / items.length));
+  glowText('NEON KINGDOMS', W / 2, ty, `800 54px ${SANS}`, C.title);
+  text('win over every castle on the map', W / 2, ty + 38, `500 16px ${SANS}`, C.dim);
+  drawMenu(items, y0, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 15px ${SANS}`, C.dim);
+  text(menuHelp(it), W / 2, y0 + items.length * gap + 26, `500 ${fs(13)}px ${SANS}`, C.faint);
+  // Footer: controller status, credits, progress
+  const yb = H - 22, pad = Input.pad;
+  circle(30, yb, 4); ctx.fillStyle = pad ? C.good : C.warn; ctx.fill();
+  ctx.textAlign = 'left';
+  text(!navigator.getGamepads ? 'Controllers unavailable here' : pad ? shortId(pad.id) : Input.device === 'touch' ? 'Controllers work too' : 'Connect a controller, press any button',
+    42, yb, `600 ${fs(12)}px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  drawCreditsLink(text, yb, `500 12px ${SANS}`, C.dim);
+  text(`Made with ♥ for ${CREDITS.dedication}`, W / 2, yb - 19, `600 ${fs(12)}px ${SANS}`, '#ff9ee0');
+  ctx.textAlign = 'right';
+  text(`Level ${P.level}  ·  ★ ${totalStars()}`, W - 24, yb, `600 ${fs(12)}px ${MONO}`, C.dim);
+  if (!Sfx.muted && (!Sfx.ctx || Sfx.ctx.state !== 'running')) {
+    text(Input.device === 'touch' ? 'tap for sound' : 'click for sound', W - 24, 24, `500 ${fs(12)}px ${SANS}`, C.faint);
+  }
+}
+
+function drawHowTo() {
+  if (howtoFrom === 'title') drawMatch(); else drawMatch();
+  overlay(0.82);
+  const NN = padNames(), touch = Input.device === 'touch';
+  // the heading stays clear of the top centre (the "Playing as" pill), and the page moves down below the pill on short screens
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  glowText('HOW TO PLAY', 50, 30, `800 28px ${SANS}`, C.title);
+  const dy = Math.round(clamp(topClear - 44, 0, 40));
+  ctx.save(); ctx.translate(0, dy);
+  const rows = [
+    ['Move the cursor', 'Left stick / D-pad', 'Arrows / W A S D', 'Point'],
+    ['Select, then send', NN.a, 'Space / Enter', 'Tap your castle, then a target'],
+    ['Add to selection', NN.x, 'Shift', 'Drag across, or Shift-click'],
+    ['Select all', NN.lb, 'Q', 'All button'],
+    ['Upgrade', NN.y, 'E or U', '▲ button by the castle'],
+    ['Send: Half / All', NN.rb, 'Tab', 'Send button'],
+    ['Clear selection', NN.b, 'Esc', 'Tap empty ground'],
+    ['Pause  ·  Sound', `${NN.start} or R2  ·  ${NN.select}`, 'P  ·  M', '‖  ·  speaker buttons'],
+  ];
+  const cx = [196, 210, 404, 584], rowF = `600 ${touch ? 14 : 14}px ${SANS}`, headF = `800 ${fs(12)}px ${SANS}`;
+  ctx.textAlign = 'left';
+  text('CONTROLLER', cx[1], 60, headF, C.faint);
+  text('KEYBOARD', cx[2], 60, headF, C.faint);
+  text('MOUSE / TOUCH', cx[3], 60, headF, C.faint);
+  rows.forEach((r, i) => {
+    const y = 82 + i * 21;
+    ctx.textAlign = 'right'; text(r[0], cx[0], y, rowF, C.dim);
+    ctx.textAlign = 'left';
+    for (let j = 1; j < 4; j++) text(r[j], cx[j], y, rowF, C.text);
+  });
+  text('Drag from your castle to any target to send at once. A press on a selected castle drops it from the selection.', 60, 254, `500 ${fs(13)}px ${SANS}`, C.dim);
+  ctx.fillStyle = 'rgba(131,144,189,0.2)'; ctx.fillRect(50, 272, W - 100, 1);
+  // The buildings, drawn as they look in the game
+  const col = (title, x, y) => text(title, x, y, headF, C.faint);
+  ctx.textAlign = 'left';
+  col('THE GOAL', 50, 292);
+  [['Win over every castle on'], ['the map. Send knights to a'], ['castle: each one takes away'], ['a defender, and the next one'], ['after the last wins it over.', C.dim], ['Knights from two kingdoms', C.dim], ['who meet pop each other.', C.dim]]
+    .forEach(([s, c], i) => text(s, 50, 314 + i * 21, `500 ${fs(14)}px ${SANS}`, c || C.text));
+  col('THE BUILDINGS', 300, 292);
+  const blds = [[T_CASTLE, 'Castle: makes knights. Upgrade it to', 'make them faster and hold more.'],
+    [T_TOWER, 'Tower: makes a few, and zaps knights', 'of other kingdoms that pass close by.'],
+    [T_SHRINE, 'Shrine: makes none, but all your knights', 'march faster while you hold one.']];
+  blds.forEach(([t, a, b], i) => {
+    const y = 330 + i * 54;
+    ctx.drawImage(sprite(1, t, t === T_SHRINE ? 1 : 2), 300 + 22 - SPR.ox * 0.5, y + 8 - SPR.oy * 0.5, SPR.w * 0.5, SPR.h * 0.5);
+    ctx.textAlign = 'left';
+    text(a, 352, y - 2, `500 ${fs(14)}px ${SANS}`, C.text);
+    text(b, 352, y + 18, `500 ${fs(14)}px ${SANS}`, C.dim);
+  });
+  col('KINGDOMS', 660, 292);
+  for (let k = 0; k < 5; k++) {
+    const y = 316 + k * 24;
+    if (k) emblem(k, 670, y, 6); else { circle(670, y, 5); ctx.strokeStyle = KING[0].col; ctx.lineWidth = 1.6; ctx.stroke(); }
+    ctx.textAlign = 'left';
+    text(k === 0 ? 'Grey: unclaimed, free to take' : k === 1 ? 'Blue (you): circle' : k === 2 ? 'Pink: triangle' : k === 3 ? 'Gold: square' : 'Green: diamond', 686, y, `500 ${fs(14)}px ${SANS}`, k ? KING[k].core : '#c9c3e6');
+  }
+  text('Calm: the others never attack you.', 660, 444, `500 ${fs(14)}px ${SANS}`, C.dim);
+  ctx.restore();
+  ctx.textAlign = 'center';
+  text(usingPad() ? `${NN.b}: back` : touch ? 'Tap to go back' : 'Esc or click: back', W / 2, H - 20, `600 ${fs(14)}px ${SANS}`, C.dim);
+}
+
+function drawSetup(title, items, note) {
+  drawMatch();
+  overlay(0.78);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const ty = Math.round(Math.max(72, topClear + 26));
+  glowText(title, W / 2, ty, `800 40px ${SANS}`, C.title);
+  const y0 = ty + 78, gap = 48;
+  drawMenu(items, y0, gap);
+  const it = items[menuSel] || items[0];
+  text(it.hint, W / 2, y0 + items.length * gap + 4, `500 15px ${SANS}`, C.dim);
+  if (note) note.forEach((s, i) => text(s, W / 2, y0 + items.length * gap + 36 + i * 22, `500 ${fs(14)}px ${SANS}`, i ? C.faint : C.dim));
+  text(menuHelp(it), W / 2, H - 24, `500 ${fs(13)}px ${SANS}`, C.faint);
+}
+
+function drawIntro() {
+  overlay(0.45);
+  const NN = padNames(), d = Input.device, lines = [];
+  let title = '', sub = '';
+  if (S.mode === 'campaign') {
+    title = `Level ${S.level}`;
+    const r = S.n - 1;
+    sub = `${r} rival kingdom${r === 1 ? '' : 's'}  ·  ${DIFFS[S.diff]}`;
+  } else if (S.mode === 'skirmish') {
+    title = 'Skirmish';
+    sub = `${SIZES[S.cfg.size]} map  ·  ${S.cfg.rivals} rival${S.cfg.rivals === 1 ? '' : 's'}  ·  ${DIFFS[S.diff]}`;
+  } else {
+    title = 'Two Players';
+    sub = `Blue against Pink${S.cfg.cpus ? `  ·  ${S.cfg.cpus} computer kingdom${S.cfg.cpus === 1 ? '' : 's'}  ·  ${DIFFS[S.diff]}` : ''}`;
+  }
+  const tip = S.tip ? tipText(S.level) : '';
+  const tipLines = tip ? wrap(tip, 500, `500 16px ${SANS}`) : [];
+  const ch = 206 + tipLines.length * 22 + (tip ? 30 : 0) + (S.mode === 'versus' ? 44 : 0);
+  const cy = Math.round(H / 2 - ch / 2 + 6);
+  card(W / 2 - 290, cy, 580, ch);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText(title, W / 2, cy + 42, `800 38px ${SANS}`, C.title);
+  text(sub, W / 2, cy + 80, `600 ${fs(15)}px ${SANS}`, C.dim);
+  let y = cy + 114;
+  if (tip) {
+    text(S.tip.who, W / 2, y, `800 16px ${SANS}`, C.gold);
+    y += 26;
+    tipLines.forEach(l => { text(l, W / 2, y, `500 16px ${SANS}`, C.text); y += 22; });
+    y += 8;
+  } else {
+    text('Win over every castle on the map.', W / 2, y, `500 16px ${SANS}`, C.text);
+    y += 30;
+  }
+  if (S.mode === 'campaign') {
+    text(`★ win   ·   ★★ win in ${clock(S.par)}   ·   ★★★ and never lose a castle`, W / 2, y, `600 ${fs(14)}px ${SANS}`, C.warn);
+    y += 30;
+  } else if (S.mode === 'versus') {
+    text('Blue: controller 1 or the keyboard   ·   Pink: controller 2', W / 2, y, `600 ${fs(14)}px ${SANS}`, C.text);
+    text('Touch or mouse: drag from your own castles to send', W / 2, y + 22, `500 ${fs(14)}px ${SANS}`, C.dim);
+    y += 52;
+  } else {
+    text(`Your kingdom is Blue   ·   ${S.diff === 0 ? 'Calm: nobody attacks you' : 'Grey castles are free to take'}`, W / 2, y, `600 ${fs(14)}px ${SANS}`, C.text);
+    y += 30;
+  }
+  ctx.globalAlpha = 0.65 + 0.35 * pulse(4);
+  text(usingPad() ? `Press ${NN.a} to start` : d === 'touch' ? 'Tap to start' : d === 'mouse' ? 'Click to start' : 'Press Space to start', W / 2, cy + ch - 30, `700 ${fs(17)}px ${SANS}`, C.text);
+  ctx.globalAlpha = 1;
+}
+
+function drawPause() {
+  overlay(0.55);
+  card(W / 2 - 240, 40, 480, 460);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  glowText('PAUSED', W / 2, 86, `800 40px ${SANS}`, C.text);
+  const what = S.mode === 'campaign' ? `Level ${S.level}` : S.mode === 'skirmish' ? 'Skirmish' : 'Two Players';
+  text(`${what}   ·   ${clock(S.t)}${S.par ? `   ·   par ${clock(S.par)}` : ''}`, W / 2, 124, `500 ${fs(15)}px ${SANS}`, C.dim);
+  const items = pauseItems();
+  drawMenu(items, 172, 46);
+  const NN = padNames();
+  text(usingPad() ? `${NN.start} or ${NN.b}: resume   ·   ${NN.select}: sound` : Input.device === 'touch' ? 'Tap an option' : Input.device === 'mouse' ? 'Click an option   ·   Esc: resume' : 'Esc: resume   ·   M: sound',
+    W / 2, 470, `500 ${fs(13)}px ${SANS}`, C.faint);
+}
+
+function drawEnd() {
+  overlay(Math.min(0.55, stateT * 1.5));
+  const e = endInfo, NN = padNames();
+  if (!e) return;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = Math.min(1, stateT * 3);
+  const items = endItems(), ch = 262 + items.length * 46, cy = Math.round(H / 2 - ch / 2);
+  card(W / 2 - 260, cy, 520, ch);
+  let y = cy + 50;
+  if (e.kind === 'versus') {
+    const w = e.winner;
+    const title = w > 0 ? `${KING[w].name} wins!` : w === -2 ? 'The computer kingdoms win' : 'A draw';
+    glowText(title, W / 2, y, `800 ${w === -2 ? 30 : 42}px ${SANS}`, w > 0 ? KING[w].col : C.text);
+    if (w > 0) { emblem(w, W / 2, y + 48, 12); }
+    text(`${clock(e.time)} of battle`, W / 2, y + 86, `500 ${fs(15)}px ${SANS}`, C.dim);
+  } else if (e.won) {
+    glowText('Victory!', W / 2, y, `800 44px ${SANS}`, C.gold);
+    if (e.kind === 'campaign') {
+      text(`Level ${e.level} won`, W / 2, y + 40, `700 ${fs(18)}px ${SANS}`, C.text);
+      const a0 = ctx.globalAlpha;
+      for (let i = 0; i < 3; i++) { // the stars arrive one by one
+        const k = clamp((stateT - 0.25 - i * 0.18) / 0.3, 0, 1), on = i < e.stars;
+        const sc = on && !REDUCE_MOTION ? 0.6 + 0.4 * easeOut(k) + 0.12 * Math.sin(k * Math.PI) : 1;
+        drawStar(W / 2 - 60 + i * 60, y + 86, 22 * sc, on && k > 0, a0 * (on ? Math.max(0.35, k) : 1));
+      }
+      ctx.globalAlpha = a0;
+      const why = e.stars === 3 ? 'Under par, and never lost a castle' : e.stars === 2 ? 'Under par  ·  keep every castle for ★★★' : `Win within par for ★★`;
+      text(`${clock(e.time)}  ·  par ${clock(e.par)}${e.bestTime ? '  ·  your best time!' : ''}`, W / 2, y + 124, `600 ${fs(14)}px ${SANS}`, C.text);
+      text(e.prev > e.stars ? `${why}  ·  your best here: ${'★'.repeat(e.prev)}` : why, W / 2, y + 146, `500 ${fs(14)}px ${SANS}`, C.dim);
+    } else {
+      text('Every castle is yours', W / 2, y + 44, `700 ${fs(18)}px ${SANS}`, C.text);
+      text(`${clock(e.time)} of battle  ·  ${DIFFS[e.diff]}`, W / 2, y + 80, `500 ${fs(15)}px ${SANS}`, C.dim);
+    }
+  } else {
+    glowText('Defeat', W / 2, y, `800 44px ${SANS}`, C.bad);
+    text('The other kingdoms won this time.', W / 2, y + 44, `700 ${fs(18)}px ${SANS}`, C.text);
+    text(e.diff > 0 ? 'Try again, or pick Calm in the menu for a gentler battle.' : 'Try again!', W / 2, y + 80, `500 ${fs(15)}px ${SANS}`, C.dim);
+  }
+  drawMenu(items, cy + 228, 46, stateT > 0.8);
+  text(usingPad() ? `${NN.a}: choose   ·   ${NN.b}: main menu` : Input.device === 'touch' ? 'Tap an option' : Input.device === 'mouse' ? 'Click an option' : 'Enter: choose   ·   Esc: main menu',
+    W / 2, cy + ch - 18, `500 ${fs(13)}px ${SANS}`, C.faint);
+  ctx.globalAlpha = 1;
+}
+
+function drawLevels() {
+  if (levelsFrom === 'title') drawMatch(); else drawMatch();
+  overlay(0.8);
+  const NN = padNames();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // heading beside the Back button and the totals on the right: the top centre stays free for the "Playing as" pill
+  ctx.textAlign = 'left';
+  glowText('LEVELS', BACK_BTN.x + BACK_BTN.w + 22, BACK_BTN.y + BACK_BTN.h / 2 + 1, `800 30px ${SANS}`, C.title);
+  ctx.textAlign = 'right';
+  text(`★ ${totalStars()}   ·   ${Math.min(P.level, LEVELS)} reached`, W - 24, BACK_BTN.y + BACK_BTN.h / 2 + 1, `600 ${fs(15)}px ${SANS}`, C.dim);
+  ctx.textAlign = 'center';
+  const bh = Input.device === 'mouse' && inRect(Input.ptr, BACK_BTN);
+  rrPath(BACK_BTN.x, BACK_BTN.y + 6, BACK_BTN.w, BACK_BTN.h - 12, 12);
+  ctx.fillStyle = bh ? 'rgba(91,140,255,0.18)' : 'rgba(10,12,30,0.7)'; ctx.fill();
+  ctx.globalAlpha = bh ? 1 : 0.6; glowStroke(C.title, 1.2); ctx.globalAlpha = 1;
+  text('‹ Back', BACK_BTN.x + BACK_BTN.w / 2, BACK_BTN.y + BACK_BTN.h / 2 + 1, `700 ${fs(16)}px ${SANS}`, C.text);
+  const pz = pulse(4);
+  for (let i = 0; i < LEVELS; i++) {
+    const lv = i + 1, r = tileRect(i), st = starsOf(lv), open = lv <= P.level, sel = i === lvSel, cur = lv === P.level && !P.done;
+    rrPath(r.x, r.y, r.w, r.h, 12);
+    ctx.fillStyle = sel ? 'rgba(91,140,255,0.2)' : open ? 'rgba(16,22,48,0.92)' : 'rgba(10,12,26,0.85)'; ctx.fill();
+    if (sel) glowStroke(C.title, 1.8);
+    else if (cur) { ctx.globalAlpha = 0.45 + 0.35 * pz; glowStroke(C.title, 1.2); ctx.globalAlpha = 1; }
+    else { ctx.globalAlpha = open ? 0.35 : 0.18; glowStroke(C.dim, 1); ctx.globalAlpha = 1; }
+    ctx.textAlign = 'center';
+    text(String(lv), r.x + r.w / 2, r.y + 22, `800 21px ${MONO}`, open ? C.text : C.faint);
+    if (!open) {   // a little padlock
+      const x = r.x + r.w / 2, y = r.y + 46;
+      ctx.strokeStyle = C.faint; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(x, y - 3, 4, Math.PI, 0); ctx.stroke();
+      ctx.fillStyle = C.faint; ctx.fillRect(x - 6, y - 3, 12, 9);
+    } else if (st || lv < P.level || P.done) for (let k = 0; k < 3; k++) drawStar(r.x + r.w / 2 - 20 + k * 20, r.y + 46, 7.5, k < st);
+    else text('new', r.x + r.w / 2, r.y + 46, `600 ${fs(13)}px ${SANS}`, C.warn);
+  }
+  const lv = lvSel + 1, st = starsOf(lv), best = P.times[lv - 1];
+  const about = st ? `Level ${lv}  ·  ${'★'.repeat(st)}${best ? `  ·  best ${clock(best)}` : ''}  ·  par ${clock(parTime(campaignSpec(lv)))}` : `Level ${lv}  ·  not won yet  ·  par ${clock(parTime(campaignSpec(lv)))}`;
+  if (toast.t <= 0) text(about, W / 2, 476, `600 ${fs(15)}px ${SANS}`, C.text);   // a toast shows here instead
+  const keys = usingPad() ? `D-pad choose   ·   ${NN.a} play   ·   ${NN.b} back`
+    : Input.device === 'touch' ? 'Tap a level to play it' : Input.device === 'mouse' ? 'Click a level to play it' : 'Arrows choose   ·   Enter play   ·   Esc back';
+  text(keys, W / 2, 504, `500 ${fs(13)}px ${SANS}`, C.faint);
+}
+
+// Toasts sit in free space: in a battle on the bottom line (never over the map's buildings or the top
+// centre, where the game list's "Playing as ..." message shows)
+function drawToast() {
+  if (toast.t <= 0) return;
+  ctx.font = `600 15px ${SANS}`;
+  const spot = state === 'title' ? { y: 26, max: 260 } : state === 'levels' ? { y: 476, max: 600 } : state === 'end' || state === 'paused' ? { y: 522, max: 640 } : { y: H - 18, max: 640 };
+  const lines = wrap(toast.text, spot.max, `600 15px ${SANS}`);
+  let w = 0;
+  for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+  w += 28;
+  const h = lines.length * 19 + 9, x = state === 'title' ? 24 + w / 2 : spot.x || W / 2, y = spot.y - (state === 'play' ? (lines.length - 1) * 19 : 0);
+  ctx.globalAlpha = Math.min(1, toast.t * 3);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  rrPath(x - w / 2, y - h / 2, w, h, 14);
+  ctx.fillStyle = 'rgba(10,14,32,0.94)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(131,144,189,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+  lines.forEach((l, i) => text(l, x, y + (i - (lines.length - 1) / 2) * 19, `600 15px ${SANS}`, C.text));
+  ctx.globalAlpha = 1;
+}
+
+let fps = 60;
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  if (state === 'title') drawTitle();
+  else if (state === 'howto') drawHowTo();
+  else if (state === 'levels') drawLevels();
+  else if (state === 'skirmish') drawSetup('SKIRMISH', skirmishItems(), null);
+  else if (state === 'versus') drawSetup('TWO PLAYERS', versusItems(), ['Blue: controller 1 or the keyboard   ·   Pink: controller 2', 'Sharing a tablet? Each player drags from their own castles.']);
+  else {
+    drawMatch();
+    drawHUD();
+    if (state === 'play' && S.phase === 'intro') drawIntro();
+    if (state === 'paused') drawPause();
+    if (state === 'end') drawEnd();
+  }
+  drawToast();
+  if (SHOW_FPS) {
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    text(`${Math.round(fps)} fps  ·  ${TN} knights`, W - 12, H - 6, `600 12px ${MONO}`, C.good);
+  }
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let last = 0, autoLow = false, slowFrames = 0, frameAvg = 1 / 60;   // autoLow: a slow machine gets lighter drawing for big battles
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (!autoLow && state === 'play' && dt < 0.5) { frameAvg += (dt - frameAvg) * 0.05; slowFrames = frameAvg > 0.021 ? slowFrames + 1 : 0; if (slowFrames > 90) autoLow = true; }
+  if (SHOW_FPS && dt > 0) fps += (1 / dt - fps) * 0.05;
+  if (dt > 0.05) dt = 0.05; // after a hiccup, don't jump far ahead
+  Input.poll(dt);
+  update(dt);
+  musicUpdate();
+  render();
+  Input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pauseGame(); });
+addEventListener('resize', resize);
+Input.init();
+resize();
+newDemo();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+// Keep the screen on while someone is playing. The operating system only counts
+// keyboard and mouse as activity, so during controller play it would switch the
+// display off. After 5 minutes with no input at all the lock is let go, so a
+// forgotten tab still lets the screen sleep.
+(function () {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  var IDLE_MS = 5 * 60 * 1000;
+  var lock = null, asking = false, last = Date.now(), axes = [];
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible') return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) {
+      asking = false;
+      lock = l;
+      l.addEventListener('release', function () { if (lock === l) lock = null; });
+    }, function () { asking = false; });
+  }
+  function active() { last = Date.now(); hold(); }
+  ['keydown', 'pointerdown', 'pointermove', 'wheel'].forEach(function (t) {
+    addEventListener(t, active, { passive: true });
+  });
+  // The system drops the lock when the tab is hidden; take it again on return.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') active();
+  });
+  // Controllers fire no events for buttons or sticks, so look at them directly.
+  setInterval(function () {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p) continue;
+      var a = axes[i] || (axes[i] = []);
+      for (var b = 0; b < p.buttons.length; b++) if (p.buttons[b].pressed) { active(); break; }
+      for (var k = 0; k < p.axes.length; k++) {
+        if (Math.abs(p.axes[k] - (a[k] || 0)) > 0.25) active();
+        a[k] = p.axes[k];
+      }
+    }
+    if (lock && Date.now() - last > IDLE_MS) {
+      var l = lock;
+      lock = null;
+      l.release().catch(function () {});
+    }
+  }, 250);
+  active();
+})();
+
+// The credits link to the developer's website: "Akash" is underlined with a small globe badge,
+// and a click or tap on the credits line on the title screen opens the website in a new tab.
+let creditsHit = null;
+function drawCreditsLink(draw, y, font, color) {
+  const LINK = '#7cc4ff', a = 'AK Games  ·  Developer: ', b = CREDITS.developer, c = `  ·  Co-developer: ${CREDITS.coDeveloper}`;
+  ctx.font = font;
+  const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wc = ctx.measureText(c).width;
+  const badge = 14, gap = 5, total = wa + wb + gap + badge + wc, x0 = W / 2 - total / 2, align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  draw(a, x0, y, font, color);
+  draw(b, x0 + wa, y, font, LINK);
+  ctx.fillStyle = LINK; ctx.fillRect(x0 + wa, y + 7, wb, 1);
+  const bx = x0 + wa + wb + gap;
+  const gx = bx + badge / 2, gr = badge / 2 - 1; // a small globe: the link opens a website
+  ctx.save();
+  ctx.strokeStyle = LINK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(gx, y, gr, 0, Math.PI * 2);
+  ctx.moveTo(gx - gr, y); ctx.lineTo(gx + gr, y);
+  ctx.moveTo(gx, y - gr); ctx.quadraticCurveTo(gx + gr * 0.95, y, gx, y + gr); ctx.quadraticCurveTo(gx - gr * 0.95, y, gx, y - gr);
+  ctx.stroke();
+  ctx.restore();
+  draw(c, bx + badge, y, font, color);
+  ctx.textAlign = align;
+  creditsHit = { x: x0 - 8, y: y - 13, w: total + 16, h: 26, t: Date.now() };
+}
+(function () {
+  var cv = typeof document !== 'undefined' && document.getElementById('game');
+  if (!cv || !cv.getBoundingClientRect || typeof addEventListener === 'undefined') return;
+  function over(e) { // on the credits line, while the title screen is showing
+    var h = creditsHit;
+    if (!h || Date.now() - h.t > 300) return false;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    var x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.button > 0 || !over(e)) return;
+    try { window.open(CREDITS.profile, '_blank', 'noopener'); } catch (err) { /* pop-ups blocked */ }
+  });
+  var hovering = false, saved = '';
+  addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    var on = over(e);
+    if (on === hovering) return;
+    hovering = on;
+    if (on) { saved = cv.style.cursor; cv.style.cursor = 'pointer'; } else cv.style.cursor = saved;
+  }, { passive: true });
+})();
+
+// Full screen on phones and tablets. Browsers only allow it after a tap, so the first tap in the
+// game hides the address bar and the system bars, and turns the game sideways where the phone
+// allows it. Swiping back leaves full screen; the next tap returns to it. Mouse players keep their window.
+(function () {
+  var el = typeof document !== 'undefined' && document.documentElement;
+  if (!el || typeof addEventListener === 'undefined') return;
+  var request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!request) return;
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement) ||
+      !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches);
+  }
+  addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'mouse' || isFull()) return;
+    try {
+      var p = request.call(el, { navigationUI: 'hide' });
+      if (p && p.then) {
+        p.then(function () {
+          var o = screen.orientation;
+          if (o && o.lock) o.lock('landscape').catch(function () {});
+        }, function () {});
+      }
+    } catch (err) { /* not allowed here: the game still works in the window */ }
+  }, { passive: true });
+})();
+
+// Leaderboard: keeps each player's best for this game on this device (nothing goes online).
+// Who is playing is picked on the game list; the Leaderboard page there shows every game's board.
+// Call zuzuScore(value) when a round, level or match ends. kind 'high' keeps each player's highest
+// value, 'low' the lowest (fewest moves, fastest time) and 'total' adds them up (wins, puzzles solved).
+var ZUZU_BOARD = { game: 'neon-kingdoms', title: 'Neon Kingdoms', label: 'Battles won', kind: 'total', color: '#5b8cff' };
+function zuzuPlayer() {
+  try { return String(localStorage.getItem('zuzu.player') || '').trim().slice(0, 14) || 'Guest'; } catch (e) { return 'Guest'; }
+}
+function zuzuScore(value) {
+  value = Math.round(Number(value));
+  if (!(value > 0)) return;
+  try {
+    var key = 'zuzu.board.' + ZUZU_BOARD.game, name = zuzuPlayer(), board = null;
+    try { board = JSON.parse(localStorage.getItem(key)); } catch (e) { board = null; }
+    if (!board || typeof board !== 'object' || !board.players || typeof board.players !== 'object') board = { players: {} };
+    board.title = ZUZU_BOARD.title; board.label = ZUZU_BOARD.label; board.kind = ZUZU_BOARD.kind; board.color = ZUZU_BOARD.color;
+    var rankOf = function () {
+      var names = Object.keys(board.players).filter(function (n) { return board.players[n] && typeof board.players[n].v === 'number'; });
+      names.sort(function (a, b) { var d = board.players[a].v - board.players[b].v; return board.kind === 'low' ? d : -d; });
+      return names.indexOf(name) + 1;
+    };
+    var mine = board.players[name], old = mine && typeof mine.v === 'number' ? mine.v : null, before = old == null ? 0 : rankOf();
+    if (ZUZU_BOARD.kind === 'total') value += old || 0;
+    else if (old != null && (ZUZU_BOARD.kind === 'low' ? value >= old : value <= old)) return;
+    board.players[name] = { v: value, t: Date.now() };
+    localStorage.setItem(key, JSON.stringify(board));
+    var rank = rankOf(), others = Object.keys(board.players).length > 1, msg = '';
+    if (ZUZU_BOARD.kind !== 'total') msg = '★ New best for ' + name + ': ' + value.toLocaleString() + (others ? '  ·  #' + rank + ' on the leaderboard' : '');
+    else if (!before) msg = '★ ' + name + ' is on the ' + ZUZU_BOARD.title + ' leaderboard';
+    else if (rank < before) msg = '★ ' + name + ' moves up to #' + rank + ' in ' + ZUZU_BOARD.title;
+    zuzuOffer(msg, board.players[name].v);
+  } catch (e) { /* storage blocked: the game still works */ }
+}
+// Sharing: when a player on a mouse, touch screen or keyboard sets a new best (and now and then for running
+// totals), a Share button joins the message. It opens the device's own share sheet, or copies the link, with
+// the game's name and the score, never a player's name. The game itself sends nothing anywhere. The button
+// goes away after 7 seconds or as soon as the player taps anywhere else, so it never catches a tap meant
+// for the game, and players on a controller don't see it.
+var zuzuHandsAt = 0, zuzuShareAt = Date.now();
+function zuzuOffer(msg, total) {
+  var now = Date.now(), says = ZUZU_BOARD.title + '  ·  ' + ZUZU_BOARD.label + ': ' + total.toLocaleString();
+  var share = now - zuzuHandsAt < 120000 && /^https?:$/.test(location.protocol) &&
+    (ZUZU_BOARD.kind === 'total' ? now - zuzuShareAt > 240000 : !!msg);
+  if (share) zuzuShareAt = now;
+  if (!msg && share) msg = '★ ' + says;
+  if (msg) zuzuToast(msg, share ? says + (ZUZU_BOARD.kind === 'total' ? '. Come and play! Free, no ads.' : '. Can you beat it? Free to play, no ads.') : '');
+}
+function zuzuShare(text) {
+  var url = String(location.href).split('#')[0].split('?')[0].replace(/index\.html$/, '');
+  try {
+    if (navigator.share) { navigator.share({ title: ZUZU_BOARD.title + ' on Giggaboo', text: text, url: url }).catch(function () {}); return; }
+  } catch (e) { /* no share sheet: copy the link instead */ }
+  var shown = function () { zuzuToast(url); };
+  try { navigator.clipboard.writeText(text + ' ' + url).then(function () { zuzuToast('Link copied. Paste it to a friend!'); }, shown); } catch (e) { shown(); }
+}
+function zuzuToast(text, share) {
+  try {
+    var el = document.getElementById('zuzu-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zuzu-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:12px;z-index:30;transform:translateX(-50%);max-width:92vw;' +
+        'display:flex;align-items:center;gap:12px;padding:8px 18px;border-radius:999px;background:rgba(9,11,26,0.9);' +
+        'border:2px solid #ffd166;color:#fff4d6;font:700 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
+        'white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.3s';
+      document.body.appendChild(el);
+    }
+    el.textContent = '';
+    var words = document.createElement('span');
+    words.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+    words.textContent = text;
+    el.appendChild(words);
+    if (share) {
+      var btn = document.createElement('button'), busy = false;
+      btn.type = 'button';
+      btn.textContent = 'Share';
+      btn.style.cssText = 'flex:none;margin:-4px -12px -4px 0;padding:7px 18px;border:0;border-radius:999px;cursor:pointer;' +
+        'pointer-events:auto;background:#ffd166;color:#14102a;font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      var stop = function (e) { e.stopPropagation(); };
+      var go = function (e) {
+        e.stopPropagation(); e.preventDefault();
+        if (busy) return;
+        busy = true; setTimeout(function () { busy = false; }, 1000);
+        zuzuShare(share);
+      };
+      btn.addEventListener('pointerdown', stop);
+      btn.addEventListener('mousedown', stop);
+      btn.addEventListener('touchstart', stop);
+      btn.addEventListener('pointerup', go);
+      btn.addEventListener('click', go);
+      el.appendChild(btn);
+    }
+    el.style.opacity = '1';
+    clearTimeout(zuzuToast.timer);
+    zuzuToast.timer = setTimeout(function () {
+      el.style.opacity = '0';
+      var b = el.querySelector('button');
+      if (b) b.parentNode.removeChild(b);
+    }, share ? 7000 : 3500);
+  } catch (e) { /* no page to show it on */ }
+}
+(function () {
+  if (typeof document === 'undefined' || typeof addEventListener === 'undefined' || typeof setTimeout === 'undefined') return;
+  addEventListener('pointerdown', function (e) {
+    if (e.isTrusted === false) return;
+    zuzuHandsAt = Date.now();
+    var el = document.getElementById('zuzu-toast'), b = el && el.querySelector('button');
+    if (b && !el.contains(e.target)) b.parentNode.removeChild(b); // playing on: the Share button steps aside
+  }, true);
+  addEventListener('keydown', function (e) { if (e.isTrusted !== false) zuzuHandsAt = Date.now(); }, true);
+  var name = zuzuPlayer();
+  if (name !== 'Guest') setTimeout(function () { zuzuToast('Playing as ' + name); }, 700);
+})();
+
+// Offline play: Giggaboo's service worker saves every game. It needs http(s), so it is skipped
+// when the file is opened straight from disk.
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.indexOf('http') === 0) {
+  navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+}
+</script>
+</body>
+</html>

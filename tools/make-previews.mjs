@@ -47,6 +47,7 @@ const HOOKS = {
   'neon-slide': 'Slide and Merge Number Puzzle',
   'neon-blocks': 'Block Puzzle with No Rush',
   'neon-chess': 'Chess vs the Computer, Pick Its Rating',
+  'neon-kingdoms': 'Castle Strategy',
   'neon-temple': 'Light-Beam Puzzle Adventure',
   'neon-tales': 'Gentle Storybook Adventure',
   'neon-zombies': 'Kid-Friendly Zombie Shooter',
