@@ -1,8 +1,8 @@
 # Neon Infinity
 
-**Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
+**Game idea:** Aryan · **Developer:** [Akash](https://connectakash.com/) · **Co-developer:** Claude Code
 
-An arcade shooter on an endless glowing ∞ track. Your ship rides the figure-eight on its own, around and around, while glitch invaders come at it from every side. You steer along the band and spin your turret to pop them into sparkles. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops.
+A first-person survival shooter in a neon city under alien invasion. A mothership hangs in the sky, portals and tractor beams keep dropping aliens into the arena, and they never stop coming. Dash past their attacks, pick an upgrade after every wave, face a boss every ten waves and see how long you can hold out. Popped aliens burst into sparkles: no gore, no blood. It's one HTML file: no install, no downloads, no internet, and it's light enough for old laptops.
 
 ## Play
 
@@ -10,146 +10,131 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 
 ## How it works
 
-- The ship rides the ∞ loop by itself and never stops. Push **along** the track to speed up, or back to slow down (it never stops). Push **across** the track to slide over the band: the ship stays where you leave it.
-- The turret turns all the way round. Aim with the mouse, the right stick or your right thumb, or let aim assist pick the nearest glitch.
-- New glitches never appear without warning: a marker shows where each one will come in.
-- Your ship's hitbox is small. After a hit, the ship turns see-through for a moment and can't be hit again.
-- Pops close together build a **combo**. It raises your score multiplier, step by step up to **x8**. A hit ends the combo.
-- Bonuses:
-  - **Loop Bonus:** a full lap without a hit, and it grows with every clean lap in a row.
-  - **No-damage wave:** a whole wave cleared without a hit.
-  - **Quick clear:** a wave cleared fast.
-- Popping glitches and riding laps fills the **special meter**. When it is full, fire your special.
-
-## Modes
-
-- **Levels:** 50 levels in a 10 × 5 grid.
-  - Each level has 3 to 6 waves. Every 5th level is a boss fight, and every 5 levels the world changes.
-  - Stars:
-    - ★ for a clear
-    - ★★ for losing 2 health or less
-    - ★★★ for no hits
-  - At the start of each level, Mission Control gives a tip about what is coming: **Shubu**, **Tuktuk** or **Aryan**.
-- **Infinite:** endless waves that keep growing. The world changes every 5 waves, and every 5th wave is a boss.
-- **Boss Mode:**
-  - The first three bosses are open from the start. Each one you beat opens the next, and so does reaching it in Levels.
-  - **Boss Rush** fights every boss in a row, once every boss fight is open.
-- **Time Attack:** two minutes, with the glitches coming faster and faster. Score as much as you can.
-
-## Difficulty
-
-- **Cruise:** 8 health, and the glitches are a little slower. You can't lose: a hit only breaks your combo.
-- **Normal:** 5 health. Fair for a casual player.
-- **Hard:** 3 health, with quicker, busier glitches that fire more often.
+- Aliens arrive all the time. Every portal and tractor beam glows for a second before an alien comes through, and they never appear right next to you.
+- A **wave** lasts 30 to 45 seconds. Each wave brings aliens a little faster, tougher and harder-hitting (it levels off later on), and up to 40 can be in the arena at once. New kinds of alien join as the waves go on.
+- At the end of every wave, time stops and you **pick one of three upgrade cards**. Rare and epic cards glow.
+- Every **10th wave** is a boss. Every wave ending in **5** sends a **champion**: a big, tough alien with a crown.
+- From wave 12 (wave 16 on Easy, wave 8 on Hard), some aliens are **elites** with a coloured aura and an icon over their head: **Swift** (faster), **Armoured** (takes half damage), **Shielded** (a bubble to break first), **Splitting** (splits in two) and **Regenerating** (heals itself).
+- **Combo:** pop aliens quickly to raise the score multiplier, up to x8. Getting hit knocks it down two steps.
+- When your health runs out, the run is over: you see your stats and can **Retry** straight away.
+- The **radar** (top left) shows aliens by colour, with a ring round elites. Arrows at the screen edge point to aliens you can't see, and red marks round the crosshair show where a hit came from.
+- Radio voices from Command, **Shubu**, **Tuktuk** and **Aryan**, call out every new kind of alien the first time it arrives, with a tip.
 
 ## Controls
 
-| Action | Controller | Keyboard and mouse | Touch (phone sideways) |
+| | Controller | Keyboard and mouse | Touch (phone sideways) |
 |---|---|---|---|
-| Steer: speed up or slow down along the track, slide across it | Left stick / D-pad | W A S D or arrow keys | Left thumb: a stick appears where you touch |
-| Aim | Right stick | Mouse pointer (aim assist when you use only keys) | Right thumb: drag to aim |
-| Shoot | Right stick pushed, or A / ✕ | Hold the left mouse button, or J / Z (aims for you) | Right thumb fires while held, or Auto fire |
-| Special | Y / △ or RB / R1 | Space | The big ✦ button, bottom right |
-| Pause | Start / Options, or R2 | Esc or P | ‖ button, top right |
-| Sound on/off | Back / Create | M | Speaker button, top right |
-| Menus | Left stick / D-pad, A to choose, B to go back | Arrows and Enter, Esc to go back | Tap a row |
+| Move | Left stick | W A S D | Drag on the left half |
+| Look | Right stick | Mouse (click to capture it), or ← → / Q E | Drag on the right half |
+| Fire | RB | Left click or J | Hold **FIRE** (slide it to aim too), or turn on Auto-fire |
+| Dash | LB or A | Space | **DASH** |
+| Sprint | Click the left stick (L3) | Hold Shift | Push the stick all the way |
+| Swap blaster | Tap Y, or D-pad ← → | 1 – 3 or the mouse wheel | Tap the blaster button |
+| Blaster wheel | Hold Y, aim with a stick, let go | | Hold the blaster button, slide, let go |
+| Reload | X | R | **RLD** |
+| Pause | Start or R2 | Esc or P | ‖ |
+| Sound on/off | Back | M | Speaker button |
 
-**Auto fire** in Settings makes the turret fire on its own at whatever it is aiming at. It is on by default on touch screens.
+- **Dash** has 2 charges that recharge in 2.5 seconds each. While dashing you can't be hurt, so you can dash right through a blast or a beam.
+- Time slows down while the blaster wheel is open.
+- **Aim assist** (on by default) widens the hit area a little (more with a controller or touch), and with a controller or touch it gently slows your aim over an alien.
 
-## Glitches
+## Blasters
 
-| Glitch | First seen | What it does |
+You carry up to three. Everyone starts with the Pulse Rifle; the others come from upgrade cards, or as a starting weapon once unlocked.
+
+| Blaster | How it works |
+|---|---|
+| Pulse Rifle | Never runs out, but it heats up: let go before it overheats |
+| Scatter Gun | A wide blast of pellets. Best up close |
+| Ripper | A fast blaster that sprays bolts |
+| Rail Lance | Hold to charge, then a beam through every alien in line |
+| Nova Launcher | Orbs that burst over a wide ring |
+| Arc Caster | Lightning that leaps from alien to alien |
+
+## Upgrade cards
+
+Common: Power Cells (+15% damage), Quick Trigger (+12% fire rate), Armour Plating (+20 max health), Jet Boots (+8% speed), Dash Coils (faster dash recharge), Sharp Eye (crits), Big Magazines, Tractor Field (pick-ups fly to you from further away) and Med Pack (heal 45).
+Rare: Nano Repair, Extra Dash, Barrier Shield, Repair on Pop, Long Charge (power-ups last longer), Pierce Rounds, and the Scatter Gun and Ripper.
+Epic: Ricochet, Explosive Rounds, Chain Spark, and the Rail Lance, Nova Launcher and Arc Caster.
+
+## Pick-ups
+
+Popped aliens sometimes drop **health**, **ammo** or a **power-up**:
+
+| Power-up | What it does |
+|---|---|
+| Overdrive | Double damage for 10 seconds |
+| Rapid | Faster fire and no heat for 10 seconds |
+| Shield Bubble | Soaks up hits for 12 seconds |
+| Time Slow | Aliens slow right down for 6 seconds |
+| Magnet | Pulls in every pick-up for 12 seconds |
+| Nova | Pops everything near you at once |
+
+## Aliens
+
+| Alien | Arrives from | Tip |
 |---|---|---|
-| Blip | Level 1 | A small round glitch that drifts toward you |
-| Darter | Level 2 | Stops, shows a thin aim line, then dashes straight |
-| Weaver | Level 3 | Crosses the screen in a wavy line |
-| Orbiter | Level 6 | Circles a loop of the track and spirals inward |
-| Splitter | Level 7 | A square that bursts into three Blips |
-| Spitter | Level 8 | Keeps its distance, glows, then fires slow orbs |
-| Rider | Level 11 | Rides the track at you in one lane: slide aside or pop it |
-| Shieldbug | Level 13 | Its front shield turns to face you, and rests now and then. Hit it from the side |
-| Swarmlets | Level 17 | A flock of tiny fast glitches |
-| Phantom | Level 22 | Fades in and out: pop it while it is solid |
-| Bomber | Level 26 | Flies across and drops mines on the track |
-| Brute | Level 33 | A big one with armour plates |
-| Blinker | Level 42 | Pops onto the track ahead (watch the ring), then charges |
+| Skitterling | wave 1 | Small and quick: pop it before it reaches you |
+| Zorb | wave 1 | Glows before it throws a plasma blob: step aside |
+| Leapling | wave 3 | Zig-zag hops: aim where it lands |
+| Buzzer | wave 5 | Screeches, then dives: dash out of the way |
+| Shellback | wave 7 | Its shell blocks shots: circle round it, or hit it when it opens |
+| Seer | wave 9 | Its aim beam charges, then it fires: break line of sight or dash |
+| Gloop | wave 11 | Splits into three Skitterlings when popped |
+| Puffer | wave 13 | Puffs up, then pops. Pop it at range: the blast hurts aliens too |
+| Mender | wave 15 | Heals other aliens with a beam: pop it first |
+| Phaser | wave 17 | Teleports: the shimmer shows where it appears next |
+| Spitter | wave 19 | Lobs goo at the rings on the floor: step out of them |
+| Brood Pod | wave 22 | Hatches mini Buzzers until you pop it |
+| Shade | wave 25 | A cloaked shimmer, solid only when it strikes |
 
-Some glitches are **gold**. A gold glitch always drops a power-up.
+Every attack from a distance is shown before it comes: a glow, a charging beam, a ring on the floor or a screech.
 
-## Track hazards
+## Bosses
 
-Laser Gates (from level 4), Mines (9), Glitch Blocks (14), Spinners by the crossing (19), Pulse Rings (24), Speed Pads that fling you forward (29), Gravity Wells that bend bolts (34) and Laser Sweeps (39). Gates glow before they close, and Mission Control tells you about each new one.
+A warning banner and an alarm come first, then the boss arrives by tractor beam with its own music and a health bar at the top. They take turns, and each comes back stronger the next time round.
 
-## Bosses: glitch machines
+- **Stomper** (wave 10): stomps send rings of shockwave across the floor, and it fires volleys of spore rockets you can shoot down.
+- **The Overseer** (wave 20): a giant eye behind armour plates that grow back. It sweeps a beam across the arena.
+- **The Brood Queen** (wave 30): hatches mini Buzzers and lobs goo. Her body shrugs off half of every hit, so pop the glowing sacs on her: each one takes a big chunk of her health (they grow back).
+- **The Twin Seers** (wave 40): two Seers that share the fight and cross their beams. When one pops, the other gets angry.
+- **Mothership Overlord** (wave 50): fires rings of bolts, beams down troops and sends decoy copies of itself.
 
-When you beat a boss, it doesn't explode: it reboots into confetti.
+## Arenas
 
-| Boss | Level | How to beat it |
+| Arena | | Unlocks |
 |---|---|---|
-| Halo Core | 5 | Pop a satellite in each ring to open the core |
-| Loop Serpent | 10 | Rides the track toward you. Slide to another lane, and pop its tail first |
-| Prism Warden | 15 | Thin aim lines warn of its beams. Zip across, and shoot the eye while it is open |
-| Twin Mirrors | 20 | They copy each other. Pop one and the other speeds up |
-| Glitch Titan | 25 | Pop both hands, then the head. Falling blocks show their lines first |
-| Halo Core Mk II | 30 | Two rings that spin opposite ways |
-| Loop Serpent Mk II | 35 | Splits in two when it gets short |
-| Prism Warden Mk II | 40 | Six beams |
-| Twin Mirrors Mk II | 45 | They swap loops, and the glow shows where they go |
-| Infinity Engine | 50 | Three phases, and the track twists in 3D |
+| Grid Plaza | Wide open, with pillars to circle round | Open from the start |
+| Neon Alley | Long lanes between tall buildings and holo-signs | Reach wave 10 in Grid Plaza |
+| Reactor Core | A ring of corridors round a glowing core | Reach wave 10 in Neon Alley |
+| Sky Deck | A rooftop right under the mothership, with low walls all round | Reach wave 10 in Reactor Core |
+| Hive Labs | Tight, twisty labs grown over with crystals | Reach wave 10 in Sky Deck |
 
-## Power-ups
+Every arena is one connected loop with no dead ends.
 
-Shield (takes 2 hits), Speed Boost, Triple Shot, Rapid Fire, Pierce Laser, Magnet (pulls in bits and power-ups), Repair (one more health) and Charge (half a special meter). Some power-ups float on the track ahead, so steer to pick them up.
+## Modes and difficulty
 
-## Specials
+- **Endless:** pick an arena and a difficulty, and hold out as long as you can.
+- **Daily Run:** today's arena and upgrade offers are the same all day on this device, on Normal, and change tomorrow. Play it as often as you like.
+- **Easy:** 150 health, the waves climb more slowly, aliens move at about 80% speed and hit softer, and bosses have less health.
+- **Normal:** properly challenging.
+- **Hard:** the waves climb faster, aliens move a little faster and hit harder, elites come sooner and more often, and bosses have more health.
 
-Pick one in the **Hangar**. Each new one unlocks as you clear levels:
+## Progress and saves
 
-| Special | Unlocks | What it does |
-|---|---|---|
-| Nova Burst | From the start | A ring shockwave pops glitches nearby and clears their orbs |
-| Homing Swarm | Level 5 | 12 homing missiles find their own targets |
-| Time Warp | Level 10 | Glitches and their orbs move at half speed for 6 seconds |
-| Loop Laser | Level 15 | A beam races around the whole track and hits everything near it |
-| Orbit Blades | Level 20 | 3 blades circle your ship for 8 seconds |
-| Chain Storm | Level 30 | Lightning jumps through up to 15 glitches |
+Progress is kept per player, on this device. The player is the name chosen on the Giggaboo game list. Each player has their own best wave and score for every arena and difficulty, total aliens popped, unlocked arenas, starting weapons (Scatter Gun at wave 15, Ripper at wave 25, chosen under **Loadout**), 21 achievements with progress bars, and their best Daily Run for today. Sound, music and effects settings are for the whole device.
 
-## Ships, badges and daily challenges
+The best score goes to the Giggaboo leaderboard when a run ends, including when you quit from the pause menu.
 
-- **Ships:** 12 ship skins to unlock by playing (stars, combos, laps, bosses, daily stamps…). Choose one in the Hangar. Skins only change the look.
-- **Badges:** 25 achievements, from First Pop to Infinity Master.
-- **Daily Challenges:** three small goals every day, the same for everyone on that date. Each one you finish earns a stamp. Nothing is lost if you skip a day.
+## Settings
 
-## Worlds
+Difficulty, Look speed, Aim assist, Auto-fire on touch, Music, Sound effects, Screen shake and Effects quality (Auto, High or Low; Auto switches to Low by itself if the game runs slowly). If the device asks for less motion, there's no screen shake or view bob, and flashes are softer.
 
-Neon Grid, Pink Nebula, Circuit City, Crystal Caverns, Solar Storm, Aqua Abyss, Glitch Zone, Hyper Tunnel, Aurora Heights and The Core. The ∞ track breathes, sways, ripples or twists in 3D, depending on the world.
+## Tuning notes
 
-## Saves
-
-- Each player (picked with "Who's playing?" on the game list) has their own:
-  - levels and stars
-  - bests and boss times
-  - ships, specials and badges
-  - daily stamps
-  - difficulty
-- Sound, music, screen shake, Auto fire and Effects are shared by everyone on the device.
-- The best Infinite score counts on the family leaderboard, even if you quit the run.
-
-## Options
-
-- **Effects:** Auto, High or Low. Auto switches to lighter drawing on its own when the frame rate drops.
-- **Screen shake** can be turned off.
-- If the device asks for reduced motion:
-  - there is no shake
-  - bursts are softer
-  - the background moves slower
-- Nothing flashes more than 3 times a second.
-- Add `?fps` to the URL to show a frame counter, or `?low` for very weak machines.
-- Tuning values:
-  - **Ship, weapons and combos:** `CFG` at the top of the script.
-  - **Difficulty settings:** `DIFF`.
-  - **Glitches, hazards, power-ups, specials, bosses, worlds and ships:** `ETYPE`, `OBST`, `PWR`, `SPECIALS`, `BOSSES`, `ENVS` and `SKINS`.
-  - **How levels grow:** `makeLevel`.
-  - **Bosses' health and attacks:** `BOSS`.
+- Add `?fps` to the URL for a frame counter, or `?low` for fewer rays and lighter effects on very weak machines.
+- The values to tune are near the top of the script: `CFG` (player, dash, touch), `DIFF` (the three difficulties), `ATYPES` (aliens), `AFFIX`, `BTYPES` (bosses), `WEAPONS`, `UPGRADES` and `POWERS`. How the waves climb is in `setWaveScaling()`: health, damage and speed rise with each wave and level off later, and the spawn rate and the number of aliens at once rise up to a cap of 40.
+- Arenas are plain text maps in `MAPS`. The legend is in the comment above them.
 
 Made for Shubu, Tuktuk and Aryan.

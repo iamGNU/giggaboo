@@ -70,7 +70,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
-| <a href="https://iamgnu.github.io/giggaboo/neon-infinity/"><img src="previews/art/neon-infinity.svg" width="150" alt="Neon Infinity"></a> | [Neon Infinity](neon-infinity/) | An arcade shooter on an endless ∞ loop: your ship rides the glowing figure-eight while you blast glitch invaders from every side, through levels, an Infinite mode, boss fights and Time Attack; Cruise mode can't be lost |
+| <a href="https://iamgnu.github.io/giggaboo/neon-infinity/"><img src="previews/art/neon-infinity.svg" width="150" alt="Neon Infinity"></a> | [Neon Infinity](neon-infinity/) | A first-person survival shooter where the aliens never stop coming: dash past their attacks, pick an upgrade after every wave, face a boss every ten waves and see how long you can hold out across five neon arenas |
 | <a href="https://iamgnu.github.io/giggaboo/neon-hop/"><img src="previews/art/neon-hop.svg" width="150" alt="Neon Hop"></a> | [Neon Hop](neon-hop/) | A bouncy platformer: run, jump and float through 18 glowing levels in three worlds, find the hidden big stars and pop sleepy Gloomies. Checkpoints everywhere and no game over |
 | <a href="https://iamgnu.github.io/giggaboo/neon-blaster/"><img src="previews/art/neon-blaster.svg" width="150" alt="Neon Blaster"></a> | [Neon Blaster](neon-blaster/) | A first-person blaster ride: the sled glides through six neon zones while you zap glitch bots, pop their orbs and spare the friendly Pals; Calm mode can't be lost |
 | <a href="https://iamgnu.github.io/giggaboo/neon-run/"><img src="previews/art/neon-run.svg" width="150" alt="Neon Run"></a> | [Neon Run](neon-run/) | A 3-lane endless runner: switch lanes, jump and slide through three glowing worlds; Cruise mode can't be lost |
@@ -97,7 +97,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 Giggaboo is made to be calm, so it suits small children as well as grown-ups:
 
 - **No pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds. **Neon Zombies** is a little spooky (dark streets, storms and glowing eyes) but has no gore, and its Calm mode is the gentlest way to play.
-- **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster, Kingdoms, Infinity and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
+- **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster, Kingdoms and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
 - **Neon Pets** is a gentle pet to look after: it's always happy to see you, and it never gets sick or sad.
 - **Neon Tales** is a storybook adventure with short sentences, a **Large text** setting and an optional **read-aloud** voice, and every ending is happy.
 - **Neon Chess** has a **Kids mode** that teaches chess one small step at a time, from how each piece moves to a first gentle game.
