@@ -57,6 +57,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 
 | Play | Game | What it is |
 |---|---|---|
+| <a href="https://iamgnu.github.io/giggaboo/neon-towers/"><img src="previews/art/neon-towers.svg" width="150" alt="Neon Towers"></a> | [Neon Towers](neon-towers/) | Tower defense: build glowing towers beside the paths and stop the grumpy Grumbles from reaching the Star Gem, with upgrades, heroes, a Star Shower, a campaign across four lands and Endless waves |
 | <a href="https://iamgnu.github.io/giggaboo/neon-kingdoms/"><img src="previews/art/neon-kingdoms.svg" width="150" alt="Neon Kingdoms"></a> | [Neon Kingdoms](neon-kingdoms/) | Real-time castle strategy: send glowing knights to win over every castle on the map, in a campaign with tips, quick skirmishes or two players on one screen |
 | <a href="https://iamgnu.github.io/giggaboo/neon-chess/"><img src="previews/art/neon-chess.svg" width="150" alt="Neon Chess"></a> | [Neon Chess](neon-chess/) | Real chess against a computer whose rating you pick (about 400 to 2200), or a friend on the same device, plus a Kids mode that teaches chess from zero |
 | <a href="https://iamgnu.github.io/giggaboo/neon-ludo/"><img src="previews/art/neon-ludo.svg" width="150" alt="Neon Ludo"></a> | [Neon Ludo](neon-ludo/) | The classic race board game for 2 to 4 players: people or friendly CPUs on one device, with gentle rules for kids |
@@ -97,7 +98,7 @@ Small browser games to unwind with, for every age. Each game is a single HTML fi
 Giggaboo is made to be calm, so it suits small children as well as grown-ups:
 
 - **No pressure:** no ads, nothing to buy, no timers in the calm games, and gentle sounds. **Neon Zombies** is a little spooky (dark streets, storms and glowing eyes) but has no gore, and its Calm mode is the gentlest way to play.
-- **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster, Kingdoms and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
+- **Modes you can't lose:** Calm or Cruise modes in Neon Run, Snake, Bricks, Burst, Drive, Blaster, Kingdoms, Towers and others, and toys like Neon Pop, Sand and Doodle that have no way to fail.
 - **Neon Pets** is a gentle pet to look after: it's always happy to see you, and it never gets sick or sad.
 - **Neon Tales** is a storybook adventure with short sentences, a **Large text** setting and an optional **read-aloud** voice, and every ending is happy.
 - **Neon Chess** has a **Kids mode** that teaches chess one small step at a time, from how each piece moves to a first gentle game.

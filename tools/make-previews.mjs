@@ -47,6 +47,7 @@ const HOOKS = {
   'neon-slide': 'Slide and Merge Number Puzzle',
   'neon-blocks': 'Block Puzzle with No Rush',
   'neon-chess': 'Chess vs the Computer, Pick Its Rating',
+  'neon-towers': 'Tower Defense',
   'neon-kingdoms': 'Castle Strategy',
   'neon-infinity': 'Endless Alien Shooter',
   'neon-temple': 'Light-Beam Puzzle Adventure',
