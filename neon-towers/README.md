@@ -23,9 +23,9 @@ Open `../index.html` (the game picker) or this folder's `index.html` in **Chrome
 |---|---|---|---|
 | Zapper | 70 | Quick bolts at one Grumble | Twin Zapper (two at once) / Supercharger (every fourth bolt is a huge one) |
 | Bubble Cannon | 110 | Slow bubbles that splash a whole group. Can't reach fliers | Mega Bubble (bigger splash) / Bubble Burst (splits into five mini bubbles) |
-| Frost Fan | 80 | Slows every Grumble in range. Slows don't stack | Deep Freeze (stops Grumbles for a moment now and then) / Blizzard (huge range) |
+| Frost Fan | 80 | Slows every Grumble in range, and chilled Grumbles take 15% more damage from every tower. Two fans on one spot don't add up | Deep Freeze (stops Grumbles for a moment now and then) / Blizzard (huge range); both chill harder, 25% more damage |
 | Beam Tower | 140 | Long range, grows stronger the longer it holds one Grumble. Sees Shades | Prism (bounces to a second Grumble) / Sunlance (goes through a whole line) |
-| Spark Coil | 110 | Zaps everything in a small ring around it. Sees Shades | Storm Coil (sparks jump on) / Pulse Coil (much bigger ring) |
+| Spark Coil | 95 | Zaps everything in a small ring around it. Sees Shades | Storm Coil (sparks jump on) / Pulse Coil (much bigger ring) |
 | Coin Bloom | 100 | Makes coins at the end of each wave. Up to 3 on a map | Golden Bloom (many more coins) / Lucky Bloom (coins, and nearby towers reach further) |
 
 ## Heroes and the Star Shower

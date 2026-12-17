@@ -184,11 +184,11 @@ const TOWERS = [
       { name: 'Bubble Burst', line: 'Each bubble splits into five mini bubbles.', dmg: 40, cd: 1.2, range: 114, splash: 44, minis: 5, miniDmg: 20, miniSplash: 28 },
     ] },
   { id: 'frost', name: 'Frost Fan', col: '#a8e8ff', cost: 80, up: [55, 85], formCost: 150, aims: false,
-    line: 'Slows every Grumble in range. Slows don\'t stack.',
-    lv: [{ slow: 0.35, range: 88 }, { slow: 0.43, range: 96 }, { slow: 0.5, range: 104 }],
+    line: 'Slows Grumbles in range, and chilled ones take 15% more from every tower.',
+    lv: [{ slow: 0.35, range: 88, chill: 0.15 }, { slow: 0.43, range: 96, chill: 0.15 }, { slow: 0.5, range: 104, chill: 0.15 }],
     forms: [
-      { name: 'Deep Freeze', line: 'Now and then it stops Grumbles for a moment.', slow: 0.5, range: 110, freeze: 1.4, freezeCd: 4.5 },
-      { name: 'Blizzard', line: 'A huge range, and a stronger chill.', slow: 0.56, range: 156 },
+      { name: 'Deep Freeze', line: 'Stops Grumbles for a moment now and then. Chilled ones take 25% more.', slow: 0.5, range: 110, chill: 0.25, freeze: 1.4, freezeCd: 4.5 },
+      { name: 'Blizzard', line: 'A huge range and a stronger chill: chilled ones take 25% more.', slow: 0.56, range: 156, chill: 0.25 },
     ] },
   { id: 'beam', name: 'Beam Tower', col: '#ffe066', cost: 140, up: [95, 135], formCost: 240, aims: true,
     line: 'Long range. Grows stronger the longer it holds one Grumble. Sees Shades.',
@@ -197,12 +197,12 @@ const TOWERS = [
       { name: 'Prism', line: 'The beam bounces on to a second Grumble.', dps: 24, max: 3, ramp: 2.5, range: 172, bounce: 0.6, bounceR: 95 },
       { name: 'Sunlance', line: 'The beam goes through a whole line of Grumbles.', dps: 22, max: 3, ramp: 2.5, range: 172, pierce: 1 },
     ] },
-  { id: 'spark', name: 'Spark Coil', col: '#b78cff', cost: 110, up: [75, 110], formCost: 200, aims: false,
+  { id: 'spark', name: 'Spark Coil', col: '#b78cff', cost: 95, up: [75, 110], formCost: 200, aims: false,
     line: 'Zaps everything in a small ring around it. Sees Shades.',
-    lv: [{ dmg: 13, cd: 0.9, range: 64 }, { dmg: 19, cd: 0.85, range: 68 }, { dmg: 27, cd: 0.8, range: 72 }],
+    lv: [{ dmg: 13, cd: 0.9, range: 70 }, { dmg: 19, cd: 0.85, range: 74 }, { dmg: 27, cd: 0.8, range: 78 }],
     forms: [
-      { name: 'Storm Coil', line: 'Sparks jump on to Grumbles outside the ring.', dmg: 30, cd: 0.8, range: 74, chain: 0.6, chainR: 80 },
-      { name: 'Pulse Coil', line: 'A much bigger ring.', dmg: 30, cd: 0.8, range: 102 },
+      { name: 'Storm Coil', line: 'Sparks jump on to Grumbles outside the ring.', dmg: 30, cd: 0.8, range: 80, chain: 0.6, chainR: 80 },
+      { name: 'Pulse Coil', line: 'A much bigger ring.', dmg: 30, cd: 0.8, range: 108 },
     ] },
   { id: 'bloom', name: 'Coin Bloom', col: '#ffd86b', cost: 100, up: [70, 100], formCost: 160, aims: false,
     line: 'A flower that makes coins at the end of each wave. Up to 3 on a map.',
@@ -448,7 +448,7 @@ function waveTough(def, w, endless) {
 // on wave 1, and how much stronger each wave. waves: the wave scripts (see parseWave).
 // ============================================================
 const MAPS = [
-  { name: "Firefly Lane", land: 0, coins: 230, tough: 1, grow: 0.2, hard: 2.188, et: 1.405, gem: [850,320],
+  { name: "Firefly Lane", land: 0, coins: 230, tough: 1, grow: 0.2, hard: 2.632, et: 1.405, gem: [850,320],
     routes: [[[0,150],[240,150],[240,350],[500,350],[500,170],[740,170],[740,320]]],
     sky: [], ice: [], tele: [],
     pads: [[168,202],[292,281],[339,396],[435,298],[447,402],[552,236],[578,124],[674,222],[686,118],[786,247]],
@@ -463,7 +463,7 @@ const MAPS = [
       'z*8/0.9,b*4/2.6@6,g*6/1.4@15',
       'g*12/1.2,b*6/2.3@5,z*8/0.7@18',
     ] },
-  { name: "Mushroom Bend", land: 0, coins: 242, tough: 1.04, grow: 0.3, hard: 1.85, et: 1.629, gem: [190,385],
+  { name: "Mushroom Bend", land: 0, coins: 242, tough: 1.04, grow: 0.3, hard: 1.988, et: 1.629, gem: [190,385],
     routes: [[[960,130],[700,130],[700,400],[430,400],[430,150],[190,150],[190,300]]],
     sky: [], ice: [], tele: [],
     pads: [[144,249],[236,309],[258,202],[378,218],[384,326],[482,242],[499,348],[648,337],[654,217],[746,289],[768,182]],
@@ -480,7 +480,7 @@ const MAPS = [
       'g*10/2.3@0,b*5/3.0@6,z*11/0.8@13',
       'g*10/2.3@0,b*5/3.0@6,z*11/0.7@11',
     ] },
-  { name: "Mama's Hollow", land: 0, coins: 254, tough: 1.08, grow: 0.252, hard: 1.788, et: 1.69, gem: [650,140],
+  { name: "Mama's Hollow", land: 0, coins: 254, tough: 1.08, grow: 0.252, hard: 2.128, et: 1.69, gem: [650,140],
     routes: [[[330,540],[330,420],[130,420],[130,130],[480,130],[480,300],[800,300],[800,140]]],
     sky: [], ice: [], tele: [],
     pads: [[78,213],[84,321],[182,201],[199,368],[286,176],[406,182],[532,236],[559,346],[643,254],[679,352],[748,218],[846,254]],
@@ -499,7 +499,7 @@ const MAPS = [
       'b*6/3.0@0,g*12/1.4@8,z*13/0.7@12',
       'M*1/1.4@9,g*10/1.4,z*8/0.9@12,b*5/2.3@21',
     ] },
-  { name: "Sugar Split", land: 1, coins: 266, tough: 1.12, grow: 0.569, hard: 0.8, et: 1.466, gem: [820,385],
+  { name: "Sugar Split", land: 1, coins: 266, tough: 1.12, grow: 0.569, hard: 0.968, et: 1.466, gem: [820,385],
     routes: [[[0,130],[300,130],[300,280],[560,280],[560,150],[820,150],[820,300]],[[0,430],[300,430],[300,280],[560,280],[560,150],[820,150],[820,300]]],
     sky: [[430,0]], ice: [], tele: [],
     pads: [[228,182],[228,378],[336,119],[352,225],[353,332],[461,326],[514,200],[630,202],[719,229],[768,307],[866,199],[872,307]],
@@ -518,7 +518,7 @@ const MAPS = [
       's*5/3.0@0,B*2/6.0@8,b*6/1.7@15',
       'b*6/3.0@0,z*14/0.8@7,B*2/6.0@14',
     ] },
-  { name: "Lollipop Lanes", land: 1, coins: 278, tough: 1.16, grow: 0.64, hard: 0.788, et: 1.263, gem: [770,180],
+  { name: "Lollipop Lanes", land: 1, coins: 278, tough: 1.16, grow: 0.64, hard: 0.794, et: 1.263, gem: [770,180],
     routes: [[[0,260],[180,260],[180,120],[460,120],[460,300],[640,300],[640,180]],[[960,430],[300,430],[300,300],[460,300],[640,300],[640,180]]],
     sky: [[0,440]], ice: [], tele: [],
     pads: [[108,208],[226,189],[254,359],[339,166],[373,352],[414,250],[481,352],[506,154],[553,254],[588,378],[692,231],[708,128],[792,384]],
@@ -539,7 +539,7 @@ const MAPS = [
       'g*14/1.6@0,f*9/1.3@8,s*6/2.4@13',
       'z*17/1.2@0,f*10/1.3@7,s*6/2.3@13',
     ] },
-  { name: "Gumdrop Gorge", land: 1, coins: 290, tough: 1.2, grow: 0.084, hard: 1.238, et: 1.02, gem: [640,290],
+  { name: "Gumdrop Gorge", land: 1, coins: 290, tough: 1.2, grow: 0.084, hard: 1.281, et: 1.02, gem: [640,290],
     routes: [[[200,540],[200,380],[420,380],[420,220],[200,220],[200,110],[640,110]],[[960,225],[800,225],[800,430],[530,430],[530,290]]],
     sky: [[960,110]], ice: [], tele: [],
     pads: [[154,432],[287,162],[368,305],[395,162],[472,341],[503,156],[581,238],[582,347],[686,212],[734,378],[755,271],[846,340],[852,179]],
@@ -560,7 +560,7 @@ const MAPS = [
       'g*15/1.3@0,z*16/0.9@7,s*6/1.9@14',
       'G*1/1.4@9,s*6/2.3,f*8/1.3@6,B*2/8.7@15,z*10/0.7@24',
     ] },
-  { name: "Slippery Slope", land: 2, coins: 302, tough: 1.24, grow: 0.307, hard: 0.838, et: 0.735, gem: [850,280],
+  { name: "Slippery Slope", land: 2, coins: 302, tough: 1.24, grow: 0.307, hard: 0.863, et: 0.735, gem: [850,280],
     routes: [[[0,280],[200,280],[200,130],[560,130],[560,280],[760,280]],[[0,280],[200,280],[200,430],[560,430],[560,280],[760,280]]],
     sky: [[480,0]], ice: [[0,300,130,500,130],[0,600,280,730,280],[1,600,280,730,280]], tele: [],
     pads: [[154,153],[156,326],[246,217],[269,378],[353,176],[377,384],[485,378],[514,222],[590,111],[604,420],[610,326],[690,209],[778,228],[778,332]],
@@ -582,7 +582,7 @@ const MAPS = [
       'z*18/0.9@0,f*11/1.2@8,s*7/2.4@12',
       's*7/3.0@0,B*3/6.0@9,g*17/0.5@18',
     ] },
-  { name: "Glacier Fork", land: 2, coins: 314, tough: 1.28, grow: 0.055, hard: 1.388, et: 0.959, gem: [500,290],
+  { name: "Glacier Fork", land: 2, coins: 314, tough: 1.28, grow: 0.055, hard: 1.464, et: 0.959, gem: [500,290],
     routes: [[[500,0],[500,150],[260,150],[260,410],[500,410]],[[500,0],[500,150],[740,150],[740,410],[500,410]]],
     sky: [[0,110]], ice: [[0,260,200,260,360],[1,700,410,540,410]], tele: [],
     pads: [[121,111],[208,311],[214,203],[312,227],[312,335],[399,202],[436,358],[504,192],[546,366],[673,202],[688,335],[763,123],[786,227],[792,335]],
@@ -605,7 +605,7 @@ const MAPS = [
       's*7/3.0@0,B*3/5.3@7,h*10/1.3@14',
       'h*10/2.9@0,m*7/3.0@8,f*12/0.7@17',
     ] },
-  { name: "Yeti Pass", land: 2, coins: 326, tough: 1.32, grow: 0.052, hard: 1.438, et: 0.898, gem: [850,285],
+  { name: "Yeti Pass", land: 2, coins: 326, tough: 1.32, grow: 0.052, hard: 1.294, et: 0.898, gem: [850,285],
     routes: [[[0,130],[320,130],[320,290],[560,290],[560,130],[850,130]],[[0,440],[320,440],[320,290],[560,290],[560,440],[850,440]]],
     sky: [[480,0]], ice: [[0,360,290,520,290],[1,360,290,520,290],[0,600,130,800,130]], tele: [],
     pads: [[252,182],[252,388],[366,353],[367,244],[508,244],[514,358],[518,135],[612,394],[650,182],[770,182],[774,277],[778,388],[895,125],[896,229],[896,333]],
@@ -628,7 +628,7 @@ const MAPS = [
       's*7/3.0@0,B*3/6.0@8,b*9/1.3@16',
       'Y*1/1.4@9,h*8/1.4,m*3/5.8@3,s*6/2.2@12,B*2/8.7@18,f*8/1.2@21',
     ] },
-  { name: "Crater Cross", land: 3, coins: 338, tough: 1.36, grow: 0.286, hard: 0.887, et: 0.938, gem: [800,400],
+  { name: "Crater Cross", land: 3, coins: 338, tough: 1.36, grow: 0.286, hard: 0.909, et: 0.938, gem: [800,400],
     routes: [[[0,200],[640,200],[640,400]],[[300,540],[300,110],[800,110]]],
     sky: [[0,440]], ice: [], tele: [[0,150,200,500,200]],
     pads: [[84,154],[216,148],[252,246],[254,432],[346,372],[352,156],[396,252],[456,154],[564,154],[588,267],[595,381],[673,162],[723,348],[846,187],[846,343]],
@@ -653,7 +653,7 @@ const MAPS = [
       'g*20/1.4@0,b*10/1.9@8,H*12/0.9@18',
       'z*24/0.8@0,H*13/1.6@9,g*21/0.6@16',
     ] },
-  { name: "Dome Circuit", land: 3, coins: 350, tough: 1.4, grow: 0.238, hard: 0.863, et: 0.979, gem: [480,290],
+  { name: "Dome Circuit", land: 3, coins: 350, tough: 1.4, grow: 0.238, hard: 0.893, et: 0.979, gem: [480,290],
     routes: [[[0,130],[820,130],[820,430],[480,430]],[[960,290],[690,290],[690,215],[300,215],[300,290]]],
     sky: [[0,450]], ice: [], tele: [[0,160,130,620,130]],
     pads: [[130,365],[168,176],[223,418],[248,259],[288,182],[299,330],[400,342],[526,356],[544,261],[644,262],[669,384],[768,221],[768,341],[862,428],[866,173],[872,341]],
@@ -678,7 +678,7 @@ const MAPS = [
       'g*21/1.5@0,H*12/1.5@8,m*8/1.6@15',
       'z*24/0.7@0,H*13/1.4@9,f*15/0.6@16',
     ] },
-  { name: "Grumble Keep", land: 3, coins: 362, tough: 1.44, grow: 0.07, hard: 1, et: 0.634, gem: [480,280],
+  { name: "Grumble Keep", land: 3, coins: 362, tough: 1.44, grow: 0.07, hard: 1.035, et: 0.634, gem: [480,280],
     routes: [[[0,120],[700,120],[700,420],[480,420]],[[960,200],[810,200],[810,350],[590,350],[590,280]],[[0,440],[340,440],[340,335],[140,335],[140,230],[380,230],[380,280]]],
     sky: [[480,0]], ice: [], tele: [[0,140,120,520,120],[2,110,440,340,390]],
     pads: [[94,286],[228,172],[228,282],[252,388],[336,172],[412,326],[440,204],[528,166],[547,345],[636,172],[643,304],[746,283],[746,393],[752,175],[855,331],[888,154]],
@@ -845,7 +845,7 @@ function spawnGrumble(k, P, d, mul) {
   if (G.enemies.length >= CFG.maxGrumbles) return null;
   const def = GR[k], hp = Math.max(1, Math.round(def.hp * mul));
   const e = { id: G.ids++, k, def, P, d, x: 0, y: 0, hp, max: hp, mul, sp: def.sp, r: def.r, fly: !!def.fly, shade: !!def.shade, boss: !!def.boss,
-    stun: 0, held: false, slow: 0, sh: 0, shAcc: 0, t: 0, cd1: 0, cd2: 0, dead: false, flash: 0, face: 1, hopT: 0, ice: false,
+    stun: 0, held: false, slow: 0, chill: 0, sh: 0, shAcc: 0, t: 0, cd1: 0, cd2: 0, dead: false, flash: 0, face: 1, hopT: 0, ice: false,
     coin: Math.max(1, Math.round(def.coin * DIFF[G.diff].coin)) };
   if (def.hop) e.cd1 = 2 + G.rng() * 2;
   if (def.heal) e.cd1 = 0.5;
@@ -867,6 +867,7 @@ function hurt(e, dmg, kind, cont) { // kind: 'zap', 'bub', 'beam', 'spark', 'her
     return;
   }
   if (e.def.armor && (kind === 'zap' || kind === 'beam')) dmg *= 0.5;
+  if (e.chill > 0 && kind !== 'hero' && kind !== 'star') dmg *= 1 + e.chill;   // a Frost Fan's chill: every tower hits harder
   e.hp -= dmg;
   e.flash = 0.12;
   if (e.hp <= 0) fizz(e);
@@ -904,13 +905,15 @@ function stepGrumbles(dt) {
     e.t += dt;
     if (e.flash > 0) e.flash -= dt;
     if (e.stun > 0) e.stun -= dt;
-    let slow = 0;
+    let slow = 0, chill = 0;
     for (let j = 0; j < F.length; j++) {
       const f = F[j], dx = f.x - e.x, dy = f.y - e.y, r = f.st.range + e.r;
-      if (f.st.slow > slow && dx * dx + dy * dy <= r * r) slow = f.st.slow;
+      if (dx * dx + dy * dy > r * r) continue;
+      if (f.st.slow > slow) slow = f.st.slow;
+      if (f.st.chill > chill) chill = f.st.chill;
     }
     if (e.boss) slow *= 0.5;
-    e.slow = slow;
+    e.slow = slow; e.chill = chill;
     e.ice = !e.fly && e.P.ice.length > 0 && onIce(e.P, e.d);
     let v = e.sp * (1 - slow) * (e.ice ? CFG.iceSpeed : 1);
     const stuck = e.stun > 0 || e.held;
@@ -2154,12 +2157,17 @@ function hudHit(p, list = HUD_BTNS) {
 function showToast(s, t = 2.2) { toast.text = s; toast.t = t; }
 function toggleSound() { Sfx.toggle(); save('neonTowers.muted', Sfx.muted ? 1 : 0); showToast(Sfx.muted ? 'Sound off' : 'Sound on'); }
 // The game list's pill at the top of the page ("Playing as ...", "New best ...") only ever shows over the title and
-// the end screen, which leave room for it: moving on to any other screen puts it away.
+// the end screen, which leave room for it: moving on to any other screen puts it away at once (no fade, so it never
+// sits over the next screen's title), and its own fade is put back for the next time it shows.
 function hidePill() {
   try {
     const el = document.getElementById('zuzu-toast');
-    if (!el || el.style.opacity === '0') return;
+    if (!el) return;
+    const fade = el.style.transition;
+    el.style.transition = 'none';
     el.style.opacity = '0';
+    void el.offsetWidth;   // apply it now, with no fade (this also stops a fade that was already on its way out)
+    el.style.transition = fade;
     const b = el.querySelector('button');
     if (b) b.parentNode.removeChild(b);
   } catch (e) { /* no page */ }
@@ -2961,7 +2969,10 @@ function drawWorld() {
       if (e.shade) ctx.globalAlpha = 1;
       const r = e.r;
       if (e.stun > 0) { circle(e.x, y, r + 5); ctx.strokeStyle = '#e6f8ff'; ctx.lineWidth = 2; ctx.stroke(); }
-      else if (e.slow > 0 && !L) { ctx.fillStyle = '#a8e8ff'; ctx.fillRect(e.x - 5, y + r + 3, 3, 3); ctx.fillRect(e.x + 2, y + r + 3, 3, 3); }
+      else if (e.slow > 0) { // chilled by a Frost Fan (slower, and every tower hits it harder): a frosty glaze
+        circle(e.x, y, r + 2); ctx.fillStyle = 'rgba(168,232,255,0.3)'; ctx.fill(); ctx.strokeStyle = 'rgba(220,246,255,0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+        if (!L) { ctx.fillStyle = '#e6f8ff'; ctx.fillRect(e.x - 5, y + r + 3, 3, 3); ctx.fillRect(e.x + 2, y + r + 3, 3, 3); }
+      }
       if (e.sh > 0) { circle(e.x, y, r + 6); ctx.fillStyle = 'rgba(143,180,255,0.16)'; ctx.fill(); ctx.strokeStyle = '#8fb4ff'; ctx.lineWidth = 1.8; ctx.stroke(); }
       if (e.healT > 0) { ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(e.x - 4, y - r - 9); ctx.lineTo(e.x + 4, y - r - 9); ctx.moveTo(e.x, y - r - 13); ctx.lineTo(e.x, y - r - 5); ctx.stroke(); }
       if (e.hp < e.max && !e.boss) {
